@@ -1,0 +1,12 @@
+plugins {id 'com.android.library'}
+android {
+ namespace 'cn.jianapp.bili';compileSdk 35
+ defaultConfig {minSdk 26}
+ compileOptions {coreLibraryDesugaringEnabled true;sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17}
+ // Engine/assets remain in the existing signed bili resource pack.
+ sourceSets {main {assets.srcDirs=[];jniLibs.srcDirs=[];res.srcDirs=[]}}
+}
+dependencies {implementation project(':common');implementation project(':engine-video')
+ implementation 'com.google.zxing:core:3.5.3'
+ coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+}

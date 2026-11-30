@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <application>
+  <activity android:name="cn.jianapp.M3u8Activity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
+ </application>
+</manifest>

@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <application>
+        <activity android:name="cn.jianapp.MainActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <service android:name="cn.jianapp.ConversionService" android:exported="false" android:process=":converter" android:foregroundServiceType="dataSync" />
+        <provider android:name="cn.jianapp.PdfProvider" android:authorities="${applicationId}.pdf" android:exported="false" android:grantUriPermissions="true" />
+        <service android:name="cn.jianapp.PdfTaskService" android:exported="false" android:process=":pdf_tasks" android:foregroundServiceType="dataSync" />
+        <provider android:name="cn.jianapp.PdfTaskProvider" android:authorities="${applicationId}.pdf.tasks" android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

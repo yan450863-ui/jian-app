@@ -1,0 +1,19 @@
+Jian series Android UI
+
+Original Java wrappers and theme: Apache-2.0.
+Full license: Apache-2.0.txt
+
+Lucide vectors: ISC License, baseline version 0.468.0.
+Upstream: https://lucide.dev/ and https://github.com/lucide-icons/lucide
+Full original notice and license: lucide/LICENSE.txt
+The notice includes the attribution for Feather-derived portions (Cole Bemis, MIT).
+
+The 56 vector files are copied byte-for-byte from the Jian application v0.13.0
+local baseline, with only filenames prefixed for independent resource packaging.
+The Apache license does not replace the original icon license.
+
+Four additional icons (house, bookmark, panels-top-left, globe) are sourced from
+https://github.com/lucide-icons/lucide/tree/0.468.0/icons under the same ISC license.
+Their path/circle/rounded-rectangle geometry is converted to Android vectors;
+stroke width is normalized from 2 to the existing component set's 1.8 units.
+No full icon library is bundled. Original sources and hashes are retained in the repository.

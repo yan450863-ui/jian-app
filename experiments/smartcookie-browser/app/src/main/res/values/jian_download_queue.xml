@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="jian_download_queue_active">#006E79</color>
+    <color name="jian_download_queue_failed">#A23535</color>
+    <color name="jian_download_queue_completed">#296541</color>
+</resources>

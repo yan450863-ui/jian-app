@@ -1,0 +1,15 @@
+{
+  "manifest_version": 2,
+  "name": "Jian media sniffer",
+  "version": "1.0.0",
+  "browser_specific_settings": { "gecko": { "id": "jian-media-sniffer@jianbrowser.app" } },
+  "incognito": "not_allowed",
+  "permissions": ["geckoViewAddons", "nativeMessaging", "nativeMessagingFromContent", "webRequest", "webNavigation", "http://*/*", "https://*/*"],
+  "background": { "scripts": ["network.js"] },
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["player.js"],
+    "run_at": "document_start",
+    "all_frames": true
+  }]
+}

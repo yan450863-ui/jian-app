@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <application>
+        <activity android:name="cn.jianapp.ArchiveActivity" android:exported="false"
+            android:label="压缩与解压" android:theme="@style/Theme.JianHostMaterial"
+            android:windowSoftInputMode="adjustResize" />
+        <service android:name="cn.jianapp.archive.ArchiveService" android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
+</manifest>

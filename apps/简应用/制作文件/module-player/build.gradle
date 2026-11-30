@@ -1,0 +1,27 @@
+plugins { id 'com.android.library' }
+android { compileSdk 35; defaultConfig {minSdk 26}; compileOptions {sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17} }
+android {
+ namespace 'com.simpleplayer.app'
+ defaultConfig {
+
+  buildConfigField 'String', 'FLAVOR_distribution', '"universal"'
+  testInstrumentationRunner 'com.brouken.player.PlayerModuleTestRunner'
+ }
+ sourceSets {main {java.srcDirs=['src/restored/java'];res.srcDirs=['src/restored/res'];assets.srcDirs=[];manifest.srcFile 'src/restored/AndroidManifest.xml'}}
+ buildFeatures { buildConfig true }
+ lint { disable 'MissingTranslation', 'UnsafeOptInUsageError' }
+}
+dependencies {
+ implementation project(':android-contract')
+ implementation project(':common')
+ implementation project(':android-ui')
+ // PlayerEntryActivity consumes the library's MediaSession/Controller API.
+ api 'androidx.media3:media3-session:1.8.0'
+ api 'androidx.media3:media3-common:1.8.0'
+ implementation 'androidx.media3:media3-exoplayer:1.8.0'
+ implementation 'androidx.media3:media3-exoplayer-hls:1.8.0'
+ implementation 'androidx.media3:media3-ui:1.8.0'
+ implementation 'androidx.documentfile:documentfile:1.0.1'
+ api 'androidx.core:core:1.15.0'
+}
+

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0; synchronized with JianUi constants. -->
+<resources>
+    <color name="jian_ui_color_brand">#FF4E8FD9</color>
+    <color name="jian_ui_color_brand_strong">#FF2867B2</color>
+    <color name="jian_ui_color_on_brand_strong">#FFFFFFFF</color>
+    <color name="jian_ui_color_brand_container">#FFE7F1FF</color>
+    <color name="jian_ui_color_on_brand_container">#FF245B9C</color>
+    <color name="jian_ui_color_surface_group">#FFF1F6FD</color>
+    <color name="jian_ui_color_background">#FFF7FAFF</color>
+    <color name="jian_ui_color_surface">#FFFFFFFF</color>
+    <color name="jian_ui_color_text_primary">#FF1F2A37</color>
+    <color name="jian_ui_color_text_secondary">#FF5C6B80</color>
+    <color name="jian_ui_color_icon_default">#FF334155</color>
+    <color name="jian_ui_color_outline_subtle">#FFE5ECF5</color>
+    <color name="jian_ui_color_outline_interactive">#FF7B8DA7</color>
+    <color name="jian_ui_color_pressed">#FFD5E6FC</color>
+    <color name="jian_ui_color_primary_pressed">#FF215A9D</color>
+    <color name="jian_ui_color_disabled_text">#FFA3AFBF</color>
+    <color name="jian_ui_color_scrim">#52000000</color>
+    <color name="jian_ui_color_success">#FF18794E</color>
+    <color name="jian_ui_color_success_container">#FFE8F5EE</color>
+    <color name="jian_ui_color_warning">#FF986000</color>
+    <color name="jian_ui_color_warning_container">#FFFFF3DC</color>
+    <color name="jian_ui_color_error">#FFB42336</color>
+    <color name="jian_ui_color_error_container">#FFFDECEF</color>
+    <color name="jian_ui_color_ripple">#222867B2</color>
+    <color name="jian_ui_color_icon_ripple">#202867B2</color>
+    <color name="jian_ui_color_primary_ripple">#18000000</color>
+    <color name="jian_ui_color_disabled_bg">@color/jian_ui_color_surface_group</color>
+    <color name="jian_ui_color_progress_track">@color/jian_ui_color_brand_container</color>
+</resources>

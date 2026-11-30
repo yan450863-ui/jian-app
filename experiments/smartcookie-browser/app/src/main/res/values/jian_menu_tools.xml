@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_browser_toolbox">工具箱</string>
+    <string name="jian_browser_quick_access">添加到快速访问</string>
+    <string name="jian_browser_quick_access_saved">已添加到快速访问</string>
+    <string name="jian_browser_quick_access_exists">此页已在快速访问中</string>
+    <string name="jian_browser_quick_access_failed">暂时无法添加快捷方式</string>
+    <string name="jian_fullscreen">全屏浏览</string>
+    <string name="jian_rotate_screen">屏幕旋转</string>
+    <string name="jian_web_text_size">网页字号</string>
+    <string name="jian_cleanup">清理数据</string>
+    <string name="jian_scripts">油猴</string>
+    <string name="jian_block_ads">广告拦截</string>
+    <string name="jian_mark_ad">标识广告</string>
+    <string name="jian_mark_ad_picker">在 uBlock Origin 面板里选择元素拾取器。</string>
+    <string name="jian_mark_ad_open">打开广告拦截面板</string>
+    <string name="jian_mark_ad_not_ready">请先安装并开启广告拦截，再重新打开网页。</string>
+    <string name="jian_addon_loading">处理中…</string>
+    <string name="jian_addon_not_installed">未安装</string>
+    <string name="jian_addon_enabled">已启用</string>
+    <string name="jian_addon_disabled">已停用</string>
+    <string name="jian_addon_install">从 Mozilla 安装</string>
+    <string name="jian_addon_install_file">选择官方 XPI</string>
+    <string name="jian_addon_file_invalid">无法读取文件，或文件与本版支持的 Mozilla 官方发布件不一致。</string>
+    <string name="jian_addon_enable">启用</string>
+    <string name="jian_addon_disable">停用</string>
+    <string name="jian_addon_dashboard">脚本管理</string>
+    <string name="jian_addon_open_from_page">请回到普通网页，从菜单打开扩展面板。</string>
+    <string name="jian_addon_options">拦截设置</string>
+    <string name="jian_addon_remove">卸载</string>
+    <string name="jian_addon_remove_confirm">卸载 %1$s 会移除它在此浏览器的设置与数据。</string>
+    <string name="jian_addon_error">暂时无法完成操作，请重试。</string>
+    <string name="jian_addon_retry">重试</string>
+</resources>

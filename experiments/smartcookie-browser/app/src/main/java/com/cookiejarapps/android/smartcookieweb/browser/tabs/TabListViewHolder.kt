@@ -1,0 +1,89 @@
+package com.cookiejarapps.android.smartcookieweb.browser.tabs
+
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.view.View
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.annotation.VisibleForTesting
+import androidx.appcompat.widget.AppCompatImageButton
+import com.cookiejarapps.android.smartcookieweb.R
+import mozilla.components.browser.state.state.TabSessionState
+import mozilla.components.browser.tabstray.TabViewHolder
+import mozilla.components.browser.tabstray.TabsTrayStyling
+
+class TabListViewHolder(
+        itemView: View
+) : TabViewHolder(itemView) {
+    @VisibleForTesting
+    internal val iconView: ImageView? = itemView.findViewById(R.id.mozac_browser_tabstray_icon)
+    @VisibleForTesting
+    internal val titleView: TextView = itemView.findViewById(R.id.mozac_browser_tabstray_title)
+    @VisibleForTesting
+    internal val closeView: AppCompatImageButton = itemView.findViewById(R.id.mozac_browser_tabstray_close)
+
+    override var tab: TabSessionState? = null
+
+    @VisibleForTesting
+    internal var styling: TabsTrayStyling? = null
+
+    override fun bind(
+        tab: TabSessionState,
+        isSelected: Boolean,
+        styling: TabsTrayStyling,
+        delegate: mozilla.components.browser.tabstray.TabsTray.Delegate
+    ) {
+        this.tab = tab
+        this.styling = styling
+
+        val title = if (tab.content.url == "about:homepage") {
+            itemView.context.getString(R.string.homepage_title)
+        } else if (tab.content.title.isNotEmpty()) {
+            tab.content.title
+        } else {
+            tab.content.url
+        }
+
+        titleView.text = title
+
+        itemView.setOnClickListener {
+            delegate.onTabSelected(tab)
+        }
+
+        closeView.setOnClickListener {
+            delegate.onTabClosed(tab)
+        }
+
+        updateSelectedTabIndicator(isSelected)
+
+        iconView?.apply {
+            val bitmap = tab.content.icon
+            if (bitmap != null) {
+                imageTintList = null
+                setImageBitmap(bitmap)
+            } else {
+                setImageResource(if (tab.content.private) R.drawable.ic_incognito else R.drawable.ic_tabs)
+                imageTintList = ColorStateList.valueOf(context.getColor(tabGroupInk(tab.content.private)))
+            }
+        }
+    }
+
+    override fun updateSelectedTabIndicator(showAsSelected: Boolean) {
+        itemView.isSelected = showAsSelected
+        styleTabEntry(itemView, titleView, closeView, tab?.content?.private == true, showAsSelected)
+    }
+}
+
+internal fun tabGroupFill(isPrivate: Boolean) =
+    if (isPrivate) R.color.jian_browser_private_fill else R.color.jian_browser_system_fill
+
+internal fun tabGroupInk(isPrivate: Boolean) =
+    if (isPrivate) R.color.jian_browser_private_ink else R.color.jian_browser_system_ink
+
+internal fun styleTabEntry(background: View, title: TextView, close: AppCompatImageButton, isPrivate: Boolean, selected: Boolean) {
+    val context = background.context
+    background.setBackgroundColor(context.getColor(if (selected) tabGroupFill(isPrivate) else R.color.jian_browser_surface))
+    title.setTextColor(context.getColor(if (selected) tabGroupInk(isPrivate) else R.color.jian_browser_ink))
+    title.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+    close.imageTintList = ColorStateList.valueOf(context.getColor(tabGroupInk(isPrivate)))
+}

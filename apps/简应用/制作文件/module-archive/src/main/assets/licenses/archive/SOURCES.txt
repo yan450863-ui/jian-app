@@ -1,0 +1,24 @@
+Archive module dependencies
+
+Zip4j 2.11.6 — Apache-2.0
+https://github.com/srikanth-lingala/zip4j/tree/v2.11.6
+
+Apache Commons Compress 1.28.0 — Apache-2.0
+https://commons.apache.org/proper/commons-compress/
+
+Apache Commons IO 2.20.0, Lang 3.18.0, Codec 1.19.0 — Apache-2.0
+https://commons.apache.org/
+
+XZ for Java 1.12 — 0BSD
+https://github.com/tukaani-project/xz-java/tree/v1.12
+
+junrar 8.1.2 — UnRAR license
+https://github.com/junrar/junrar/tree/v8.1.2
+Used for RAR reading and extraction. The UnRAR restriction applies.
+
+SLF4J API and NOP provider 2.0.17 — MIT
+https://www.slf4j.org/
+
+These upstream binaries are unmodified. Applicable LICENSE and NOTICE
+texts are distributed beside this file. Archive task, URI, output and UI
+adapters are original Jian application code under Apache-2.0.

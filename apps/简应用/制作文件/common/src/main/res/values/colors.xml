@@ -1,0 +1,14 @@
+<resources>
+    <color name="launcher_background">@color/jian_ui_color_brand_strong</color>
+    <color name="host_background">#F7FAFF</color>
+    <color name="host_surface">#FFFFFF</color>
+    <color name="host_group">#F1F6FD</color>
+    <color name="host_text">#1F2A37</color>
+    <color name="host_muted">#64748B</color>
+    <color name="host_icon">#334155</color>
+    <color name="host_divider">#E5ECF5</color>
+    <color name="host_outline">#7B8DA7</color>
+    <color name="host_selection">#2457BD</color>
+    <color name="host_selection_fill">#EAF0FF</color>
+    <color name="host_on_selection_fill">#183D96</color>
+</resources>

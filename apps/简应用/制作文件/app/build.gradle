@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+apply from: rootProject.file('module-base.gradle')
+android {
+ defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 33; versionName '1.5'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
+ sourceSets {
+  main { java.srcDirs=['src/main/java']; assets.srcDirs=['src/host/assets','src/core-assets']; jniLibs.srcDirs=[];res.srcDirs=[] }
+  debug { java.srcDir rootProject.file('../../../shared/android-ui/examples') }
+  androidTest {java.srcDirs=['src/dataTest/java','src/ecosystemTest/java',rootProject.file('../../../tests/review-g/handoff'),rootProject.file('../../../tests/a-module-lifecycle/host/java'),rootProject.file('../../../tests/a-incoming-transfer/device'),'../module-converter/tests/device/java','../module-documents/tests/device/java','../module-viewer/tests/device/java','../module-downloader/tests/device/java'];java.exclude 'com/brouken/player/PlayerModuleTestRunner.java';assets.srcDirs=['src/dataTest/assets','src/androidTest/assets','src/ecosystemTest/assets','../module-converter/tests/device/assets','../module-viewer/tests/device/assets'];manifest.srcFile 'src/dataTest/AndroidManifest.xml'}
+ }
+}
+dependencies {implementation project(':common');implementation project(':engine-video');implementation project(':module-player');androidTestImplementation 'androidx.media3:media3-exoplayer:1.8.0';androidTestImplementation 'androidx.media3:media3-ui:1.8.0';androidTestImplementation 'androidx.media3:media3-session:1.8.0'}
+dependencies { implementation project(':android-contract'); implementation project(':module-downloader'); implementation project(':module-viewer'); implementation project(':module-converter') }
+dependencies { implementation project(':module-archive') }
+dependencies { implementation project(':module-apk') }
+dependencies { implementation project(':module-pdf') }
+dependencies { implementation project(':module-documents'); implementation project(':module-video'); implementation project(':module-bili') }
+android.sourceSets.androidTest.java.srcDirs += [
+    project(':module-archive').file('tests/device/cn'),
+    project(':module-archive').file('tests/androidSafety/cn')
+]

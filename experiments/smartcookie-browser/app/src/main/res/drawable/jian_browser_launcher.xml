@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Jian's own browser icon, copied from the frozen Gecko resource ic_browser.xml.
+     Geometry is unchanged; its three shared colors are resolved locally for this experiment. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFF7FAFF" android:pathData="M0,0h48v48h-48z" />
+    <path android:fillColor="#FF2867B2" android:pathData="M24,5a19,19 0,1 0,0 38a19,19 0,1 0,0 -38" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M32,15L27,27L15,32L20,20z" />
+    <path android:fillColor="#FF2867B2" android:pathData="M24,21a3,3 0,1 0,0 6a3,3 0,1 0,0 -6" />
+</vector>

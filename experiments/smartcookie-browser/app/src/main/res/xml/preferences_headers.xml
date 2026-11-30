@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.preference.PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android">
+    <androidx.preference.PreferenceCategory android:title="@string/jian_header_browsing">
+        <androidx.preference.Preference
+            android:key="header_general"
+            android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.GeneralSettingsFragment"
+            android:title="@string/settings_general"
+            android:singleLineTitle="false"
+            android:summary="@string/jian_header_general_summary" />
+        <androidx.preference.Preference
+            android:key="header_customization"
+            android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.CustomizationSettingsFragment"
+            android:title="@string/settings_customization"
+            android:singleLineTitle="false"
+            android:summary="@string/jian_header_customization_summary" />
+    </androidx.preference.PreferenceCategory>
+
+    <androidx.preference.PreferenceCategory android:title="@string/jian_header_privacy_data">
+        <androidx.preference.Preference
+            android:key="header_privacy"
+            android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.PrivacyAndSecuritySettingsFragment"
+            android:title="@string/settings_privacy_and_security"
+            android:singleLineTitle="false"
+            android:summary="@string/jian_header_privacy_summary" />
+        <androidx.preference.Preference
+            android:key="header_backup"
+            android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.ImportExportSettingsFragment"
+            android:title="@string/jian_header_backup_title"
+            android:singleLineTitle="false"
+            android:summary="@string/jian_header_backup_summary" />
+    </androidx.preference.PreferenceCategory>
+
+    <androidx.preference.PreferenceCategory android:title="@string/jian_header_management">
+        <androidx.preference.Preference
+            android:key="header_advanced"
+            android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.AdvancedSettingsFragment"
+            android:title="@string/settings_advanced"
+            android:singleLineTitle="false"
+            android:summary="@string/jian_header_advanced_summary" />
+        <androidx.preference.Preference
+            android:key="header_about"
+            android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.AboutSettingsFragment"
+            android:title="@string/settings_about"
+            android:singleLineTitle="false"
+            android:summary="@string/settings_about_explain" />
+    </androidx.preference.PreferenceCategory>
+</androidx.preference.PreferenceScreen>

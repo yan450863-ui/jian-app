@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.cookiejarapps.android.smartcookieweb.downloads
+
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import java.net.URI
+import java.net.URISyntaxException
+import java.security.MessageDigest
+
+internal object JianDownloadHandoff {
+    private const val HOST = "cn.jianapp.offline"
+    private val target = ComponentName(HOST, "cn.jianapp.DownloadShareActivity")
+    private val hostCertificate = "4E60EAF9EB73A1AED7AD56E9CC407DE7916C2DC527722C39B66C1314F24ADEAA"
+        .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    fun publicUrl(url: String, privateMode: Boolean): String? {
+        if (privateMode || url.length !in 1..32768) return null
+        val parsed = try { URI(url) } catch (_: URISyntaxException) { return null }
+        if (!(parsed.scheme.equals("http", true) || parsed.scheme.equals("https", true)) ||
+            parsed.host.isNullOrEmpty() || parsed.rawUserInfo != null || parsed.port > 65535) return null
+        // A fragment is browser-only. Preserve the query and the raw path exactly.
+        return url.substringBefore('#')
+    }
+
+    @Suppress("DEPRECATION")
+    fun isAvailable(context: Context): Boolean = try {
+        val pm = context.packageManager
+        val signed = if (Build.VERSION.SDK_INT >= 28) {
+            pm.hasSigningCertificate(HOST, hostCertificate, PackageManager.CERT_INPUT_SHA256)
+        } else {
+            pm.getPackageInfo(HOST, PackageManager.GET_SIGNATURES).signatures?.singleOrNull()?.let {
+                MessageDigest.isEqual(hostCertificate, MessageDigest.getInstance("SHA-256").digest(it.toByteArray()))
+            } == true
+        }
+        val activity = pm.getActivityInfo(target, 0)
+        signed && activity.exported && activity.enabled && activity.applicationInfo.enabled
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+
+    fun launch(context: Context, link: String, privateMode: Boolean): Boolean {
+        val url = publicUrl(link, privateMode) ?: return false
+        if (!isAvailable(context)) return false
+        return try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setComponent(target))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+}

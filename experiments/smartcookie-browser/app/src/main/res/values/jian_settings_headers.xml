@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_header_browsing">Browsing</string>
+    <string name="jian_header_privacy_data">Privacy and data</string>
+    <string name="jian_header_management">Browser management</string>
+    <string name="jian_header_backup_title">@string/settings_import_and_export</string>
+    <string name="jian_header_general_summary">@string/settings_general_explain</string>
+    <string name="jian_header_customization_summary">@string/settings_customization_explain</string>
+    <string name="jian_header_privacy_summary">@string/settings_privacy_and_security_explain</string>
+    <string name="jian_header_backup_summary">@string/settings_import_and_export_explain</string>
+    <string name="jian_header_advanced_summary">@string/settings_advanced_explain</string>
+</resources>

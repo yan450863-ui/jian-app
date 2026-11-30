@@ -1,0 +1,33 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+ <permission android:name="cn.jianapp.permission.USE_CAPABILITIES" android:protectionLevel="signature" />
+ <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
+ <uses-permission android:name="android.permission.INTERNET" />
+ <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+ <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+ <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE" /><uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+ <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" /><uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" /><uses-permission android:name="android.permission.WAKE_LOCK" /><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /><uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+ <queries><package android:name="cn.jianbrowser.smartcookielab" /><intent><action android:name="android.intent.action.OPEN_DOCUMENT" /><data android:mimeType="*/*" /></intent><intent><action android:name="android.intent.action.OPEN_DOCUMENT_TREE" /></intent><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_FILES" /></intent><package android:name="com.google.android.documentsui" /><package android:name="com.android.documentsui" /></queries>
+ <application android:name="cn.jianapp.JianApplication" android:label="简应用" android:icon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:allowBackup="false" tools:replace="android:allowBackup" android:usesCleartextTraffic="true" android:extractNativeLibs="true">
+  <activity android:name="cn.jianapp.ecosystem.CapabilityGatewayActivity" android:exported="true" android:permission="cn.jianapp.permission.USE_CAPABILITIES" android:excludeFromRecents="true" android:configChanges="orientation|screenSize" />
+  <activity android:name="cn.jianapp.ecosystem.AutomationGatewayActivity" android:exported="true" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden" />
+  <activity android:name="cn.jianapp.ecosystem.AutomationSettingsActivity" android:exported="false" />
+  <provider android:name="cn.jianapp.ecosystem.AutomationTaskProvider" android:authorities="${applicationId}.automation.tasks" android:exported="true" />
+  <provider android:name="cn.jianapp.ecosystem.AutomationOutputProvider" android:authorities="${applicationId}.automation.outputs" android:exported="false" android:grantUriPermissions="true" />
+  <provider android:name="cn.jianapp.ecosystem.TaskInputProvider" android:authorities="${applicationId}.ecosystem.inputs" android:exported="false" android:grantUriPermissions="true" />
+  <activity android:name="cn.jianapp.HomeActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+  <activity android:name="cn.jianapp.FileManagerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+  <activity android:name="cn.jianapp.DeviceDirectoryActivity" android:exported="false" />
+  <activity android:name="cn.jianapp.JianSettingsActivity" android:exported="false" />
+  <activity android:name="cn.jianapp.ModuleManagerActivity" android:exported="false" android:configChanges="orientation|screenSize" />
+  <activity android:name="cn.jianapp.CloudShareActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
+  <activity android:name="com.simpleplayer.app.PlayerActivity" android:exported="false" android:theme="@style/Theme.SimplePlayback" />
+  <activity android:name="com.simpleplayer.app.MusicLibraryActivity" android:exported="false" android:theme="@style/Theme.SimplePlayback" />
+  <activity android:name="com.simpleplayer.app.PlayerSettingsActivity" android:exported="false" android:theme="@style/Theme.SimplePlayback" />
+  <activity android:name="com.simpleplayer.app.PlayerBackupActivity" android:exported="false" android:theme="@style/Theme.SimplePlayback" />
+  <activity android:name="com.simpleplayer.app.FolderActivity" android:exported="false" android:configChanges="orientation|screenSize" android:theme="@style/Theme.SimplePlayback" />
+  <service android:name="com.simpleplayer.app.PlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter></service>
+  <activity android:name="cn.jianapp.IncomingFileActivity" android:exported="true" android:configChanges="orientation|screenSize"><intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="content" /><data android:scheme="file" /><data android:mimeType="*/*" /></intent-filter><intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="content" /><data android:scheme="file" /></intent-filter><intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter></activity>
+ </application>
+</manifest>

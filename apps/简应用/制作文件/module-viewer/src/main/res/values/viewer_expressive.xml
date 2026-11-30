@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="viewer_blue_container">#DCEAFF</color>
+    <color name="viewer_on_blue_container">#163E70</color>
+    <color name="viewer_ice_container">#DCEEF8</color>
+    <color name="viewer_on_ice_container">#226783</color>
+    <color name="viewer_lilac_container">#EAE4FA</color>
+    <color name="viewer_on_lilac_container">#624A99</color>
+
+    <style name="ShapeAppearance.JianViewer.Tile" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+    <style name="ShapeAppearance.JianViewer.Hero" parent="ShapeAppearance.JianViewer.Tile">
+        <item name="cornerSize">28dp</item>
+    </style>
+    <style name="ShapeAppearance.JianViewer.Pressed" parent="ShapeAppearance.JianViewer.Tile">
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="Widget.JianViewer.Tile" parent="Widget.Material3Expressive.Button.TonalButton">
+        <item name="shapeAppearance">@xml/viewer_tile_shape</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">6dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">84dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:gravity">center</item>
+        <item name="iconSize">28dp</item>
+        <item name="iconPadding">6dp</item>
+        <item name="iconGravity">textTop</item>
+    </style>
+    <style name="Widget.JianViewer.Hero" parent="Widget.JianViewer.Tile">
+        <item name="shapeAppearance">@xml/viewer_hero_shape</item>
+        <item name="android:minHeight">88dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="iconSize">40dp</item>
+        <item name="iconPadding">12dp</item>
+        <item name="iconGravity">start</item>
+        <item name="secondaryIconGravity">end</item>
+    </style>
+
+    <style name="ThemeOverlay.JianViewer.Tile" parent="">
+        <item name="materialButtonStyle">@style/Widget.JianViewer.Tile</item>
+    </style>
+    <style name="ThemeOverlay.JianViewer.Hero" parent="">
+        <item name="materialButtonStyle">@style/Widget.JianViewer.Hero</item>
+    </style>
+</resources>

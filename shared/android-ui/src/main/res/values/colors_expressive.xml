@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Light Expressive v2.1; mirror the public tonal constants in ExpressiveUi. -->
+    <color name="jian_ui_color_expressive_primary_container">#FFDCEAFF</color>
+    <color name="jian_ui_color_expressive_on_primary_container">#FF163E70</color>
+    <color name="jian_ui_color_expressive_secondary_container">#FFDCEEF8</color>
+    <color name="jian_ui_color_expressive_on_secondary_container">#FF226783</color>
+    <color name="jian_ui_color_expressive_tertiary_container">#FFEAE4FA</color>
+    <color name="jian_ui_color_expressive_on_tertiary_container">#FF624A99</color>
+</resources>

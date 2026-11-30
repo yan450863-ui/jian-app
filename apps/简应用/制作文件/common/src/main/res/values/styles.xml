@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="JianUiTheme">
+        <item name="android:colorBackground">@color/host_background</item>
+        <item name="android:windowBackground">@color/host_background</item>
+        <item name="android:statusBarColor">@color/host_background</item>
+        <item name="android:navigationBarColor">@color/host_background</item>
+        <item name="android:colorControlNormal">@color/host_icon</item>
+        <item name="android:textColorPrimary">@color/host_text</item>
+        <item name="android:textColorSecondary">@color/host_muted</item>
+    </style>
+</resources>

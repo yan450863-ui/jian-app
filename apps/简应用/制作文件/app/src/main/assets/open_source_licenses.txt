@@ -1,0 +1,20 @@
+简应用 · 开源许可
+
+本应用的离线文档转换功能基于 LibreOfficeKit 26.2.6.3，版权归其贡献者所有。LibreOffice 使用 Mozilla Public License 2.0，并包含依各自许可证提供的第三方代码与字体。
+
+本安装包随附完整许可与第三方声明，位于 assets/licenses/：
+• MPL-2.0.txt
+• LibreOffice-LICENSE.html
+• LibreOffice-complete-notices.txt
+• SOURCES.md（版本、原始来源与本应用改动）
+• modified-sources/（修改过的 LibreOffice Java 源码）
+
+上游项目：https://www.libreoffice.org/
+源代码：https://git.libreoffice.org/core
+Mozilla Public License 2.0：https://mozilla.org/MPL/2.0/
+
+应用界面和转换调用代码位于本项目的“制作文件”文件夹。所有文档在本机转换，应用没有联网权限。
+
+本地视频转换使用 FFmpegKit min 6.1.4 / FFmpeg n6.1.4（LGPL v3），以及 Smart Exception 0.2.1（BSD-3-Clause）。完整许可、来源及重新构建说明见 assets/licenses/ffmpeg/。所有视频均在本机处理。
+
+Markdown 预览、扫码和中英文 OCR 使用 CommonMark Java、ZXing / JourneyApps、Tesseract4Android / Tesseract 及 tessdata_fast。版本、来源和完整许可见 assets/licenses/text-tools/。

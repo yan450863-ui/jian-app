@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="cn.jianapp.contract.example">
+    <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
+    <queries>
+        <package android:name="cn.jianapp.offline" />
+    </queries>
+    <application
+        android:label="简能力调用示例"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity
+            android:name=".ExampleCallerActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

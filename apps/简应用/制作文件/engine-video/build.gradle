@@ -1,0 +1,3 @@
+plugins {id 'com.android.library'}
+android {namespace 'cn.jianapp.videoengine';compileSdk 35;defaultConfig {minSdk 26};compileOptions {coreLibraryDesugaringEnabled true;sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17}}
+dependencies {coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4';api 'cn.jianapp.vendor:ffmpeg-data:1.0';api files('../third-party/ffmpeg/smart-exception-java-0.2.1.jar','../third-party/ffmpeg/smart-exception-common-0.2.1.jar')}

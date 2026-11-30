@@ -1,0 +1,11 @@
+plugins {id 'com.android.library'}
+android {
+ namespace 'cn.jianapp.pdf';compileSdk 35
+ defaultConfig {minSdk 26}
+ compileOptions {coreLibraryDesugaringEnabled true;sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17}
+ // Engine assets/native libraries stay in the existing signed resource ZIP, not the host APK.
+ sourceSets {main {assets.srcDirs=[];jniLibs.srcDirs=[];res.srcDirs=[]}}
+}
+dependencies {implementation project(':common');implementation project(':android-contract')
+ coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+}

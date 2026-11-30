@@ -1,0 +1,13 @@
+{
+  "manifest_version": 2,
+  "name": "Jian offline reading",
+  "version": "1.0.0",
+  "browser_specific_settings": { "gecko": { "id": "jian-offline@jianbrowser.app" } },
+  "permissions": ["geckoViewAddons", "nativeMessaging", "nativeMessagingFromContent"],
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["readability.js", "capture.js"],
+    "run_at": "document_idle",
+    "all_frames": false
+  }]
+}

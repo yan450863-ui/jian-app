@@ -1,0 +1,13 @@
+plugins {id 'com.android.library'}
+apply from:project.file('document-dependencies.gradle')
+android {
+ namespace 'cn.jianapp.documents';compileSdk 35
+ defaultConfig {minSdk 26}
+ compileOptions {coreLibraryDesugaringEnabled true;sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17}
+ // Muya and its licenses remain in the existing signed documents resource pack.
+ sourceSets {main {assets.srcDirs=[];jniLibs.srcDirs=[];res.srcDirs=[]}}
+}
+dependencies {implementation project(':common')
+ implementation project(':android-contract')
+ coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+}

@@ -1,0 +1,15 @@
+简系列下载器
+原创源代码使用 Apache License, Version 2.0。
+
+网络客户端复用以下组件，原始许可及 NOTICE 随依赖保留：
+OkHttp 4.12.0 — Copyright Square, Inc. — Apache-2.0
+https://github.com/square/okhttp/tree/parent-4.12.0
+Okio 3.6.0 — Copyright Square, Inc. — Apache-2.0
+https://github.com/square/okio/tree/3.6.0
+Kotlin standard library — Copyright JetBrains s.r.o. — Apache-2.0
+https://github.com/JetBrains/kotlin
+OkHttp Public Suffix List 数据 — MPL-2.0，详见 OkHttp-publicsuffix-NOTICE.txt 与 MPL-2.0.txt。
+
+UI 复用 common 的 Lucide 图标，许可位于 licenses/lucide。
+本模块复用已有 engine-video 转换能力，不内置第二份 FFmpeg。
+FFmpeg 及其组合分发继续受原工程许可证约束，公开发布仍需总指挥完成整体许可审查。

@@ -1,0 +1,68 @@
+/* Fixed Clean Blue light palette. Mirrors cn.jianui.JianUi; no system/dark mode. */
+:root{
+ color-scheme:light;
+ --jian-brand:#4E8FD9;
+ --jian-brand-strong:#2867B2;
+ --jian-on-brand-strong:#FFFFFF;
+ --jian-brand-container:#E7F1FF;
+ --jian-on-brand-container:#245B9C;
+ --jian-surface-group:#F1F6FD;
+ --jian-background:#F7FAFF;
+ --jian-surface:#FFFFFF;
+ --jian-text-primary:#1F2A37;
+ --jian-text-secondary:#5C6B80;
+ --jian-icon-default:#334155;
+ --jian-outline-subtle:#E5ECF5;
+ --jian-outline-interactive:#7B8DA7;
+ --jian-pressed:#D5E6FC;
+ --jian-disabled-text:#A3AFBF;
+ --theme-color:var(--jian-brand-strong);
+ --highlight-color:var(--jian-brand-container);
+ --selection-color:var(--jian-pressed);
+ --editor-bg-color:var(--jian-surface);
+ --editor-color:var(--jian-text-primary);
+ --editor-color-80:var(--jian-text-primary);
+ --editor-color-50:var(--jian-text-secondary);
+ --editor-color-30:var(--jian-text-secondary);
+ --editor-color-10:var(--jian-outline-subtle);
+ --editor-color-04:var(--jian-surface-group);
+ --editor-area-width:820px;
+ --icon-color:var(--jian-icon-default);
+ --link-color:var(--jian-brand-strong);
+ --table-border-color:var(--jian-outline-interactive);
+ --input-bg-color:var(--jian-surface);
+ --code-block-bg-color:var(--jian-surface-group);
+ --float-bg-color:var(--jian-surface);
+ --float-hover-color:var(--jian-surface-group);
+ --float-border-color:var(--jian-outline-subtle);
+ --float-shadow:none;
+ --blockquote-border-color:var(--jian-brand);
+ --button-bg-color:var(--jian-surface);
+ --button-bg-color-hover:var(--jian-pressed);
+ --button-border:1px solid var(--jian-outline-interactive);
+ --task-completed-color:var(--jian-text-secondary);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--jian-surface);color:var(--jian-text-primary);font-family:system-ui,sans-serif;height:100%;overscroll-behavior:contain}
+#editor{min-height:100%;padding:16px 0 50vh}
+.mu-container{max-width:820px;margin:auto;padding:4px 22px!important;min-height:100%;outline:none}
+.mu-scroll-page{padding:0!important}
+h1{font-size:1.7em!important}
+h2{font-size:1.4em!important}
+h1,h2,h3{line-height:1.45!important;scroll-margin-top:20px}
+p{line-height:1.8}
+table{max-width:100%;border-collapse:collapse}
+pre{border-radius:8px}
+blockquote{border-left:3px solid var(--jian-brand)!important}
+img,iframe,object,embed{display:none!important}
+#source{width:100%;height:100vh;border:0;resize:none;padding:22px;background:var(--jian-surface);color:var(--jian-text-primary);caret-color:var(--jian-brand-strong);font:15px/1.85 monospace;outline:none;overflow:auto}
+#source[hidden],#editor[hidden]{display:none!important}
+.mu-tooltip,.mu-preview-toolbar{box-shadow:none!important}
+::selection{background:var(--jian-pressed)}
+.outline-target{background:var(--jian-brand-container);transition:background .3s}
+@media(min-width:700px){#editor{padding-top:28px}.mu-container{padding:4px 36px!important}}
+@media print{html,body{height:auto}#editor{padding:0}.mu-container{max-width:none;padding:0!important}.outline-target{background:transparent}}
+
+/* The native outline owns heading navigation; this unused vendor attachment
+   has no host action. Its decorative IMG is removed by the Vite adapter. */
+.mu-container .mu-copy-header-link{display:none!important}

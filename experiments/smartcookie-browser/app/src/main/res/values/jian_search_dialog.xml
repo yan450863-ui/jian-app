@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_search_mode_normal">普通</string>
+    <string name="jian_search_mode_private">隐私</string>
+</resources>

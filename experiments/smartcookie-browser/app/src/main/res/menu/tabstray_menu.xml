@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/searchTabs"
+        android:icon="@drawable/mozac_ic_search_24"
+        android:title="@string/jian_tabs_search"
+        app:iconTint="?android:attr/textColorPrimary"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/removeTabs"
+        android:icon="@drawable/mozac_ic_delete_24"
+        android:title="@string/mozac_feature_addons_remove"
+        app:iconTint="?android:attr/textColorPrimary"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/sortTabs"
+        android:title="@string/jian_tabs_sort"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/recentlyClosedTabs"
+        android:title="@string/jian_tabs_recent"
+        app:showAsAction="never" />
+</menu>

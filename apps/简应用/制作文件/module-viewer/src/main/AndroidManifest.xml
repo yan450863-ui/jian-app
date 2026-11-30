@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Visibility for the user-confirmed system-open fallback, not a supported-type claim. -->
+    <queries>
+        <intent><action android:name="android.intent.action.VIEW" /><data android:mimeType="*/*" /></intent>
+    </queries>
+    <application>
+        <activity android:name="cn.jianapp.FileWorkspaceActivity" android:exported="false" android:label="文档助手" android:theme="@style/Theme.JianHostMaterial" android:windowSoftInputMode="adjustResize" />
+        <activity android:name="cn.jianapp.TextEditorActivity" android:exported="false" android:label="文本编辑" android:theme="@style/Theme.JianHostMaterial" android:windowSoftInputMode="adjustResize" />
+        <activity android:name="cn.jianapp.OfficePreviewActivity" android:exported="false" android:label="办公文档预览" />
+        <activity android:name="cn.jianapp.FileViewerActivity" android:exported="false" android:label="文件查看器" android:theme="@style/Theme.JianHostMaterial" />
+        <activity android:name="cn.jianapp.ViewerOpenActivity" android:exported="true" android:label="用简应用查看"></activity>
+    </application>
+</manifest>

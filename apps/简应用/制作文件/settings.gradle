@@ -1,0 +1,14 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { maven {url uri('third-party/maven');content {includeGroup 'cn.jianapp.vendor'}};google(); mavenCentral() } }
+rootProject.name='JianApp'
+include ':app', ':common'
+include ':engine-video'
+include ':module-player'
+include ':android-contract', ':android-ui', ':module-downloader', ':module-viewer'
+include ':module-converter'
+include ':module-archive'
+include ':module-apk'
+include ':module-pdf'
+include ':module-documents', ':module-video', ':module-bili'
+project(':android-contract').projectDir = file('../../../shared/android-contract')
+project(':android-ui').projectDir = file('../../../shared/android-ui')

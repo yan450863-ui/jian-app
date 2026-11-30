@@ -1,0 +1,39 @@
+{
+  "documents": {
+    "version": "0.4.2",
+    "versionCode": 6,
+    "minHost": 16
+  },
+  "apk": {
+    "version": "0.2.0",
+    "versionCode": 2,
+    "minHost": 12
+  },
+  "video": {
+    "version": "0.2.0",
+    "versionCode": 2,
+    "minHost": 12,
+    "engineRevision": 1
+  },
+  "bili": {
+    "version": "0.2.0",
+    "versionCode": 2,
+    "minHost": 12,
+    "engineRevision": 1
+  },
+  "pdf": {
+    "version": "0.2.0",
+    "versionCode": 2,
+    "minHost": 12
+  },
+  "player": {
+    "version": "0.3.0",
+    "versionCode": 3,
+    "minHost": 13
+  },
+  "cloudshare": {
+    "version": "0.2.0",
+    "versionCode": 2,
+    "minHost": 21
+  }
+}

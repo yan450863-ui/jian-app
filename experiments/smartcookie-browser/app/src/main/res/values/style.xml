@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="AppThemeNotActionBar" parent="Theme.Material3Expressive.Light.NoActionBar">
+        <item name="colorPrimary">@color/jian_browser_reading_ink</item>
+        <item name="colorOnPrimary">@color/jian_browser_surface</item>
+        <item name="colorPrimaryContainer">@color/jian_browser_reading_fill</item>
+        <item name="colorOnPrimaryContainer">@color/jian_browser_reading_ink</item>
+        <item name="colorAccent">@color/jian_browser_reading_ink</item>
+        <item name="colorSurface">@color/jian_browser_surface</item>
+        <item name="colorOnSurface">@color/jian_browser_ink</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="bottomSheetDialogTheme">@style/AppBottomSheetDialogTheme</item>
+        <item name="android:statusBarColor">@color/jian_browser_surface</item>
+        <item name="android:navigationBarColor">@color/jian_browser_surface</item>
+    </style>
+
+    <style name="AppThemeAddons" parent="Theme.Material3Expressive.Light">
+        <item name="colorPrimary">@color/jian_browser_extension_ink</item>
+        <item name="colorOnPrimary">@color/jian_browser_surface</item>
+        <item name="colorPrimaryContainer">@color/jian_browser_extension_fill</item>
+        <item name="colorOnPrimaryContainer">@color/jian_browser_extension_ink</item>
+        <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="colorSurface">@color/jian_browser_surface</item>
+        <item name="colorOnSurface">@color/jian_browser_ink</item>
+        <item name="actionBarTheme">@style/LightActionBar</item>
+        <item name="android:statusBarColor">@color/jian_browser_surface</item>
+        <item name="android:navigationBarColor">@color/jian_browser_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+
+        <item name="mozac_primary_text_color">?android:attr/textColorPrimary</item>
+    </style>
+
+    <style name="SearchDialogStyle">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:textAppearance">@style/TextAppearance.AppCompat</item>
+        <item name="android:colorControlNormal">@color/colorAccent</item>
+        <item name="android:colorControlActivated">@color/colorAccent</item>
+        <item name="android:colorControlHighlight">@color/colorAccent</item>
+        <item name="android:windowBackground">?attr/colorSurface</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="windowActionBar">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+    </style>
+
+    <style name="AppThemeSettings" parent="AppThemeAddons">
+        <item name="colorPrimary">@color/jian_browser_system_ink</item>
+        <item name="colorPrimaryContainer">@color/jian_browser_system_fill</item>
+        <item name="colorOnPrimaryContainer">@color/jian_browser_system_ink</item>
+    </style>
+
+    <style name="LightActionBar" parent="@style/ThemeOverlay.MaterialComponents.ActionBar">
+        <item name="android:background">?attr/colorSurface</item>
+    </style>
+
+    <style name="ExtensionPopupTabletStyle" parent="@android:style/Animation.Activity">
+        <item name="android:windowEnterAnimation">@anim/extension_popup_tablet_in</item>
+        <item name="android:windowExitAnimation">@anim/extension_popup_tablet_out</item>
+    </style>
+
+    <style name="ToolBarStyle" parent="Theme.AppCompat">
+        <item name="android:textColorPrimary">?attr/colorSurface</item>
+        <item name="android:textColorSecondary">?attr/colorSurface</item>
+        <item name="actionMenuTextColor">?attr/colorSurface</item>
+    </style>
+
+    <style name="AppBottomSheetDialogTheme"
+        parent="Theme.Design.Light.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/AppModalStyle</item>
+    </style>
+
+    <style name="AppModalStyle"
+        parent="Widget.Design.BottomSheet.Modal">
+        <item name="android:background">@drawable/rounded_bottom_sheet</item>
+    </style>
+</resources>

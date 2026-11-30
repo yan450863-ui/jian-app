@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_browser_sniffer">媒体嗅探</string>
+    <string name="jian_sniffer_scanning">正在检查当前网页…</string>
+    <string name="jian_sniffer_empty">暂无媒体，播放网页视频后再看。</string>
+    <string name="jian_sniffer_unavailable">暂时无法读取此页，请刷新网页后再试。</string>
+    <string name="jian_sniffer_only_segments">目前只识别到分片，没有完整地址。</string>
+    <string name="jian_sniffer_protected">检测到受保护的媒体，不显示地址。</string>
+    <string name="jian_sniffer_blob">检测到网页内播放器，未找到可复制的链接。</string>
+    <string name="jian_sniffer_segments">查看分片</string>
+    <string name="jian_sniffer_hide_segments">隐藏分片</string>
+    <string name="jian_sniffer_copy">复制地址</string>
+    <string name="jian_sniffer_copied">地址已复制</string>
+    <string name="jian_sniffer_hls">M3U8</string>
+    <string name="jian_sniffer_dash">MPD</string>
+    <string name="jian_sniffer_video">视频</string>
+    <string name="jian_sniffer_audio">音频</string>
+    <string name="jian_sniffer_segment">分片</string>
+    <string name="jian_sniffer_row">%1$s · %2$s</string>
+    <string name="jian_sniffer_playing">播放过 · %1$s</string>
+</resources>

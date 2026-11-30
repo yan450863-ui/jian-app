@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <style name="Theme.JianHostMaterial" parent="Theme.Material3Expressive.Light.NoActionBar">
+        <item name="colorPrimary">@color/jian_ui_color_brand_strong</item>
+        <item name="colorOnPrimary">@color/jian_ui_color_on_brand_strong</item>
+        <item name="colorPrimaryContainer">@color/jian_ui_color_expressive_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/jian_ui_color_expressive_on_primary_container</item>
+        <item name="colorSecondary">@color/jian_ui_color_on_brand_container</item>
+        <item name="colorOnSecondary">@color/jian_ui_color_on_brand_strong</item>
+        <item name="colorSecondaryContainer">@color/jian_ui_color_expressive_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/jian_ui_color_expressive_on_secondary_container</item>
+        <item name="colorTertiary">@color/jian_ui_color_icon_default</item>
+        <item name="colorOnTertiary">@color/jian_ui_color_on_brand_strong</item>
+        <item name="colorTertiaryContainer">@color/jian_ui_color_expressive_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/jian_ui_color_expressive_on_tertiary_container</item>
+        <item name="colorSurface">@color/host_background</item>
+        <item name="colorSurfaceVariant">@color/host_group</item>
+        <item name="colorOnSurface">@color/host_text</item>
+        <item name="colorOnSurfaceVariant">@color/host_muted</item>
+        <item name="colorSurfaceBright">@color/host_surface</item>
+        <item name="colorSurfaceDim">@color/host_divider</item>
+        <item name="colorSurfaceContainerLowest">@color/host_surface</item>
+        <item name="colorSurfaceContainerLow">@color/host_background</item>
+        <item name="colorSurfaceContainer">@color/host_group</item>
+        <item name="colorSurfaceContainerHigh">@color/jian_ui_color_brand_container</item>
+        <item name="colorSurfaceContainerHighest">@color/jian_ui_color_pressed</item>
+        <item name="colorSurfaceInverse">@color/host_text</item>
+        <item name="colorOnSurfaceInverse">@color/host_surface</item>
+        <item name="colorPrimaryInverse">@color/jian_ui_color_brand_container</item>
+        <item name="colorOnBackground">@color/host_text</item>
+        <item name="colorOutline">@color/host_outline</item>
+        <item name="colorOutlineVariant">@color/host_divider</item>
+        <item name="colorError">@color/jian_ui_color_error</item>
+        <item name="colorOnError">@color/jian_ui_color_on_brand_strong</item>
+        <item name="colorErrorContainer">@color/jian_ui_color_error_container</item>
+        <item name="colorOnErrorContainer">@color/jian_ui_color_error</item>
+        <item name="colorAccent">@color/jian_ui_color_brand_strong</item>
+        <item name="android:colorBackground">@color/host_background</item>
+        <item name="android:windowBackground">@color/host_background</item>
+        <item name="android:statusBarColor">@color/host_background</item>
+        <item name="android:navigationBarColor">@color/host_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="toolbarStyle">@style/Widget.JianHostMaterial.Toolbar</item>
+    </style>
+
+    <style name="Widget.JianHostMaterial.Toolbar" parent="Widget.Material3Expressive.Toolbar.Surface">
+        <item name="android:background">?attr/colorSurface</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+
+    <style name="Widget.JianHostMaterial.IconAction" parent="Widget.Material3.Button.IconButton">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="iconSize">24dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+    </style>
+
+    <style name="Widget.JianHostMaterial.GroupRow" parent="Widget.Material3.Button.TextButton.Icon">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:textAppearance">?attr/textAppearanceBodyLarge</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="iconGravity">start</item>
+        <item name="iconSize">24dp</item>
+        <item name="iconPadding">12dp</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearanceOverlay.JianHostMaterial.GroupRow</item>
+    </style>
+
+    <style name="ShapeAppearanceOverlay.JianHostMaterial.GroupRow" parent="">
+        <item name="cornerSize">0dp</item>
+    </style>
+
+    <style name="Widget.JianHostMaterial.GroupCard" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+        <item name="cardElevation">0dp</item>
+        <item name="cardUseCompatPadding">false</item>
+        <item name="strokeWidth">0dp</item>
+        <item name="android:clickable">false</item>
+        <item name="android:focusable">false</item>
+    </style>
+
+    <style name="ThemeOverlay.JianHostMaterial.IconAction" parent="">
+        <item name="materialButtonStyle">@style/Widget.JianHostMaterial.IconAction</item>
+    </style>
+
+    <style name="ThemeOverlay.JianHostMaterial.GroupRow" parent="">
+        <item name="materialButtonStyle">@style/Widget.JianHostMaterial.GroupRow</item>
+    </style>
+
+    <style name="ThemeOverlay.JianHostMaterial.GroupCard" parent="">
+        <item name="materialCardViewStyle">@style/Widget.JianHostMaterial.GroupCard</item>
+    </style>
+</resources>

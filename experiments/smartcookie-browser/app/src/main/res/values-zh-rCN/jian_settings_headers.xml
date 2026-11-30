@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_header_browsing">浏览体验</string>
+    <string name="jian_header_privacy_data">隐私与数据</string>
+    <string name="jian_header_management">浏览器管理</string>
+    <string name="jian_header_backup_title">导入与导出</string>
+    <string name="jian_header_general_summary">搜索引擎、翻译、标签页</string>
+    <string name="jian_header_customization_summary">首页、导航栏、字体</string>
+    <string name="jian_header_privacy_summary">清除浏览数据和站点权限</string>
+    <string name="jian_header_backup_summary">备份与恢复书签、浏览器设置</string>
+    <string name="jian_header_advanced_summary">外部下载器、远程调试</string>
+</resources>

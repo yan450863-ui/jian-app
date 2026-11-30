@@ -1,0 +1,14 @@
+def signingValues=new Properties()
+def signingFile=rootProject.file('signing/signing.properties')
+if (signingFile.isFile()) { signingFile.withInputStream { signingValues.load(it) } }
+android {
+ namespace 'cn.jianapp'
+ compileSdk 35
+ defaultConfig { minSdk 26; targetSdk 35; versionCode 1; versionName '0.1.0'; ndk {abiFilters (project.findProperty('testAbi')?:'arm64-v8a')}; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.FeatureTestRunner') }
+ compileOptions {coreLibraryDesugaringEnabled true;sourceCompatibility JavaVersion.VERSION_17;targetCompatibility JavaVersion.VERSION_17}
+ signingConfigs {if (signingFile.isFile()) { release {storeFile rootProject.file('signing/jianapp-release.jks');storePassword signingValues.getProperty('storePassword');keyAlias 'jianapp';keyPassword signingValues.getProperty('keyPassword')}}}
+ buildTypes {release {minifyEnabled false;if (signingFile.isFile()) signingConfig signingConfigs.release}}
+ if (signingFile.isFile() && project.hasProperty('testReleaseSigning')) { buildTypes.debug.signingConfig signingConfigs.release }
+ packaging {jniLibs {useLegacyPackaging=true}}
+}
+dependencies {coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'}

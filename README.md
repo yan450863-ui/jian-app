@@ -1,0 +1,45 @@
+# 简应用 | Jian App
+
+简应用是 Android 本地工具箱。下载、文件管理、文件查看和压缩解压随主程序提供；其他功能按需导入。简浏览器可单独安装，也可把支持的下载任务交给简应用。
+
+Jian App is a local toolbox for Android. It includes a downloader, file manager, file viewer, and archive tools. Other features are available as optional modules. Jian Browser can be installed separately and can hand supported downloads off to Jian App.
+
+## 下载 / Downloads
+
+| 项目 / Item | 下载 / Download |
+| --- | --- |
+| 简应用 1.5 / Jian App 1.5 | [手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-app-1.5.apk) |
+| 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
+| 简浏览器 2.1 / Jian Browser 2.1 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-browser-2.1-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-browser-2.1-x86_64.apk) |
+
+### 单独下载模块 / Individual modules
+
+| 模块 / Module | 下载 / Download | 说明 / Details |
+| --- | --- | --- |
+| 网盘解析 / Cloud Share | [0.2.0 ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-cloudshare-0.2.0.zip) | 夸克、UC、迅雷、139、123、115；将支持的网页下载交给简下载器 / Hand off supported web downloads from Quark, UC, Xunlei, 139, 123, and 115 |
+| 播放器 / Media Player | [0.3.0 ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-player-0.3.0.zip) | 播放本地音视频 / Play local audio and video |
+| 导出安装包 / APK Export | [0.2.0 ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-apk-0.2.0.zip) | 导出 APK 和 APKS / Export APK and APKS files |
+| 视频转 MP4 / Video to MP4 | [0.2.0 ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-video-0.2.0-arm64.zip) | 离线合并本地 M3U8，ARM64 / Merge local M3U8 media offline, ARM64 |
+| 文档编辑 / Document Editor | [0.4.2 ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-documents-0.4.2.zip) | 本地文档编辑 / Edit local documents |
+| B 站下载 / Bilibili Downloader | [0.2.0 ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-bili-0.2.0-arm64.zip) | 需要联网，ARM64 / Internet required, ARM64 |
+| Word 转 PDF / Word to PDF | [0.2.0 ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-pdf-0.2.0-arm64.zip) | 离线转换 DOC 和 DOCX，ARM64 / Convert DOC and DOCX offline, ARM64 |
+
+## 安装和更新 / Install and update
+
+1. 覆盖安装简应用 1.5；已有同签名版本不要先卸载。
+2. 打开「模块管理器 → 导入 ZIP」。单模块和模块整包均可直接选择，不用解压。导入整包后按需勾选模块，已经安装的同版模块不必重导。
+3. 简浏览器需要时单独安装。网盘登录、提取码和权限由各平台网页处理；只允许官方客户端下载的分享暂不能交接。
+
+1. Install Jian App 1.5. If you already have a version signed with the same key, update it in place.
+2. Go to **Module Manager (模块管理器) → Import ZIP (导入 ZIP)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
+3. Install Jian Browser separately if needed. Cloud services handle sign-in, access codes, and permissions on their own pages. Downloads available only through a provider's official app cannot be handed off.
+
+[版本说明 / Release notes](RELEASE_NOTES.md) · [文件校验值 / SHA-256 checksums](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/SHA256.txt)
+
+## 许可 / License
+
+简系列自有代码（含简播放自有代码）统一采用 [Apache License 2.0](LICENSE)。第三方组件沿用原许可，详见[许可范围](LICENSE_SCOPE.md)。
+
+Code owned by the Jian project, including its own Jian Player code, is licensed under [Apache License 2.0](LICENSE). Third-party components retain their original terms. See the [license scope](LICENSE_SCOPE.md) for details.
+
+[构建 / Build](BUILD.md) · [第三方许可与源码 / Third-party licenses and sources](THIRD_PARTY.md)

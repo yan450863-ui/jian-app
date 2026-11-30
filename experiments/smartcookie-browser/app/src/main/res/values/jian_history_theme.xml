@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="JianHistoryTheme" parent="Theme.Material3.Light">
+        <item name="actionBarTheme">@style/JianHistoryBarTheme</item>
+        <item name="android:statusBarColor">@color/jian_browser_surface</item>
+    </style>
+
+    <style name="JianHistoryBarTheme" parent="ThemeOverlay.AppCompat.Light">
+        <item name="android:textColorPrimary">@color/jian_browser_library_ink</item>
+        <item name="colorControlNormal">@color/jian_browser_library_ink</item>
+        <item name="colorOnSurface">@color/jian_browser_library_ink</item>
+    </style>
+</resources>
