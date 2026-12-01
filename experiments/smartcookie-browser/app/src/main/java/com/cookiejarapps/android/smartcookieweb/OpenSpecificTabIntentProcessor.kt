@@ -2,8 +2,6 @@ package com.cookiejarapps.android.smartcookieweb
 
 import android.content.Intent
 import androidx.navigation.NavController
-import com.cookiejarapps.android.smartcookieweb.ext.components
-import mozilla.components.browser.state.selector.findTab
 import mozilla.components.feature.media.service.AbstractMediaSessionService
 
 
@@ -13,12 +11,10 @@ class OpenSpecificTabIntentProcessor(
 
     override fun process(intent: Intent, navController: NavController, out: Intent): Boolean {
         if (intent.action == AbstractMediaSessionService.Companion.ACTION_SWITCH_TAB) {
-            activity.components.store
             val tabId = intent.extras?.getString(AbstractMediaSessionService.Companion.EXTRA_TAB_ID)
 
             if (tabId != null) {
-                activity.components.tabsUseCases.selectTab(tabId)
-                activity.openToBrowser(BrowserDirection.FromGlobal)
+                activity.showJianTab(tabId)
                 return true
             }
         }

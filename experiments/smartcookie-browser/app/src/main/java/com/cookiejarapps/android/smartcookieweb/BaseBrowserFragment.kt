@@ -42,7 +42,9 @@ import com.cookiejarapps.android.smartcookieweb.integration.ContextMenuIntegrati
 import com.cookiejarapps.android.smartcookieweb.integration.FindInPageIntegration
 import com.cookiejarapps.android.smartcookieweb.integration.ReaderModeIntegration
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
+import com.cookiejarapps.android.smartcookieweb.ssl.matchesSiteInfoPage
 import com.cookiejarapps.android.smartcookieweb.ssl.showSslDialog
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -65,6 +67,7 @@ import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.state.createTab
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.browser.thumbnails.BrowserThumbnails
+import mozilla.components.concept.engine.EngineSession.LoadUrlFlags
 import mozilla.components.feature.addons.Addon
 import mozilla.components.feature.app.links.AppLinksFeature
 import mozilla.components.feature.downloads.DownloadsFeature
@@ -186,6 +189,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
             }
 
             observeTabSelection(requireContext().components.store)
+            observePageCrash(requireContext().components.store)
         }
 
     private fun initializeUI(view: View) {
@@ -499,20 +503,25 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
             val page = getCurrentTab() ?: return@setOnSiteInfoClickedListener
             val owner = viewLifecycleOwner
             siteInfoDialog?.dismiss()
-            val dialog = activity.showSslDialog(page)
+            val dialogJob = Job(owner.lifecycleScope.coroutineContext[Job])
+            val dialogScope = CoroutineScope(owner.lifecycleScope.coroutineContext + dialogJob)
+            val dialog = activity.showSslDialog(
+                page,
+                context.components.siteControls,
+                dialogScope,
+                isCurrent = { store.state.findCustomTabOrSelectedTab(customTabSessionId).matchesSiteInfoPage(page) },
+                reload = { page.engineState.engineSession?.reload(LoadUrlFlags.none()) },
+            )
             siteInfoDialog = dialog
-            val watching = owner.lifecycleScope.launch {
+            dialog.setOnDismissListener {
+                dialogJob.cancel()
+                if (siteInfoDialog === dialog) siteInfoDialog = null
+            }
+            dialogScope.launch {
                 store.flow(owner).first { state ->
-                    val current = state.findCustomTabOrSelectedTab(customTabSessionId)
-                    current == null || current.id != page.id || current.content.url != page.content.url ||
-                        current.content.loading != page.content.loading ||
-                        current.content.securityInfo != page.content.securityInfo
+                    !state.findCustomTabOrSelectedTab(customTabSessionId).matchesSiteInfoPage(page)
                 }
                 dialog.dismiss()
-            }
-            dialog.setOnDismissListener {
-                watching.cancel()
-                if (siteInfoDialog === dialog) siteInfoDialog = null
             }
         }
 
@@ -697,6 +706,28 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
         }
     }
 
+    private fun observePageCrash(store: BrowserStore) {
+        consumeFlow(store) { flow ->
+            flow.map { state ->
+                state.findCustomTabOrSelectedTab(customTabSessionId)
+                    ?.takeIf { it.engineState.crashed }
+                    ?.let { it.id to (it.engineState.engineSession == null) }
+            }.distinctUntilChanged().collect { crash ->
+                binding.pageRecovery.isVisible = crash != null
+                binding.restorePage.isEnabled = crash?.second == true
+                binding.restorePage.setOnClickListener {
+                    val current = store.state.findCustomTabOrSelectedTab(customTabSessionId)
+                        ?: return@setOnClickListener
+                    if (current.id != crash?.first || !current.engineState.crashed ||
+                        current.engineState.engineSession != null
+                    ) return@setOnClickListener
+                    binding.restorePage.isEnabled = false
+                    components.sessionUseCases.crashRecovery.invoke(listOf(current.id))
+                }
+            }
+        }
+    }
+
     @VisibleForTesting
     internal fun observeTabSelection(store: BrowserStore) {
         consumeFlow(store) { flow ->
@@ -757,6 +788,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
     override fun onStop() {
         super.onStop()
         exitJianFullscreen()
+        siteInfoDialog?.dismiss()
         downloadPrompt?.dismiss()
         initUIJob?.cancel()
 

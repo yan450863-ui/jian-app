@@ -24,8 +24,8 @@ android {
         minSdkVersion 26
         targetSdkVersion 37
         // ABI splits share the same installation version.
-        versionCode 26
-        versionName "2.1"
+        versionCode 40
+        versionName "2.15"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -3,6 +3,7 @@
   const pages = new Map();
   const filter = {urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other"]};
   const baseRank = {HLS: 80, DASH: 80, Video: 52, Audio: 34, Segment: 0};
+  const genericTypes = new Set(["", "application/octet-stream", "binary/octet-stream", "application/download", "application/force-download"]);
 
   function httpUrl(value) {
     if (typeof value !== "string" || value.length > 4096) return null;
@@ -30,17 +31,13 @@
     const url = pageKey(value);
     pages.delete(tabId);
     if (!url || tabId < 0) return null;
-    const page = {url, pending: new Map(), media: new Map(), pieces: new Map(), blob: false, protected: false};
+    const page = {url, pending: new Map(), media: new Map(), pieces: new Map(), rejected: new Map(), blob: false, protected: false};
     boundedSet(pages, tabId, page, 32);
     return page;
   }
 
-  function classify(path, mime) {
-    if (/^(?:application|audio)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/.test(mime)) return "HLS";
-    if (mime === "application/dash+xml") return "DASH";
-    if (/\.(ts|m4s|cmfv|cmfa|m4f|isma|ismv)$/.test(path) || /^(video|audio)\/(mp2t|iso\.segment)$/.test(mime)) return "Segment";
-    if (mime.startsWith("video/")) return "Video";
-    if (mime.startsWith("audio/")) return "Audio";
+  function extensionKind(path) {
+    if (/\.(ts|m4s|cmfv|cmfa|m4f|isma|ismv)$/.test(path)) return "Segment";
     if (/\.(m3u8|m3u)$/.test(path)) return "HLS";
     if (path.endsWith(".mpd")) return "DASH";
     if (/\.(mp4|m4v|webm|mov|ogv|flv|mkv|3gp)$/.test(path)) return "Video";
@@ -48,35 +45,97 @@
     return "";
   }
 
-  function add(page, value, mime, fromNetwork, player = null) {
-    if (page.protected) return;
-    const url = httpUrl(value);
-    if (!url) return;
-    url.hash = "";
-    const path = url.pathname.toLowerCase();
-    let kind = classify(path, mime);
-    if (!kind && player && (player.playing || player.duration > 0)) kind = player.audio ? "Audio" : "Video";
-    if (!kind) return;
-    const key = url.href;
-    const previous = page.media.get(key) || page.pieces.get(key);
-    const definitive = /mpegurl|dash\+xml|mp2t|iso\.segment/.test(mime);
-    if (previous && (previous.definitive || (!definitive && (previous.fromNetwork || !fromNetwork)))) {
-      kind = previous.kind;
+  function filenameOf(disposition) {
+    const extended = /(?:^|;)\s*filename\*\s*=\s*utf-8'[^']*'([^;]+)/i.exec(disposition)?.[1];
+    if (extended) {
+      try { return decodeURIComponent(extended.trim()).toLowerCase(); } catch (_) {}
     }
-    const playing = Boolean(player?.playing || previous?.playing);
-    const duration = Math.max(player?.duration || 0, previous?.duration || 0);
-    const advert = /[.\-/_](ads?|advert(?:ising)?|preroll|midroll|promo|doubleclick|googleads)([.\-/_]|$)/i.test(url.hostname + path);
-    const observed = fromNetwork || previous?.fromNetwork || false;
-    const score = baseRank[kind] + (observed ? 10 : 0) + (playing ? 40 : 0) + (duration >= 60 ? 12 : 0) - (advert ? 55 : 0);
-    const item = {url: key, kind, definitive: definitive || previous?.definitive || false,
-      fromNetwork: observed, playing, duration, score};
-    if (kind === "Segment") {
+    const plain = /(?:^|;)\s*filename\s*=\s*(?:"([^"\r\n]*)"|([^;\r\n]*))/i.exec(disposition);
+    return (plain?.[1] ?? plain?.[2] ?? "").trim().toLowerCase();
+  }
+
+  function classify(path, mime, name) {
+    if (/^(?:application|audio|video)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/.test(mime)) return "HLS";
+    if (mime === "application/dash+xml") return "DASH";
+    if (/^(?:video|audio|application)\/(?:mp2t|iso\.segment)$/.test(mime)) return "Segment";
+    const byName = extensionKind(name);
+    const byPath = extensionKind(path);
+    if (/^(?:video|audio)\//.test(mime)) {
+      if (byName === "Segment" || byPath === "Segment") return "Segment";
+      return mime.startsWith("video/") ? "Video" : "Audio";
+    }
+    const hint = byName || byPath;
+    if (genericTypes.has(mime) || (hint === "HLS" && mime === "text/plain") ||
+        (hint === "DASH" && ["text/plain", "application/xml", "text/xml"].includes(mime))) return hint;
+    return "";
+  }
+
+  function isManifest(kind) { return kind === "HLS" || kind === "DASH"; }
+
+  function putCandidate(page, item) {
+    const key = item.url;
+    if (item.kind === "Segment") {
       page.media.delete(key);
       boundedSet(page.pieces, key, item, 40);
     } else {
       page.pieces.delete(key);
-      boundedSet(page.media, key, item, 48);
+      page.media.set(key, item);
+      if (page.media.size > 48) {
+        let weakest = item;
+        for (const candidate of page.media.values()) {
+          if (candidate.score <= weakest.score) weakest = candidate;
+        }
+        page.media.delete(weakest.url);
+      }
     }
+  }
+
+  function add(page, value, response = null, player = null) {
+    if (page.protected) return;
+    const url = httpUrl(value);
+    if (!url) return;
+    url.hash = "";
+    const key = url.href;
+    const path = url.pathname.toLowerCase();
+    const mime = response?.mime || "";
+    const name = response?.name || "";
+    const previous = page.media.get(key) || page.pieces.get(key);
+    const inPlayer = Boolean(player && (player.playing || player.duration > 0 || player.ready));
+    let kind = classify(path, mime, name);
+    if (response) {
+      if (!kind && !genericTypes.has(mime)) {
+        boundedSet(page.rejected, key, true, 128);
+        page.media.delete(key);
+        page.pieces.delete(key);
+        return;
+      }
+      if (kind) page.rejected.delete(key);
+    } else if (page.rejected.has(key)) return;
+    if (!kind && inPlayer) kind = player.audio ? "Audio" : "Video";
+    if (!kind) return;
+    const authority = response ? (genericTypes.has(mime) || mime.startsWith("text/") ? 2 : 3) : 1;
+    if (previous && previous.authority > authority) kind = previous.originalKind;
+    const originalKind = kind;
+    const playerConfirmed = inPlayer || previous?.playerConfirmed || false;
+    const duration = Math.max(player?.duration || 0, previous?.duration || 0);
+    const fragmentHint = previous?.fragmentHint || (response && response.type !== "media" &&
+      /(?:^|[\-_.\/])(?:init(?:ialization)?|(?:segment|chunk|frag(?:ment)?|part)[-_.]?\d+)[^/]*\.(?:mp4|m4a|m4v)$/.test(name || path));
+    const advert = /(?:^|[.\-/_])(?:ads?|advert(?:ising)?|preroll|midroll|promo|doubleclick|googleads)([.\-/_]|$)/i.test(url.hostname + path);
+    if (!playerConfirmed && fragmentHint && (kind === "Video" || kind === "Audio") &&
+        [...page.media.values()].some(item => item.directory && key.startsWith(item.directory))) kind = "Segment";
+    const maxAuthority = Math.max(authority, previous?.authority || 0);
+    const score = baseRank[originalKind] + (maxAuthority > 1 ? 10 : 0) + (playerConfirmed ? 22 : 0) +
+      (duration >= 60 ? 12 : 0) - (advert ? 55 : 0);
+    const directory = isManifest(kind) ? new URL(".", url).href : "";
+    putCandidate(page, {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, score});
+    if (directory) {
+      for (const item of page.media.values()) {
+        if (!item.playerConfirmed && item.fragmentHint && !isManifest(item.kind) && item.url.startsWith(directory)) {
+          putCandidate(page, {...item, kind: "Segment"});
+        }
+      }
+    }
+    return inPlayer && player.playing ? key : undefined;
   }
 
   browser.webNavigation.onBeforeNavigate.addListener(event => {
@@ -103,11 +162,11 @@
   browser.webRequest.onResponseStarted.addListener(event => {
     if (event.tabId < 0 || event.incognito) return;
     const page = pages.get(event.tabId);
-    if (!page?.pending.delete(event.requestId) || event.statusCode < 200 || event.statusCode >= 300) return;
-    const mime = (event.responseHeaders?.find(header => header.name.toLowerCase() === "content-type")?.value || "")
-      .toLowerCase().split(";", 1)[0].trim();
-    if (/^(image\/|text\/html|application\/(json|javascript))/.test(mime)) return;
-    add(page, event.url, mime, true);
+    if (!page?.pending.delete(event.requestId) || event.statusCode < 200 || event.statusCode >= 300 ||
+        [204, 205].includes(event.statusCode)) return;
+    const header = name => event.responseHeaders?.find(entry => entry.name.toLowerCase() === name)?.value || "";
+    const mime = header("content-type").toLowerCase().split(";", 1)[0].trim();
+    add(page, event.url, {mime, name: filenameOf(header("content-disposition").slice(0, 4096)), type: event.type});
   }, filter, ["responseHeaders"]);
   browser.webRequest.onErrorOccurred.addListener(event => pages.get(event.tabId)?.pending.delete(event.requestId), filter);
 
@@ -120,8 +179,79 @@
     } else if (sample.src.startsWith("blob:")) {
       page.blob = true;
     } else {
-      add(page, sample.src, "", false, sample);
+      return add(page, sample.src, null, sample);
     }
+  }
+
+  async function childFrames(tabId) {
+    try {
+      const frames = await browser.webNavigation.getAllFrames({tabId}) || [];
+      return frames.filter(frame => frame.frameId !== 0 && httpUrl(frame.url)).slice(0, 23);
+    } catch (_) { return []; }
+  }
+
+  async function queryPlayback(tabId, page) {
+    const frameIds = [0, ...(await childFrames(tabId)).map(frame => frame.frameId)];
+    const players = await Promise.all(frameIds.map(async frameId => {
+      if (pages.get(tabId) !== page) return null;
+      try {
+        const player = await browser.tabs.sendMessage(tabId, {kind: "queryPlayer"}, {frameId});
+        return player?.id ? {...player, frameId: String(frameId)} : null;
+      } catch (_) { return null; }
+    }));
+    if (pages.get(tabId) !== page) return {error: "changed"};
+    const candidates = players.filter(Boolean).sort((first, second) =>
+      Number(second.playing) - Number(first.playing) || second.playedAt - first.playedAt ||
+      Number(second.video) - Number(first.video));
+    return candidates.length ? {player: candidates[0]} : {error: "empty"};
+  }
+
+  async function snapshot(tabId, page, samples) {
+    const playing = new Set();
+    function record(items) {
+      if (!Array.isArray(items)) return;
+      for (const sample of items.slice(0, 24)) {
+        const active = note(page, sample);
+        if (active) playing.add(active);
+      }
+    }
+    record(samples);
+    if (!page.protected) {
+      let open = true;
+      let timer;
+      const collect = async () => {
+        const frames = await childFrames(tabId);
+        if (!open || pages.get(tabId) !== page) return;
+        await Promise.all(frames.map(async ({frameId, url}) => {
+          try {
+            const reply = await browser.tabs.sendMessage(tabId, {kind: "queryMediaSamples"}, {frameId});
+            if (open && pages.get(tabId) === page && pageKey(reply?.url) === pageKey(url)) record(reply.samples);
+          } catch (_) {}
+        }));
+      };
+      await Promise.race([collect(), new Promise(resolve => { timer = setTimeout(resolve, 600); })]);
+      open = false;
+      clearTimeout(timer);
+    }
+    if (pages.get(tabId) !== page) return null;
+    const recentScore = item => item.score + (playing.has(item.url) ? 40 : 0);
+    const serialize = ({url, kind}) => ({url, kind, playing: playing.has(url)});
+    const media = [...page.media.values()].sort((first, second) => recentScore(second) - recentScore(first));
+    const pieces = [...page.pieces.values()].reverse().slice(0, 8);
+    return {media: media.slice(0, 20).map(serialize), pieces: pieces.map(serialize), blob: page.blob, protected: page.protected};
+  }
+
+  async function controlPlayback(tabId, page, message) {
+    const {playerId, command, value} = message;
+    const frameId = Number(message.frameId);
+    if (!Number.isSafeInteger(frameId) || frameId < 0 || String(frameId) !== message.frameId ||
+        typeof playerId !== "string" ||
+        pages.get(tabId) !== page) return {error: "changed"};
+    try {
+      const result = await browser.tabs.sendMessage(tabId, {kind: "controlPlayer", playerId, command, value}, {frameId});
+      if (pages.get(tabId) !== page || !result) return {error: "changed"};
+      return result.player ? {...result, player: {...result.player, frameId: message.frameId}} : result;
+    } catch (_) { return {error: "changed"}; }
   }
 
   browser.runtime.onMessage.addListener((message, sender) => {
@@ -132,10 +262,9 @@
     if (top && url && !page) page = reset(sender.tab.id, message.page);
     if (!page || (top && page.url !== url)) return undefined;
     if (message.kind === "player") note(page, message.sample);
+    if (top && message.kind === "queryPlayback") return queryPlayback(sender.tab.id, page);
+    if (top && message.kind === "controlPlayback") return controlPlayback(sender.tab.id, page, message);
     if (message.kind !== "snapshot" || !top) return undefined;
-    for (const sample of message.samples.slice(0, 24)) note(page, sample);
-    const media = [...page.media.values()].sort((first, second) => second.score - first.score);
-    const pieces = [...page.pieces.values()].reverse().slice(0, 8);
-    return Promise.resolve({media: media.slice(0, 20), pieces, blob: page.blob, protected: page.protected});
+    return snapshot(sender.tab.id, page, message.samples);
   });
 })();

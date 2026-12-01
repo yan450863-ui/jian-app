@@ -38,13 +38,13 @@ import com.cookiejarapps.android.smartcookieweb.browser.toolbar.ToolbarGestureHa
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutDatabase
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutEntity
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutGridAdapter
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentHomeBinding
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.ext.nav
 import com.cookiejarapps.android.smartcookieweb.history.HistoryActivity
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
-import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
@@ -109,9 +109,20 @@ class HomeFragment : Fragment() {
         }
 
         binding.shortcutHeader.isVisible = preferences.showShortcuts
+        binding.homeSearch.apply {
+            background = JianChromeStyle.background(context, radius = 24, tone = JianChromeStyle.Tone.System)
+            stateListAnimator = null
+            letterSpacing = 0f
+            setOnClickListener { navigateToSearch() }
+        }
         fun showShortcutGrid(open: Boolean) {
-            val chevron = if (open) R.drawable.ic_baseline_chevron_up else R.drawable.ic_baseline_chevron_down
-            binding.shortcutName.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, chevron, 0)
+            val chevron = androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(), R.drawable.jian_chrome_down)
+                ?.let { if (open) android.graphics.drawable.RotateDrawable().apply {
+                    drawable = it
+                    fromDegrees = 180f
+                    toDegrees = 180f
+                } else it }
+            binding.shortcutName.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, chevron, null)
             binding.shortcutGrid.isVisible = preferences.showShortcuts && open
         }
         showShortcutGrid(preferences.shortcutDrawerOpen)
@@ -462,17 +473,10 @@ class HomeFragment : Fragment() {
                         }
                     }
                     HomeMenu.Item.Settings -> {
-                        val settings = Intent(activity, SettingsActivity::class.java)
-                        settings.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        requireActivity().startActivity(settings)
+                        (requireActivity() as BrowserActivity).openJianSettings()
                     }
                     HomeMenu.Item.Bookmarks -> {
-                        val drawerLayout = activity?.findViewById<DrawerLayout>(R.id.drawer_layout)
-                        val bookmarksDrawer = if(UserPreferences(requireContext()).swapDrawers) requireActivity().findViewById<FrameLayout>(R.id.left_drawer) else requireActivity().findViewById<FrameLayout>(R.id.right_drawer)
-
-                        if (bookmarksDrawer != null) {
-                            drawerLayout?.openDrawer(bookmarksDrawer)
-                        }
+                        (requireActivity() as BrowserActivity).openJianBookmarks()
                     }
                     HomeMenu.Item.History -> {
                         val settings = Intent(activity, HistoryActivity::class.java)

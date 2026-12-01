@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_playback_title">网页播放</string>
+    <string name="jian_playback_searching">正在查找播放器…</string>
+    <string name="jian_playback_empty">暂无可控制的播放器。请先在网页开始播放。</string>
+    <string name="jian_playback_changed">播放器已变化，请重新打开网页播放。</string>
+    <string name="jian_playback_unavailable">暂时无法连接播放器，请重试。</string>
+    <string name="jian_playback_unsupported">当前播放器无法执行此操作。</string>
+    <string name="jian_playback_play">播放</string>
+    <string name="jian_playback_pause">暂停</string>
+    <string name="jian_playback_backward">−10 秒</string>
+    <string name="jian_playback_forward">+10 秒</string>
+    <string name="jian_playback_backward_description">后退 10 秒</string>
+    <string name="jian_playback_forward_description">快进 10 秒</string>
+    <string name="jian_playback_choose_rate">播放速度</string>
+    <string name="jian_playback_rate">播放速度 · %1$s</string>
+    <string name="jian_playback_rate_value">%1$s×</string>
+    <string name="jian_playback_position">%1$s / %2$s</string>
+</resources>

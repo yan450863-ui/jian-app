@@ -235,7 +235,7 @@ class TabsTrayFragment : Fragment() {
             if (_binding !== ui || configuration != group || !order.applyTo(app.store, privateGroup)) {
                 Toast.makeText(context, R.string.jian_tabs_sort_changed, Toast.LENGTH_SHORT).show()
             } else if (!privateGroup) {
-                app.persistTabOrder {
+                app.checkpointSessions {
                     if (_binding === ui) Toast.makeText(context, R.string.jian_tabs_sort_save_failed, Toast.LENGTH_SHORT).show()
                 }
             }

@@ -54,7 +54,7 @@ internal class ShortcutGridAdapter(
                 context.getSystemService(Context.LAYOUT_INFLATER_SERVICE) as LayoutInflater
         }
         if (convertView == null) {
-            convertView = layoutInflater!!.inflate(R.layout.shortcut_item, null)
+            convertView = layoutInflater!!.inflate(R.layout.shortcut_item, parent, false)
         }
         imageView = convertView!!.findViewById(R.id.shortcut_icon)
         nameView = convertView.findViewById(R.id.shortcut_name)

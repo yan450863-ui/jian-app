@@ -9,8 +9,6 @@ import com.cookiejarapps.android.smartcookieweb.browser.tabs.BackgroundTabSleep
 import com.cookiejarapps.android.smartcookieweb.components.Components
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import androidx.appcompat.app.AppCompatDelegate
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.action.SystemAction
 import mozilla.components.feature.addons.update.GlobalAddonDependencyProvider
@@ -94,12 +92,11 @@ class BrowserApp : Application() {
         }
     }
 
-    private fun restoreBrowserState() = GlobalScope.launch(Dispatchers.Main) {
-        components.tabsUseCases.restore(components.sessionStorage)
+    private fun restoreBrowserState() = components.applicationScope.launch {
+        components.restoreSessions()
 
         components.autoSaveSessions()
             .periodicallyInForeground(interval = 30, unit = TimeUnit.SECONDS)
-            .whenGoingToBackground()
             .whenSessionsChange()
     }
 

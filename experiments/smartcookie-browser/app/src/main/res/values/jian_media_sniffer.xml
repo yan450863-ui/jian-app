@@ -11,11 +11,15 @@
     <string name="jian_sniffer_hide_segments">隐藏分片</string>
     <string name="jian_sniffer_copy">复制地址</string>
     <string name="jian_sniffer_copied">地址已复制</string>
+    <string name="jian_sniffer_hls_download_hint">在简下载器中勾选「按未加密 M3U8 下载」。</string>
+    <string name="jian_sniffer_download_failed">未能交给简下载器，请重新嗅探后再试。</string>
+    <string name="jian_sniffer_local_failed">无法加入浏览器下载，请重新嗅探后再试。</string>
+    <string name="jian_sniffer_download_queued">已加入浏览器下载</string>
     <string name="jian_sniffer_hls">M3U8</string>
     <string name="jian_sniffer_dash">MPD</string>
     <string name="jian_sniffer_video">视频</string>
     <string name="jian_sniffer_audio">音频</string>
     <string name="jian_sniffer_segment">分片</string>
     <string name="jian_sniffer_row">%1$s · %2$s</string>
-    <string name="jian_sniffer_playing">播放过 · %1$s</string>
+    <string name="jian_sniffer_playing">播放中 · %1$s</string>
 </resources>

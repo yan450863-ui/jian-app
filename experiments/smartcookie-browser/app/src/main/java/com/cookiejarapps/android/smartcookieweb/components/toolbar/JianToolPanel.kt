@@ -26,12 +26,10 @@ import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.cookiejarapps.android.smartcookieweb.R
 import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
-import mozilla.components.ui.icons.R as Icons
 
-/** White tool surface: fixed <=30% of this dialog's inset-safe window, horizontal pages only. */
+/** Inset-safe bottom sheet with horizontal pages and a fixed footer. */
 internal class JianToolPanel(context: Context, private val onSettings: () -> Unit,
     private val onExit: () -> Unit) : Dialog(context) {
     data class Tool(
@@ -135,26 +133,27 @@ internal class JianToolPanel(context: Context, private val onSettings: () -> Uni
         val width = root.width - root.paddingLeft - root.paddingRight
         val available = root.height - root.paddingTop - root.paddingBottom
         if (width <= 0 || available <= 0) return
-        val cap = floor(available * 0.30).toInt()
+        val cap = (available * 0.55).toInt()
         val paint = TextPaint().apply {
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, context.resources.displayMetrics)
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, context.resources.displayMetrics)
         }
         val font = paint.fontMetricsInt
         val twoLines = font.bottom - font.top + ceil(paint.fontSpacing.toDouble()).toInt()
-        val normalRow = max(dp(50), dp(22 + 3 + 4) + twoLines)
+        val normalRow = max(dp(76), dp(28 + 6 + 10) + twoLines)
         val dividerHeight = dp(1).coerceAtLeast(1)
-        val footer = dp(48)
-        val pagerIndicatorHeight = dp(10)
-        val compact = cap < normalRow + footer + pagerIndicatorHeight + dividerHeight + dp(6)
-        val padding = dp(if (compact) 0 else 6)
+        val pagerIndicatorHeight = dp(12)
+        val compact = cap < normalRow + dp(56 + 10) + pagerIndicatorHeight + dividerHeight
+        val footer = dp(if (compact) 48 else 56)
+        val padding = dp(if (compact) 0 else 10)
         val rowHeight = if (compact) max(dp(48), twoLines + dp(4)) else normalRow
         val pagerWidth = width - padding * 2
         val longest = tools.maxOfOrNull { paint.measureText(it.label) } ?: 0f
-        val minTileWidth = if (compact) max(dp(82), (longest / 2 + dp(32)).roundToInt())
-            else max(dp(56), (longest / 2 + dp(12)).roundToInt())
-        val columns = (pagerWidth / minTileWidth).coerceIn(1, 4)
+        val minTileWidth = if (compact) max(dp(90), (longest / 2 + dp(38)).roundToInt())
+            else max(dp(72), (longest / 2 + dp(12)).roundToInt())
+        val columns = (pagerWidth / minTileWidth).coerceIn(1, 3)
         val indicatorHeight = if (compact) 0 else pagerIndicatorHeight
-        val rows = if (compact) 1 else ((cap - footer - dividerHeight - indicatorHeight - padding) / rowHeight).coerceIn(1, 2)
+        val maxRows = if (width > available) 2 else 3
+        val rows = if (compact) 1 else ((cap - footer - dividerHeight - indicatorHeight - padding) / rowHeight).coerceIn(1, maxRows)
         val height = rowHeight * rows + footer + dividerHeight + indicatorHeight + padding
         if (height > cap || pagerWidth < dp(144)) {
             dismiss()
@@ -211,12 +210,10 @@ internal class JianToolPanel(context: Context, private val onSettings: () -> Uni
             marginEnd = dp(8)
         })
         val actions = FrameLayout(context)
-        val targetWidth = dp(48)
+        val targetWidth = (pagerWidth / 4).coerceIn(dp(48), dp(72))
         fun addFooter(slot: Int, label: Int, drawable: Int, size: Int, action: () -> Unit) {
-            val columnWidth = pagerWidth / 4
-            val narrowColumns = 4 - pagerWidth % 4
-            val center = if (columnWidth >= targetWidth) {
-                slot * columnWidth + (slot - narrowColumns).coerceAtLeast(0)
+            val center = if (pagerWidth / 4 >= targetWidth) {
+                slot * pagerWidth / 4
             } else {
                 pagerWidth / 2 + (slot - 2) * targetWidth
             }
@@ -228,9 +225,9 @@ internal class JianToolPanel(context: Context, private val onSettings: () -> Uni
                 marginStart = center - targetWidth / 2
             })
         }
-        addFooter(1, R.string.jian_browser_settings, Icons.drawable.mozac_ic_settings_24, 28, onSettings)
-        addFooter(2, R.string.jian_browser_exit, R.drawable.jian_ic_exit, 28, onExit)
-        addFooter(3, R.string.jian_browser_close_tools, Icons.drawable.mozac_ic_chevron_down_24, 32) {}
+        addFooter(1, R.string.jian_browser_settings, R.drawable.jian_chrome_settings, 28, onSettings)
+        addFooter(2, R.string.jian_browser_exit, R.drawable.jian_chrome_exit, 28, onExit)
+        addFooter(3, R.string.jian_browser_close_tools, R.drawable.jian_chrome_down, 28) {}
         sheet.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, footer))
         recycler.scrollToPosition(currentPage)
         updatePageLabel()
@@ -279,11 +276,12 @@ internal class JianToolPanel(context: Context, private val onSettings: () -> Uni
 
     private fun toolButton(tool: Tool, compact: Boolean) = Button(context).apply {
         text = tool.label
-        textSize = 12f
+        textSize = 13f
         isAllCaps = false
         minWidth = dp(48)
         minHeight = dp(48)
-        setPadding(dp(4), dp(2), dp(4), dp(2))
+        val verticalPadding = dp(if (compact) 2 else 5)
+        setPadding(dp(4), verticalPadding, dp(4), verticalPadding)
         gravity = Gravity.CENTER
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
@@ -298,11 +296,12 @@ internal class JianToolPanel(context: Context, private val onSettings: () -> Uni
         val icon = context.getDrawable(tool.icon)?.mutate()?.apply {
             val tint = if (tool.enabled) toolTone(tool.key).ink else R.color.jian_browser_disabled
             setTint(context.getColor(tint))
-            setBounds(0, 0, dp(22), dp(22))
+            val iconSize = dp(if (compact) 24 else 28)
+            setBounds(0, 0, iconSize, iconSize)
         }
         if (compact) setCompoundDrawablesRelative(icon, null, null, null)
         else setCompoundDrawables(null, icon, null, null)
-        compoundDrawablePadding = dp(3)
+        compoundDrawablePadding = dp(6)
         tooltipText = tool.label
         accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -333,7 +332,7 @@ internal class JianToolPanel(context: Context, private val onSettings: () -> Uni
         "downloads" -> JianChromeStyle.Tone.Download
         "reader", "translate", "find" -> JianChromeStyle.Tone.Reading
         "bookmarks", "save-bookmark", "history", "save-offline", "offline-library", "pdf", "print" -> JianChromeStyle.Tone.Library
-        "scripts", "block-ads", "mark-ad" -> JianChromeStyle.Tone.Extension
+        "scripts", "block-ads" -> JianChromeStyle.Tone.Extension
         "private" -> JianChromeStyle.Tone.Private
         else -> JianChromeStyle.Tone.System
     }

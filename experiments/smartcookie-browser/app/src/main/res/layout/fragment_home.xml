@@ -12,92 +12,96 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <androidx.coordinatorlayout.widget.CoordinatorLayout
+        <FrameLayout
             android:id="@+id/home_content"
             android:layout_width="0dp"
             android:layout_height="0dp"
-            app:layout_constraintWidth_max="600dp"
+            app:layout_constraintWidth_max="440dp"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toTopOf="@id/jian_home_toolbar">
 
-            <com.google.android.material.appbar.AppBarLayout
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@android:color/transparent"
-                app:elevation="0dp">
+                android:layout_gravity="center"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingHorizontal="24dp"
+                android:paddingVertical="12dp">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/app_name"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:drawablePadding="8dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:text="@string/app_name"
+                    android:textColor="@color/jian_browser_ink"
+                    android:textSize="20sp"
+                    app:drawableStartCompat="@drawable/jian_browser_launcher" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/home_search"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
+                    android:layout_marginTop="12dp"
+                    android:drawablePadding="12dp"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="52dp"
                     android:paddingHorizontal="16dp"
-                    android:paddingTop="16dp"
-                    app:layout_scrollFlags="scroll|enterAlways">
+                    android:paddingVertical="8dp"
+                    android:text="@string/jian_browser_search"
+                    android:textAllCaps="false"
+                    android:textColor="@color/jian_browser_muted"
+                    android:textSize="15sp"
+                    app:drawableStartCompat="@drawable/jian_chrome_search"
+                    app:drawableTint="@color/jian_browser_reading_ink" />
+
+                <LinearLayout
+                    android:id="@+id/shortcut_header"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center"
+                    android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/app_name"
+                        android:id="@+id/shortcut_name"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:drawablePadding="8dp"
-                        android:fontFamily="sans-serif-medium"
+                        android:background="?attr/selectableItemBackground"
+                        android:focusable="true"
                         android:gravity="center_vertical"
-                        android:text="@string/app_name"
+                        android:minHeight="48dp"
+                        android:paddingStart="8dp"
+                        android:text="@string/shortcuts"
                         android:textColor="@color/jian_browser_ink"
-                        android:textSize="24sp"
-                        app:drawableStartCompat="@drawable/jian_browser_launcher" />
+                        android:textSize="14sp" />
 
-                    <LinearLayout
-                        android:id="@+id/shortcut_header"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/shortcut_name"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:background="?attr/selectableItemBackground"
-                            android:focusable="true"
-                            android:gravity="center_vertical"
-                            android:minHeight="48dp"
-                            android:text="@string/shortcuts"
-                            android:textColor="@color/jian_browser_ink"
-                            android:textSize="16sp"
-                            app:drawableEndCompat="@drawable/ic_baseline_chevron_up" />
-
-                        <ImageButton
-                            android:id="@+id/add_shortcut"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="@string/add_shortcut"
-                            android:enabled="false"
-                            app:srcCompat="@drawable/ic_round_add"
-                            app:tint="@color/jian_browser_ink" />
-                    </LinearLayout>
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/add_shortcut"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/add_shortcut"
+                        android:enabled="false"
+                        app:srcCompat="@drawable/jian_chrome_add"
+                        app:tint="@color/jian_browser_ink" />
                 </LinearLayout>
-            </com.google.android.material.appbar.AppBarLayout>
 
-            <GridView
-                android:id="@+id/shortcut_grid"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:columnWidth="64dp"
-                android:horizontalSpacing="8dp"
-                android:nestedScrollingEnabled="true"
-                android:numColumns="auto_fit"
-                android:paddingHorizontal="16dp"
-                android:paddingBottom="12dp"
-                android:stretchMode="columnWidth"
-                android:verticalSpacing="8dp"
-                app:layout_behavior="com.google.android.material.appbar.AppBarLayout$ScrollingViewBehavior" />
-        </androidx.coordinatorlayout.widget.CoordinatorLayout>
+                <com.cookiejarapps.android.smartcookieweb.browser.home.HomeShortcutGrid
+                    android:id="@+id/shortcut_grid"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:horizontalSpacing="6dp"
+                    android:stretchMode="columnWidth"
+                    android:verticalSpacing="8dp" />
+            </LinearLayout>
+        </FrameLayout>
 
         <mozilla.components.browser.toolbar.BrowserToolbar
             android:id="@+id/jian_home_toolbar"

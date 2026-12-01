@@ -1,9 +1,7 @@
 package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
 import android.content.Intent
-import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import com.cookiejarapps.android.smartcookieweb.*
@@ -14,7 +12,6 @@ import com.cookiejarapps.android.smartcookieweb.history.HistoryActivity
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineCapture
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineLibraryActivity
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
-import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CancellationException
@@ -78,9 +75,7 @@ class DefaultBrowserToolbarMenuController(
                 )
             }
             is ToolbarMenu.Item.Settings -> browserAnimator.captureEngineViewAndDrawStatically {
-                val settings = Intent(activity, SettingsActivity::class.java)
-                settings.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                activity.startActivity(settings)
+                activity.openJianSettings(currentSession?.content?.private ?: activity.isJianPrivateMode)
             }
             is ToolbarMenu.Item.RequestDesktop -> {
                 currentSession?.let {
@@ -144,17 +139,7 @@ class DefaultBrowserToolbarMenuController(
                     appLinksUseCases.openAppLink.invoke(redirect.appIntent)
                 }
             }
-            is ToolbarMenu.Item.Bookmarks -> {
-                val drawerLayout = activity.findViewById<DrawerLayout>(R.id.drawer_layout)
-                val bookmarksDrawer =
-                    if (UserPreferences(activity).swapDrawers) activity.findViewById<FrameLayout>(
-                        R.id.left_drawer
-                    ) else activity.findViewById(R.id.right_drawer)
-
-                if (bookmarksDrawer != null) {
-                    drawerLayout?.openDrawer(bookmarksDrawer)
-                }
-            }
+            is ToolbarMenu.Item.Bookmarks -> activity.openJianBookmarks()
             is ToolbarMenu.Item.History -> browserAnimator.captureEngineViewAndDrawStatically {
                 val settings = Intent(activity, HistoryActivity::class.java)
                 settings.flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -192,23 +177,31 @@ class DefaultBrowserToolbarMenuController(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                OfflineCapture.Result.UNAVAILABLE
+                OfflineCapture.Result.Failure.UNAVAILABLE
             } finally {
                 progress.dismiss()
             }
             if (activity.isFinishing || activity.isDestroyed) return@launch
             val message = when (result) {
-                OfflineCapture.Result.SAVED -> R.string.jian_offline_saved
-                OfflineCapture.Result.NO_ARTICLE -> R.string.jian_offline_no_article
-                OfflineCapture.Result.UNAVAILABLE -> R.string.jian_offline_save_failed
-                OfflineCapture.Result.PAGE_CHANGED -> R.string.jian_offline_page_changed
-                OfflineCapture.Result.FULL -> R.string.jian_offline_full
-                OfflineCapture.Result.BUSY -> R.string.jian_offline_saving
+                is OfflineCapture.Result.Saved -> R.string.jian_offline_saved
+                OfflineCapture.Result.Failure.NO_ARTICLE -> R.string.jian_offline_no_article
+                OfflineCapture.Result.Failure.UNAVAILABLE -> R.string.jian_offline_save_failed
+                OfflineCapture.Result.Failure.PAGE_CHANGED -> R.string.jian_offline_page_changed
+                OfflineCapture.Result.Failure.FULL -> R.string.jian_offline_full
+                OfflineCapture.Result.Failure.BUSY -> R.string.jian_offline_saving
             }
             Snackbar.make(root, message, Snackbar.LENGTH_LONG).apply {
-                if (result == OfflineCapture.Result.SAVED || result == OfflineCapture.Result.FULL) {
+                if (result is OfflineCapture.Result.Saved) {
+                    setAction(R.string.jian_offline_read_now) {
+                        if (currentSession?.content?.private == false) {
+                            activity.startActivity(OfflineLibraryActivity.readIntent(activity, result.id))
+                        }
+                    }
+                } else if (result == OfflineCapture.Result.Failure.FULL) {
                     setAction(R.string.jian_offline_library) {
-                        activity.startActivity(Intent(activity, OfflineLibraryActivity::class.java))
+                        if (currentSession?.content?.private == false) {
+                            activity.startActivity(Intent(activity, OfflineLibraryActivity::class.java))
+                        }
                     }
                 }
                 show()

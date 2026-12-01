@@ -16,14 +16,17 @@ import mozilla.components.ui.icons.R as Icons
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal class JianTranslationBubble(private val host: ViewGroup, private val onStop: () -> Unit) {
+internal class JianTranslationBubble(
+    private val host: ViewGroup,
+    private val memory: JianTranslationMemory,
+    private val onStop: () -> Unit,
+) {
     private val context = host.context
     private val size = (48 * context.resources.displayMetrics.density).roundToInt()
     private val tone = JianChromeStyle.Tone.Reading
     private val container = FrameLayout(context)
     private val button = AppCompatImageButton(context)
     private var stateLabel = 0
-    private var initialized = false
     private var parked = false
     private var dragging = false
     private var pressed = false
@@ -38,7 +41,6 @@ internal class JianTranslationBubble(private val host: ViewGroup, private val on
         position()
         startX = button.x
         startY = button.y
-        host.requestDisallowInterceptTouchEvent(true)
         button.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
     }
 
@@ -104,7 +106,7 @@ internal class JianTranslationBubble(private val host: ViewGroup, private val on
         host.removeView(container)
     }
 
-    private fun position(requestX: Float = button.x, requestY: Float = button.y) {
+    private fun position(requestX: Float? = null, requestY: Float? = null) {
         if (container.width <= 0 || container.height <= 0) return
         val insets = ViewCompat.getRootWindowInsets(container)?.getInsets(
             WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
@@ -113,19 +115,24 @@ internal class JianTranslationBubble(private val host: ViewGroup, private val on
         val maxX = (container.width - size - (insets?.right ?: 0)).toFloat().coerceAtLeast(minX)
         val minY = (insets?.top ?: 0).toFloat()
         val maxY = (container.height - 2 * size - (insets?.bottom ?: 0)).toFloat().coerceAtLeast(minY)
-        if (!initialized) {
-            initialized = true
-            button.x = maxX - size * .25f
-            button.y = minY + (maxY - minY) * .58f
-            return
+        val width = maxX - minX
+        val height = maxY - minY
+        val saved = memory.position
+        val x = requestX?.coerceIn(minX, maxX) ?: (minX + width * saved.horizontal)
+        val y = requestY?.coerceIn(minY, maxY) ?: (minY + height * saved.vertical)
+        if (requestX != null && requestY != null) {
+            memory.position = JianTranslationMemory.Position(
+                if (width > 0f) (x - minX) / width else saved.horizontal,
+                if (height > 0f) (y - minY) / height else saved.vertical,
+            )
         }
-        val onLeft = requestX < (minX + maxX) / 2
+        val onLeft = x < (minX + maxX) / 2
         val hidden = if (parked) size / 2 else 0
         button.setPadding(if (onLeft) hidden else 0, 0, if (onLeft) 0 else hidden, 0)
         button.x = if (parked) {
             if (onLeft) minX - hidden else maxX + hidden
-        } else requestX.coerceIn(minX, maxX)
-        button.y = requestY.coerceIn(minY, maxY)
+        } else x
+        button.y = y
     }
 
     private fun touch(event: MotionEvent): Boolean {
@@ -136,6 +143,7 @@ internal class JianTranslationBubble(private val host: ViewGroup, private val on
                 pressed = true
                 dragging = false
                 button.isPressed = true
+                host.requestDisallowInterceptTouchEvent(true)
                 button.removeCallbacks(park)
                 button.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }

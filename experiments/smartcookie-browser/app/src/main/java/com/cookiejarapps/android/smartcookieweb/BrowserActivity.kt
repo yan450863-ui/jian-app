@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.AttributeSet
 import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.IdRes
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
@@ -39,6 +40,7 @@ import com.cookiejarapps.android.smartcookieweb.ext.isAppInDarkTheme
 import com.cookiejarapps.android.smartcookieweb.ext.nav
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.search.SearchDialogFragmentDirections
+import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.utils.Utils
@@ -57,6 +59,7 @@ import mozilla.components.browser.state.state.selectedOrDefaultSearchEngine
 import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.EngineView
 import mozilla.components.feature.contextmenu.ext.DefaultSelectionActionDelegate
+import mozilla.components.feature.media.service.AbstractMediaSessionService
 import mozilla.components.feature.search.ext.createSearchEngine
 import mozilla.components.feature.search.ext.buildSearchUrl
 import mozilla.components.lib.state.ext.flow
@@ -83,6 +86,21 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     val isJianPrivateMode: Boolean
         get() = components.store.state.selectedTab?.content?.private ?: browsingModeManager.mode.isPrivate
 
+    private val jianSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == SettingsActivity.RESULT_OPEN_BOOKMARKS && !isJianPrivateMode) {
+            openJianBookmarks()
+        }
+    }
+
+    internal fun openJianSettings(privateMode: Boolean = isJianPrivateMode) {
+        jianSettings.launch(SettingsActivity.mainIntent(this, privateMode))
+    }
+
+    internal fun openJianBookmarks() {
+        val drawerId = if (UserPreferences(this).swapDrawers) R.id.left_drawer else R.id.right_drawer
+        binding.drawerLayout.openDrawer(findViewById<View>(drawerId))
+    }
+
     private var isToolbarInflated = false
     private lateinit var navigationToolbar: Toolbar
 
@@ -92,6 +110,13 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
 
     internal fun enterJianFullscreen() {
         (navHost.childFragmentManager.primaryNavigationFragment as? BaseBrowserFragment)?.enterJianFullscreen()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!isInPictureInPictureMode && !isJianPrivateMode) {
+            (navHost.childFragmentManager.primaryNavigationFragment as? BaseBrowserFragment)?.onHomePressed()
+        }
     }
 
     internal fun rotateJianScreen() {
@@ -222,10 +247,17 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) components.checkpointSessions()
+    }
+
     final override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // TODO: temporary fix
-        openToBrowser(BrowserDirection.FromGlobal)
+        if (intent.action != AbstractMediaSessionService.ACTION_SWITCH_TAB) {
+            openToBrowser(BrowserDirection.FromGlobal)
+        }
         intent.let {
             handleNewIntent(it)
         }
@@ -235,7 +267,9 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         val intentProcessors = externalSourceIntentProcessors
         val intentHandled =
             intentProcessors.any { it.process(intent, navHost.navController, this.intent) }
-        browsingModeManager.mode = BrowsingMode.Normal
+        if (intent.action != AbstractMediaSessionService.ACTION_SWITCH_TAB || !intentHandled) {
+            browsingModeManager.mode = BrowsingMode.Normal
+        }
 
         if (intentHandled) {
             supportFragmentManager
@@ -278,6 +312,11 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     @MainThread
     internal fun openJianTab(privateMode: Boolean = isJianPrivateMode) = changeJianTab {
         addJianTab(privateMode)
+    }
+
+    internal fun showJianTab(tabId: String) = changeJianTab {
+        components.tabsUseCases.selectTab(tabId)
+        tabId
     }
 
     private fun addJianTab(privateMode: Boolean): String {
@@ -510,5 +549,11 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
 
     companion object {
         const val OPEN_TO_BROWSER = "open_to_browser"
+
+        internal fun showTabIntent(context: Context, tabId: String): Intent =
+            Intent(context, BrowserActivity::class.java)
+                .setAction(AbstractMediaSessionService.ACTION_SWITCH_TAB)
+                .putExtra(AbstractMediaSessionService.EXTRA_TAB_ID, tabId)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

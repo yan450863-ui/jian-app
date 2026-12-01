@@ -24,6 +24,10 @@
             android:singleLineTitle="false"
             android:summary="@string/jian_header_privacy_summary" />
         <androidx.preference.Preference
+            android:key="header_ad_blocking"
+            android:title="@string/jian_addon_options"
+            android:singleLineTitle="false" />
+        <androidx.preference.Preference
             android:key="header_backup"
             android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.ImportExportSettingsFragment"
             android:title="@string/jian_header_backup_title"
@@ -32,6 +36,21 @@
     </androidx.preference.PreferenceCategory>
 
     <androidx.preference.PreferenceCategory android:title="@string/jian_header_management">
+        <androidx.preference.Preference
+            android:key="header_scripts"
+            android:title="@string/jian_scripts_settings" />
+        <androidx.preference.Preference
+            android:key="header_bookmarks"
+            android:title="@string/jian_browser_bookmarks" />
+        <androidx.preference.Preference
+            android:key="header_history"
+            android:title="@string/jian_browser_history" />
+        <androidx.preference.Preference
+            android:key="header_downloads"
+            android:title="@string/jian_browser_downloads" />
+        <androidx.preference.Preference
+            android:key="header_offline"
+            android:title="@string/jian_offline_library" />
         <androidx.preference.Preference
             android:key="header_advanced"
             android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.AdvancedSettingsFragment"

@@ -1,8 +1,8 @@
 # 构建 / Building
 
-仓库包含简应用和简浏览器的 Android 源码。发行签名、本机 SDK 配置、构建缓存与历史试用包不纳入源码。下列命令针对本地调试；自行签名的 APK 不能覆盖官方签名版本。当前快照未在干净环境重新构建验证。
+仓库包含简应用和简浏览器的 Android 源码。发行签名、本机 SDK 配置、构建缓存与历史试用包不纳入源码。下列命令针对本地调试；自行签名的 APK 不能覆盖官方签名版本。简浏览器 2.15 已从公开目录用已缓存的依赖离线构建双架构 APK；简应用 1.5 源码未在本次重新构建。
 
-This repository contains source for the two Android apps. Release keys, local SDK settings, build caches, and archived trial packages are excluded. The commands below build for local development. Self-signed APKs cannot update the official packages. This snapshot was not rebuilt in a clean environment.
+This repository contains source for the two Android apps. Release keys, local SDK settings, build caches, and archived trial packages are excluded. The commands below build for local development. Self-signed APKs cannot update the official packages. Both Jian Browser 2.15 architectures were built from the public source directory using cached dependencies. Jian App 1.5 was not rebuilt for this release.
 
 | 项目 / Project | 工具链 / Toolchain | 调试构建 / Debug build |
 | --- | --- | --- |

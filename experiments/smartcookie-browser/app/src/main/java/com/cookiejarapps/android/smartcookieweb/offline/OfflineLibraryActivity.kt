@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.cookiejarapps.android.smartcookieweb.offline
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.WebResourceRequest
@@ -26,7 +30,9 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.cookiejarapps.android.smartcookieweb.IntentReceiverActivity
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.browser.JianWebAppUrl
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -42,10 +48,12 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     private lateinit var search: EditText
     private lateinit var list: RecyclerView
     private lateinit var state: TextView
+    private lateinit var openOriginal: View
     private val rows = Rows()
     private var load: Job? = null
     private var reading: Long? = null
     private var reader: WebView? = null
+    private var originalUrl: String? = null
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +76,13 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         }
         ViewCompat.setAccessibilityHeading(title, true)
         top.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        openOriginal = JianChromeStyle.icon(this, Icons.drawable.mozac_ic_external_link_24,
+            getString(R.string.jian_offline_open_original), tone = JianChromeStyle.Tone.Library) {
+            originalUrl?.let { url ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), this, IntentReceiverActivity::class.java))
+            }
+        }.apply { isVisible = false }
+        top.addView(openOriginal, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(top)
         search = EditText(this).apply {
             setSingleLine(true)
@@ -117,7 +132,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             override fun handleOnBackPressed() = goBack()
         })
         search.doAfterTextChanged { if (reading == null) refresh() }
-        val restored = savedInstanceState?.getLong("reading", 0L) ?: 0L
+        val restored = savedInstanceState?.getLong(EXTRA_ARTICLE_ID, 0L) ?: intent.getLongExtra(EXTRA_ARTICLE_ID, 0L)
         if (restored > 0) open(restored) else refresh()
     }
 
@@ -170,11 +185,16 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
                 root.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
                 val html = OfflineArticleHtml.document(article.entry.title, article.entry.url, article.html)
                 view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                originalUrl = article.entry.url.takeIf(JianWebAppUrl::browserUrl)
+                openOriginal.isVisible = originalUrl != null
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 closeReader()
-                state.isVisible = true
-                state.setText(R.string.jian_offline_open_failed)
+                reading = null
+                title.setText(R.string.jian_offline_library)
+                search.isVisible = true
+                refresh()
+                Snackbar.make(root, R.string.jian_offline_open_failed, Snackbar.LENGTH_LONG).show()
             }
         }
     }
@@ -204,6 +224,8 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     }
 
     private fun closeReader() {
+        originalUrl = null
+        openOriginal.isVisible = false
         reader?.let { view ->
             root.removeView(view)
             view.destroy()
@@ -213,7 +235,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        reading?.let { outState.putLong("reading", it) }
+        outState.putLong(EXTRA_ARTICLE_ID, reading ?: 0L)
     }
 
     override fun onDestroy() { closeReader(); super.onDestroy() }
@@ -221,6 +243,13 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     private fun dp(value: Int) = JianChromeStyle.dp(this, value)
     private fun label(sp: Int, color: Int) = TextView(this).apply {
         textSize = sp.toFloat(); setTextColor(JianChromeStyle.color(context, color))
+    }
+
+    companion object {
+        private const val EXTRA_ARTICLE_ID = "reading"
+
+        internal fun readIntent(context: Context, id: Long): Intent =
+            Intent(context, OfflineLibraryActivity::class.java).putExtra(EXTRA_ARTICLE_ID, id)
     }
 
     private inner class Rows : ListAdapter<OfflineLibrary.Entry, Row>(object : DiffUtil.ItemCallback<OfflineLibrary.Entry>() {

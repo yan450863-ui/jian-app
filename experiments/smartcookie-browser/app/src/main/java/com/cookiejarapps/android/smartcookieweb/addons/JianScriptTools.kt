@@ -15,22 +15,29 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
+import com.cookiejarapps.android.smartcookieweb.BrowserActivity
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import mozilla.components.concept.engine.webextension.InstallationMethod
+import mozilla.components.concept.engine.webextension.WebExtension
 import mozilla.components.concept.engine.webextension.WebExtensionInstallException
 import mozilla.components.feature.addons.Addon
+import mozilla.components.feature.addons.AddonManagerException
 import mozilla.components.support.base.feature.ViewBoundFeatureWrapper
 import mozilla.components.support.webextensions.WebExtensionSupport
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import kotlin.coroutines.resume
 
 internal enum class JianAddon(val id: String, val slug: String, val title: Int, val settingsPage: String, val localSha256: String) {
     Scripts("firefox@tampermonkey.net", "tampermonkey", R.string.jian_scripts, "options.html",
@@ -57,7 +64,7 @@ class JianScriptToolsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tool = JianAddon.entries.firstOrNull { it.name == intent.getStringExtra("tool") } ?: run { finish(); return }
-        title = getString(tool.title)
+        title = getString(if (tool == JianAddon.BlockAds) R.string.jian_addon_options else R.string.jian_scripts_settings)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.elevation = 0f
         val padding = (20 * resources.displayMetrics.density).toInt()
@@ -99,7 +106,7 @@ class JianScriptToolsActivity : AppCompatActivity() {
                 showAddon(components.addonManager.getAddonByID(tool.id))
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (_: mozilla.components.feature.addons.AddonManagerException) {
+            } catch (_: AddonManagerException) {
                 drawStatus(R.string.jian_addon_error)
                 button(R.string.jian_addon_retry, ::refresh)
             } finally {
@@ -108,7 +115,7 @@ class JianScriptToolsActivity : AppCompatActivity() {
         }
     }
 
-    private fun showAddon(addon: Addon?) {
+    private fun showAddon(addon: Addon?, pageUnavailable: Boolean = false) {
         val enabled = addon?.isEnabled() == true
         drawStatus(when {
             addon == null -> R.string.jian_addon_not_installed
@@ -123,14 +130,11 @@ class JianScriptToolsActivity : AppCompatActivity() {
             return
         }
         if (enabled) {
-            val metadata = WebExtensionSupport.installedExtensions[tool.id]?.getMetadata()
-            val optionsUrl = sequenceOf(addon.installedState?.optionsPageUrl, metadata?.optionsPageUrl)
-                .filterNotNull().firstOrNull { Uri.parse(it).scheme == "moz-extension" }
-                ?: metadata?.baseUrl?.takeIf { Uri.parse(it).scheme == "moz-extension" }
-                    ?.let { Uri.withAppendedPath(Uri.parse(it), tool.settingsPage).toString() }
-            button(if (tool == JianAddon.Scripts) R.string.jian_addon_dashboard else R.string.jian_addon_options) {
-                if (optionsUrl != null) openTab(optionsUrl)
-                else Toast.makeText(this, R.string.jian_addon_open_from_page, Toast.LENGTH_LONG).show()
+            if (pageUnavailable) body.addView(TextView(this).apply {
+                setText(R.string.jian_addon_page_unavailable)
+            })
+            button(if (tool == JianAddon.Scripts) R.string.jian_addon_dashboard else R.string.jian_addon_filter_rules) {
+                openManagementPage(addon)
             }
         }
         button(if (enabled) R.string.jian_addon_disable else R.string.jian_addon_enable) {
@@ -149,6 +153,59 @@ class JianScriptToolsActivity : AppCompatActivity() {
                     drawStatus(R.string.jian_addon_loading)
                     components.addonManager.uninstallAddon(addon, onSuccess = { changed() }, onError = { _, _ -> changed(true) })
                 }.show()
+        }
+    }
+
+    private fun openManagementPage(displayedAddon: Addon) {
+        if (busy) return
+        busy = true
+        drawStatus(R.string.jian_addon_loading)
+        lifecycleScope.launch {
+            try {
+                val lookup = withTimeoutOrNull(4500) { Result.success(components.addonManager.getAddonByID(tool.id)) }
+                if (lookup == null) {
+                    showAddon(displayedAddon, pageUnavailable = true)
+                    return@launch
+                }
+                val current = lookup.getOrThrow()
+                if (current?.isEnabled() != true) {
+                    showAddon(current)
+                    return@launch
+                }
+                val installed = WebExtensionSupport.installedExtensions[tool.id]
+                val url = managementUrl(installed, current.installedState?.optionsPageUrl)
+                    ?: managementUrl(queryInstalledExtension(), null)
+                if (url == null) showAddon(current, pageUnavailable = true)
+                else openTab(url)
+            } catch (_: AddonManagerException) {
+                ensureActive()
+                showAddon(displayedAddon, pageUnavailable = true)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun managementUrl(extension: WebExtension?, installedUrl: String?): String? {
+        if (extension == null || !extension.isEnabled()) return null
+        val metadata = extension.getMetadata()
+        fun extensionUri(value: String?): Uri? = value?.let(Uri::parse)?.takeIf {
+            it.scheme == "moz-extension" && !it.host.isNullOrBlank() && it.userInfo == null && it.port == -1
+        }
+        val base = extensionUri(metadata?.baseUrl)
+        return sequenceOf(metadata?.optionsPageUrl, installedUrl).mapNotNull(::extensionUri)
+            .firstOrNull { base == null || base.host == it.host }?.toString()
+            ?: base?.let { Uri.withAppendedPath(it, tool.settingsPage).toString() }
+    }
+
+    private suspend fun queryInstalledExtension(): WebExtension? = withTimeoutOrNull(2500) {
+        suspendCancellableCoroutine { continuation ->
+            components.engine.listInstalledWebExtensions(
+                onSuccess = { extensions ->
+                    if (continuation.isActive) continuation.resume(extensions.firstOrNull { it.id == tool.id })
+                },
+                onError = { if (continuation.isActive) continuation.resume(null) },
+            )
         }
     }
 
@@ -218,11 +275,7 @@ class JianScriptToolsActivity : AppCompatActivity() {
 
     private fun openTab(url: String) {
         val tabId = components.tabsUseCases.addTab(url, selectTab = true, private = false)
-        val switchTab = Intent(this, com.cookiejarapps.android.smartcookieweb.BrowserActivity::class.java)
-            .setAction(mozilla.components.feature.media.service.AbstractMediaSessionService.ACTION_SWITCH_TAB)
-            .putExtra(mozilla.components.feature.media.service.AbstractMediaSessionService.EXTRA_TAB_ID, tabId)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        startActivity(switchTab)
+        startActivity(BrowserActivity.showTabIntent(this, tabId))
         finish()
     }
 

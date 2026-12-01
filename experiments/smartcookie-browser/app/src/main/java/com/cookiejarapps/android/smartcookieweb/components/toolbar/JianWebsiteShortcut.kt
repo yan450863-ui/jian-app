@@ -7,6 +7,7 @@ import android.text.InputFilter
 import android.text.InputType
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -49,7 +50,7 @@ internal object JianWebsiteShortcut {
         }
         val field = TextInputLayout(activity).apply {
             hint = activity.getString(R.string.jian_shortcut_name)
-            addView(input, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val frame = FrameLayout(activity).apply {
             val inset = JianChromeStyle.dp(activity, 24)

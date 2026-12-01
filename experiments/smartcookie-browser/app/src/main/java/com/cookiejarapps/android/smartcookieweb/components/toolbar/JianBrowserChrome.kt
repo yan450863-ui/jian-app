@@ -3,10 +3,15 @@ package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.updatePaddingRelative
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelProvider
@@ -25,6 +30,7 @@ import com.cookiejarapps.android.smartcookieweb.offline.OfflineLibraryActivity
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.media.MediaSniffer
 import com.cookiejarapps.android.smartcookieweb.media.MediaSnifferDialog
+import com.cookiejarapps.android.smartcookieweb.media.WebPlaybackDialog
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -32,6 +38,7 @@ import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -48,6 +55,7 @@ import mozilla.components.feature.tabs.toolbar.TabCounterToolbarButton
 import mozilla.components.lib.state.ext.flowScoped
 import mozilla.components.support.base.feature.LifecycleAwareFeature
 import mozilla.components.ui.icons.R as Icons
+import mozilla.components.ui.tabcounter.R as TabCounterResources
 
 /**
  * Five areas around the existing AC URL/security view. Invoke after the old default actions
@@ -65,6 +73,8 @@ class JianBrowserChrome(
     private var scope: CoroutineScope? = null
     private var toolbox: androidx.appcompat.app.AlertDialog? = null
     private var mediaResults: androidx.appcompat.app.AlertDialog? = null
+    private var webPlayback: androidx.appcompat.app.AlertDialog? = null
+    private var historyLookup: Job? = null
     private val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
         .filterIsInstance<BrowserActivity>().firstOrNull()
     private val panel = JianToolPanel(context,
@@ -74,15 +84,18 @@ class JianBrowserChrome(
                 .filterIsInstance<android.app.Activity>().firstOrNull()?.finishAndRemoveTask()
         })
     private val currentSession get() = store.state.findCustomTabOrSelectedTab(sessionId)
+    private val navigationHistory = JianTabNavigationHistory(context) { currentSession }
     private val translationMemory = activity?.let { ViewModelProvider(it)[JianTranslationMemory::class.java] }
         ?: JianTranslationMemory()
     private val translation = JianPageTranslation(toolbar, store, { context.components.engine }, translationMemory) { currentSession }
-    private val back = NavigationAction(Icons.drawable.mozac_ic_back_24,
-        R.string.jian_browser_back, { currentSession?.content?.canGoBack == true }) {
+    private val back = NavigationAction(R.drawable.jian_chrome_back,
+        R.string.jian_browser_back, { currentSession?.content?.canGoBack == true },
+        hold = { showNavigationHistory(forward = false) }) {
         interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Back(false))
     }
-    private val forward = NavigationAction(Icons.drawable.mozac_ic_forward_24,
-        R.string.jian_browser_forward, { currentSession?.content?.canGoForward == true }) {
+    private val forward = NavigationAction(R.drawable.jian_chrome_forward,
+        R.string.jian_browser_forward, { currentSession?.content?.canGoForward == true },
+        hold = { showNavigationHistory(forward = true) }) {
         interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Forward(false))
     }
     private val tabs = object : TabCounterToolbarButton(
@@ -92,15 +105,30 @@ class JianBrowserChrome(
         showMaskInPrivateMode = false
     ) {
         override fun createView(parent: ViewGroup): View = super.createView(parent).apply {
-            background = JianChromeStyle.background(context, tone = JianChromeStyle.Tone.Reading)
+            background = JianChromeStyle.background(context)
             minimumWidth = JianChromeStyle.dp(context, 48)
             minimumHeight = JianChromeStyle.dp(context, 48)
             stateListAnimator = null
             elevation = 0f
+            val ink = context.getColor(R.color.jian_browser_ink)
+            findViewById<ImageView>(TabCounterResources.id.counter_box)?.apply {
+                setImageDrawable(null)
+                setBackgroundResource(R.drawable.jian_chrome_tabs)
+                backgroundTintList = ColorStateList.valueOf(ink)
+                layoutParams = layoutParams.apply {
+                    width = JianChromeStyle.dp(context, 26)
+                    height = width
+                }
+            }
+            findViewById<TextView>(TabCounterResources.id.counter_text)?.apply {
+                setTextColor(ink)
+                translationX = -1.35f * resources.displayMetrics.density
+                translationY = 1.35f * resources.displayMetrics.density
+            }
         }
     }
-    private val menu = NavigationAction(Icons.drawable.mozac_ic_ellipsis_vertical_24,
-        R.string.jian_browser_tools, { true }, JianChromeStyle.Tone.System) { panel.showTools(tools(store.state)) }
+    private val menu = NavigationAction(R.drawable.jian_chrome_menu,
+        R.string.jian_browser_tools, { true }) { panel.showTools(tools(store.state)) }
 
     init {
         toolbar.display.menuBuilder = null
@@ -111,8 +139,12 @@ class JianBrowserChrome(
         toolbar.addBrowserAction(menu)
         toolbar.elevation = 0f
         toolbar.setBackgroundColor(JianChromeStyle.color(context, R.color.jian_browser_surface))
-        toolbar.display.setUrlBackground(JianChromeStyle.shape(context,
-            JianChromeStyle.color(context, R.color.jian_browser_address), 26))
+        val urlInset = JianChromeStyle.dp(context, 6)
+        toolbar.display.setUrlBackground(InsetDrawable(JianChromeStyle.shape(context,
+            JianChromeStyle.color(context, R.color.jian_browser_address), 26), urlInset, 0, urlInset, 0))
+        toolbar.findViewById<View>(mozilla.components.browser.toolbar.R.id.mozac_browser_toolbar_origin_view)?.apply {
+            updatePaddingRelative(end = maxOf(paddingEnd, urlInset * 2))
+        }
         val ink = JianChromeStyle.color(context, R.color.jian_browser_ink)
         val muted = JianChromeStyle.color(context, R.color.jian_browser_muted)
         toolbar.display.colors = toolbar.display.colors.copy(text = ink, title = ink, hint = muted,
@@ -123,7 +155,7 @@ class JianBrowserChrome(
             toolbar.url = ""
             toolbar.display.hint = context.getString(R.string.jian_browser_search)
             toolbar.display.icons = toolbar.display.icons.copy(
-                emptyIcon = ContextCompat.getDrawable(context, Icons.drawable.mozac_ic_search_24))
+                emptyIcon = ContextCompat.getDrawable(context, R.drawable.jian_chrome_search))
             toolbar.display.onUrlClicked = {
                 interactor.onBrowserToolbarClicked()
                 false
@@ -147,11 +179,14 @@ class JianBrowserChrome(
                 listOf(tab?.id, tab?.content?.canGoBack, tab?.content?.canGoForward,
                     tab?.content?.loading, tab?.content?.url, tab?.content?.private,
                     (tab as? TabSessionState)?.readerState,
-                    tab?.translationsState, tab?.engineState?.engineSession,
+                    tab?.translationsState, tab?.translationsState?.translationEngineState?.let(System::identityHashCode),
+                    tab?.engineState?.engineSession, tab?.engineState?.crashed,
+                    tab?.content?.history, tab?.content?.loadRequest,
                     tab?.extensionState, state.extensions, tab?.content?.webAppManifest, tab?.content?.securityInfo)
             }.distinctUntilChanged().collect {
                 if (!isHomePage && translationMemory.enabled && !translation.isAutoEnabled) scope?.let(translation::open)
                 translation.onSessionChanged(currentSession)
+                navigationHistory.invalidate()
                 toolbar.invalidateActions()
                 if (panel.isShowing) panel.updateTools(tools(store.state))
             }
@@ -169,10 +204,15 @@ class JianBrowserChrome(
 
     fun dismissMenu() {
         panel.dismiss()
+        historyLookup?.cancel()
+        historyLookup = null
+        navigationHistory.dismiss()
         toolbox?.dismiss()
         toolbox = null
         mediaResults?.dismiss()
         mediaResults = null
+        webPlayback?.dismiss()
+        webPlayback = null
     }
 
     override fun onStart(owner: LifecycleOwner) = start()
@@ -201,43 +241,46 @@ class JianBrowserChrome(
         val translated = tab?.translationsState?.isTranslated == true || translation.isAutoEnabled
         val loading = webpage && tab?.content?.loading == true
         return listOf(
-            item("bookmarks", R.string.jian_browser_bookmarks, Icons.drawable.mozac_ic_bookmark_24, ToolbarMenu.Item.Bookmarks),
-            item("history", R.string.jian_browser_history, Icons.drawable.mozac_ic_history_24, ToolbarMenu.Item.History),
-            JianToolPanel.Tool("downloads", context.getString(R.string.jian_browser_downloads), Icons.drawable.mozac_ic_download_24) {
+            item("bookmarks", R.string.jian_browser_bookmarks, R.drawable.jian_chrome_bookmark, ToolbarMenu.Item.Bookmarks),
+            item("history", R.string.jian_browser_history, R.drawable.jian_chrome_history, ToolbarMenu.Item.History),
+            JianToolPanel.Tool("downloads", context.getString(R.string.jian_browser_downloads), R.drawable.jian_chrome_download) {
                 JianDownloadsActivity.open(context, privateMode)
             },
             item("reload", if (loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
-                if (loading) Icons.drawable.mozac_ic_cross_24 else Icons.drawable.mozac_ic_arrow_clockwise_24,
+                if (loading) R.drawable.jian_chrome_stop else R.drawable.jian_chrome_reload,
                 if (loading) ToolbarMenu.Item.Stop else ToolbarMenu.Item.Reload(false)).copy(enabled = webpage),
             JianToolPanel.Tool("offline-library", context.getString(R.string.jian_offline_library),
-                Icons.drawable.mozac_ic_collection_24, enabled = !privateMode) {
+                R.drawable.jian_chrome_archive, enabled = !privateMode) {
                 if (!privateMode) context.startActivity(Intent(context, OfflineLibraryActivity::class.java))
             },
             JianToolPanel.Tool("translate", context.getString(R.string.jian_browser_translate),
-                if (translated) Icons.drawable.mozac_ic_translate_active_24 else Icons.drawable.mozac_ic_translate_24,
+                if (translated) R.drawable.jian_chrome_translate_active else R.drawable.jian_chrome_translate,
                 enabled = webpage && !loading && tab?.readerState?.active == false && tab.engineState.engineSession != null,
                 selected = translated, longAction = { scope?.let(translation::chooseSettings) }) {
                 scope?.let(translation::open)
             },
-            JianToolPanel.Tool("toolbox", context.getString(R.string.jian_browser_toolbox), Icons.drawable.mozac_ic_tool_24,
-                enabled = webpage) { showToolbox() },
-            JianToolPanel.Tool("private", context.getString(R.string.jian_tabs_private_mode), Icons.drawable.mozac_ic_private_mode_24,
+            JianToolPanel.Tool("block-ads", context.getString(R.string.jian_block_ads), R.drawable.jian_chrome_shield,
+                enabled = webpage && !privateMode && tab?.readerState?.active == false,
+                selected = !privateMode && state.extensions[JianAddon.BlockAds.id]?.enabled == true) { openAdPanel() },
+            JianToolPanel.Tool("private", context.getString(R.string.jian_tabs_private_mode), R.drawable.jian_chrome_private,
                 enabled = activity != null && sessionId == null, selected = privateMode, toggle = true) {
                 activity?.toggleJianPrivateMode()
             },
-            JianToolPanel.Tool("full-screen", context.getString(R.string.jian_fullscreen), R.drawable.jian_ic_fullscreen,
+            JianToolPanel.Tool("toolbox", context.getString(R.string.jian_browser_toolbox), R.drawable.jian_chrome_toolbox,
+                enabled = webpage) { showToolbox() },
+            JianToolPanel.Tool("full-screen", context.getString(R.string.jian_fullscreen), R.drawable.jian_chrome_fullscreen,
                 enabled = webpage && activity != null && sessionId == null, page = 1) {
                 activity?.enterJianFullscreen()
             },
-            JianToolPanel.Tool("rotate", context.getString(R.string.jian_rotate_screen), R.drawable.jian_ic_rotate,
+            JianToolPanel.Tool("rotate", context.getString(R.string.jian_rotate_screen), R.drawable.jian_chrome_rotate,
                 enabled = activity != null && sessionId == null, page = 1) { activity?.rotateJianScreen() },
-            JianToolPanel.Tool("font", context.getString(R.string.jian_web_text_size), Icons.drawable.mozac_ic_text_size_24, page = 1) {
+            JianToolPanel.Tool("font", context.getString(R.string.jian_web_text_size), R.drawable.jian_chrome_font, page = 1) {
                 SettingsActivity.open(context, SettingsActivity.Section.TextSize)
             },
-            JianToolPanel.Tool("clean", context.getString(R.string.jian_cleanup), Icons.drawable.mozac_ic_delete_24, page = 1) {
+            JianToolPanel.Tool("clean", context.getString(R.string.jian_cleanup), R.drawable.jian_chrome_clean, page = 1) {
                 SettingsActivity.open(context, SettingsActivity.Section.Cleanup)
             },
-            JianToolPanel.Tool("scripts", context.getString(R.string.jian_scripts), Icons.drawable.mozac_ic_extension_24,
+            JianToolPanel.Tool("scripts", context.getString(R.string.jian_scripts), R.drawable.jian_chrome_script,
                 enabled = !privateMode,
                 longAction = { JianScriptTools.open(context, JianAddon.Scripts) }, page = 1) {
                 val selected = currentSession
@@ -246,15 +289,20 @@ class JianBrowserChrome(
                 if (!isHomePage && selected != null && action != null && action.enabled != false) action.onClick()
                 else JianScriptTools.open(context, JianAddon.Scripts)
             },
-            JianToolPanel.Tool("block-ads", context.getString(R.string.jian_block_ads), Icons.drawable.mozac_ic_shield_24,
-                enabled = !privateMode, selected = state.extensions[JianAddon.BlockAds.id]?.enabled == true,
-                page = 1) { JianScriptTools.open(context, JianAddon.BlockAds) },
         )
     }
 
     private fun webpageTools(tab: TabSessionState): List<JianToolPanel.Tool> = buildList {
         if (MediaSniffer.canOpen(tab)) {
-            add(JianToolPanel.Tool("media-sniffer", context.getString(R.string.jian_browser_sniffer), R.drawable.jian_ic_media_sniffer) {
+            add(JianToolPanel.Tool("web-playback", context.getString(R.string.jian_playback_title), Icons.drawable.mozac_ic_play_fill_24) {
+                scope?.let { active ->
+                    webPlayback?.dismiss()
+                    webPlayback = WebPlaybackDialog.show(context, active, context.components.mediaSniffer, tab) {
+                        currentSession as? TabSessionState
+                    }
+                }
+            })
+            add(JianToolPanel.Tool("media-sniffer", context.getString(R.string.jian_browser_sniffer), R.drawable.jian_chrome_sniffer) {
                 scope?.let { active ->
                     mediaResults?.dismiss()
                     mediaResults = MediaSnifferDialog.show(context, active, context.components.mediaSniffer, tab) {
@@ -265,37 +313,32 @@ class JianBrowserChrome(
         }
         if (!privateMode && !tab.readerState.active && canBookmark(tab.content.url)) {
             add(JianToolPanel.Tool("save-bookmark", context.getString(R.string.jian_browser_save_bookmark),
-                R.drawable.ic_baseline_bookmark_add, enabled = !tab.content.loading) { saveBookmark(tab.id, tab.content.url) })
+                R.drawable.jian_chrome_bookmark_add, enabled = !tab.content.loading) { saveBookmark(tab.id, tab.content.url) })
             add(JianToolPanel.Tool("quick-access", context.getString(R.string.jian_browser_quick_access),
-                Icons.drawable.mozac_ic_plus_24, enabled = !tab.content.loading) { saveQuickAccess(tab.id, tab.content.url) })
+                R.drawable.jian_chrome_add, enabled = !tab.content.loading) { saveQuickAccess(tab.id, tab.content.url) })
         }
-        add(item("find", R.string.jian_browser_find, Icons.drawable.mozac_ic_search_24, ToolbarMenu.Item.FindInPage))
-        add(item("share", R.string.jian_browser_share, Icons.drawable.mozac_ic_share_android_24, ToolbarMenu.Item.Share))
-        if (!privateMode) {
-            add(JianToolPanel.Tool("mark-ad", context.getString(R.string.jian_mark_ad), Icons.drawable.mozac_ic_edit_24) {
-                openAdPicker(tab.id, tab.content.url)
-            })
-        }
+        add(item("find", R.string.jian_browser_find, R.drawable.jian_chrome_search, ToolbarMenu.Item.FindInPage))
+        add(item("share", R.string.jian_browser_share, R.drawable.jian_chrome_share, ToolbarMenu.Item.Share))
         if (tab.readerState.readerable || tab.readerState.active) {
             add(item("reader", if (tab.readerState.active) R.string.jian_browser_exit_reader else R.string.jian_browser_reader,
-                Icons.drawable.mozac_ic_reader_view_24, ToolbarMenu.Item.ReaderMode(tab.id)))
+                R.drawable.jian_chrome_reader, ToolbarMenu.Item.ReaderMode(tab.id)))
         }
         if (!privateMode && OfflineCapture.canSave(tab)) {
-            add(item("save-offline", R.string.jian_offline_save, Icons.drawable.mozac_ic_save_file_24,
+            add(item("save-offline", R.string.jian_offline_save, R.drawable.jian_chrome_save,
                 ToolbarMenu.Item.SaveOffline(tab.id, tab.content.url)))
         }
         if (JianWebsiteShortcut.canAdd(tab) && context.components.webAppUseCases.isPinningSupported()) {
-            add(item("home", R.string.jian_browser_homescreen, Icons.drawable.mozac_ic_add_to_homescreen_24,
+            add(item("home", R.string.jian_browser_homescreen, R.drawable.jian_chrome_home_add,
                 ToolbarMenu.Item.AddToHomeScreen(tab.id, tab.content.url)))
             if (JianWebAppUrl.installable(tab) != null) {
-                add(item("install-website", R.string.jian_pwa_install, Icons.drawable.mozac_ic_device_desktop_24,
+                add(item("install-website", R.string.jian_pwa_install, R.drawable.jian_chrome_install,
                     ToolbarMenu.Item.InstallWebsite(tab.id, tab.content.url)))
             }
         }
-        add(item("pdf", R.string.jian_browser_pdf, Icons.drawable.mozac_ic_save_file_24, ToolbarMenu.Item.PDF))
-        add(item("print", R.string.jian_browser_print, Icons.drawable.mozac_ic_print_24, ToolbarMenu.Item.Print))
+        add(item("pdf", R.string.jian_browser_pdf, R.drawable.jian_chrome_save, ToolbarMenu.Item.PDF))
+        add(item("print", R.string.jian_browser_print, R.drawable.jian_chrome_print, ToolbarMenu.Item.Print))
         if (context.components.appLinksUseCases.appLinkRedirect(tab.content.url).hasExternalApp()) {
-            add(item("external", R.string.jian_browser_external, Icons.drawable.mozac_ic_share_android_24,
+            add(item("external", R.string.jian_browser_external, R.drawable.jian_chrome_external,
                 ToolbarMenu.Item.OpenInApp))
         }
     }
@@ -338,14 +381,18 @@ class JianBrowserChrome(
         }
     }
 
-    private fun openAdPicker(tabId: String, url: String) {
+    private fun openAdPanel() {
         val tab = currentSession as? TabSessionState ?: return
-        if (tab.id != tabId || tab.content.url != url || privateMode) return
+        if (isHomePage || tab.content.private || tab.readerState.active || !canBookmark(tab.content.url)) return
         val extension = store.state.extensions[JianAddon.BlockAds.id]?.takeIf { it.enabled }
-        val action = extension?.browserAction?.copyWithOverride(tab.extensionState[extension.id]?.browserAction)
-        if (action == null || action.enabled == false) {
+        if (extension == null) {
             Snackbar.make(toolbar, R.string.jian_mark_ad_not_ready, Snackbar.LENGTH_LONG)
-                .setAction(R.string.jian_block_ads) { JianScriptTools.open(context, JianAddon.BlockAds) }.show()
+                .setAction(R.string.jian_addon_options) { JianScriptTools.open(context, JianAddon.BlockAds) }.show()
+            return
+        }
+        val action = extension.browserAction?.copyWithOverride(tab.extensionState[extension.id]?.browserAction)
+        if (action == null || action.enabled == false) {
+            Snackbar.make(toolbar, R.string.jian_mark_ad_unavailable, Snackbar.LENGTH_SHORT).show()
             return
         }
         action.onClick()
@@ -397,11 +444,28 @@ class JianBrowserChrome(
         feedback.show()
     }
 
+    private fun showNavigationHistory(forward: Boolean) {
+        historyLookup?.cancel()
+        historyLookup = scope?.launch {
+            if (!navigationHistory.show(forward)) {
+                Snackbar.make(toolbar, R.string.jian_tab_history_unavailable, Snackbar.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private inner class NavigationAction(private val icon: Int, private val label: Int,
-        private val enabled: () -> Boolean, private val tone: JianChromeStyle.Tone? = null,
+        private val enabled: () -> Boolean,
+        private val hold: (() -> Unit)? = null,
         private val click: () -> Unit) : Toolbar.Action {
         override fun createView(parent: ViewGroup): View = JianChromeStyle.icon(parent.context, icon,
-            parent.context.getString(label), tone, iconSize = 28) { if (enabled()) click() }.also { bind(it) }
+            parent.context.getString(label), iconSize = 26) { if (enabled()) click() }.also { view ->
+                hold?.let { onHold -> view.setOnLongClickListener {
+                    if (!enabled()) return@setOnLongClickListener false
+                    onHold()
+                    true
+                } }
+                bind(view)
+            }
         override fun bind(view: View) {
             val value = enabled()
             if (view.isEnabled != value) view.isEnabled = value

@@ -11,6 +11,7 @@ import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadService
 import com.cookiejarapps.android.smartcookieweb.browser.JianSiteMode
 import com.cookiejarapps.android.smartcookieweb.browser.forSessionSnapshot
+import com.cookiejarapps.android.smartcookieweb.browser.withCurrentPageSnapshots
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.JianRecentlyClosed
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.media.MediaSessionService
@@ -21,6 +22,8 @@ import mozilla.components.browser.engine.gecko.GeckoEngine
 import mozilla.components.browser.engine.gecko.fetch.GeckoViewFetchClient
 import mozilla.components.browser.icons.BrowserIcons
 import mozilla.components.browser.state.action.SearchAction
+import mozilla.components.browser.state.action.RestoreCompleteAction
+import mozilla.components.browser.state.action.TabListAction.RestoreAction.RestoreLocation
 import mozilla.components.browser.state.engine.EngineMiddleware
 import mozilla.components.browser.state.engine.middleware.TranslationsMiddleware
 import mozilla.components.browser.session.storage.SessionStorage
@@ -60,12 +63,14 @@ import mozilla.components.feature.tabs.CustomTabsUseCases
 import mozilla.components.feature.webcompat.WebCompatFeature
 import mozilla.components.feature.webnotifications.WebNotificationFeature
 import mozilla.components.lib.publicsuffixlist.PublicSuffixList
+import mozilla.components.lib.state.ext.flow
 import mozilla.components.service.location.LocationService
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.request.AppRequestInterceptor
 import com.cookiejarapps.android.smartcookieweb.share.SaveToPDFMiddleware
+import com.cookiejarapps.android.smartcookieweb.ssl.JianSiteControls
 import com.cookiejarapps.android.smartcookieweb.utils.ClipboardHandler
 import mozilla.components.browser.engine.gecko.ext.toContentBlockingSetting
 import mozilla.components.browser.engine.gecko.permission.GeckoSitePermissionsStorage
@@ -86,6 +91,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -191,7 +197,16 @@ open class Components(private val applicationContext: Context) {
     private val lazyHistoryStorage = lazy { PlacesHistoryStorage(applicationContext) }
     val historyStorage by lazy { lazyHistoryStorage.value }
 
-    val sessionStorage by lazy { SessionStorage(applicationContext, engine, applicationScope = applicationScope) }
+    private val sessionStorage by lazy { SessionStorage(applicationContext, engine, applicationScope = applicationScope) }
+
+    internal suspend fun restoreSessions() {
+        val snapshot = withContext(Dispatchers.IO) {
+            sessionStorage.restore()?.withCurrentPageSnapshots()
+        }
+        if (snapshot != null) tabsUseCases.restore(snapshot, RestoreLocation.BEGINNING)
+        store.dispatch(RestoreCompleteAction)
+        store.flow().first { it.restoreComplete }
+    }
 
     // Read the latest state inside the write lock so a queued autosave cannot overwrite a newer order.
     private val sessionWriteLock = Any()
@@ -203,21 +218,32 @@ open class Components(private val applicationContext: Context) {
         AutoSave.DEFAULT_INTERVAL_MILLISECONDS, applicationScope)
 
     private fun saveLatestSessions(): Boolean = synchronized(sessionWriteLock) {
+        val current = store.state
+        if (!current.restoreComplete) return@synchronized true
         try {
-            sessionStorage.save(store.state.forSessionSnapshot())
+            sessionStorage.save(current.forSessionSnapshot())
         } catch (_: java.io.IOException) {
             false
         }
     }
 
-    internal fun persistTabOrder(onFailure: () -> Unit) {
+    internal fun checkpointSessions(onFailure: () -> Unit = {}) {
         applicationScope.launch {
             val saved = withContext(Dispatchers.IO) { saveLatestSessions() }
             if (!saved) onFailure()
         }
     }
 
-    val permissionStorage by lazy { GeckoSitePermissionsStorage(runtime, OnDiskSitePermissionsStorage(applicationContext, applicationScope)) }
+    private val savedSitePermissions by lazy { OnDiskSitePermissionsStorage(applicationContext, applicationScope) }
+    val permissionStorage by lazy { GeckoSitePermissionsStorage(runtime, savedSitePermissions) }
+    internal val siteControls by lazy {
+        JianSiteControls(
+            runtime.storageController,
+            permissionStorage,
+            savedSitePermissions,
+            trackingPolicy != EngineSession.TrackingProtectionPolicy.none(),
+        )
+    }
 
     val thumbnailStorage by lazy { ThumbnailStorage(applicationContext) }
 

@@ -18,6 +18,7 @@ import mozilla.components.concept.engine.webextension.WebExtension
 import mozilla.components.lib.state.ext.flow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.util.Collections
 import java.util.UUID
 import java.util.WeakHashMap
@@ -34,10 +35,21 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         val protected: Boolean,
     )
 
+    data class Player(
+        val frameId: String,
+        val id: String,
+        val playing: Boolean,
+        val rate: Double,
+        val seekable: Boolean,
+        val position: Double?,
+        val duration: Double?,
+    )
+    data class Playback(val player: Player?, val error: String?)
+
     private data class Request(
         val session: EngineSession,
         val url: String,
-        val reply: CompletableDeferred<Snapshot?>,
+        val reply: CompletableDeferred<JSONObject?>,
     )
 
     private val installed = CompletableDeferred<WebExtension?>()
@@ -49,16 +61,9 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
             val data = message as? JSONObject ?: return
             scope.launch {
                 val task = pending[data.optString("id")] ?: return@launch
-                if (port.engineSession !== task.session || data.optString("url") != task.url) return@launch
-                val result = data.optJSONObject("result")
-                task.reply.complete(result?.let {
-                    val protected = it.optBoolean("protected")
-                    Snapshot(
-                        if (protected) emptyList() else parse(it.optJSONArray("media"), 20),
-                        if (protected) emptyList() else parse(it.optJSONArray("pieces"), 8),
-                        it.optBoolean("blob"), protected,
-                    )
-                })
+                if (port.engineSession !== task.session || data.optString("url") != task.url ||
+                    !sameOrigin(port.senderUrl(), task.url)) return@launch
+                task.reply.complete(data.optJSONObject("result"))
             }
         }
     }
@@ -83,7 +88,41 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         if (attached.add(session)) extension.registerContentMessageHandler(session, PORT, messages)
     }
 
-    suspend fun snapshot(tab: TabSessionState, current: () -> TabSessionState?): Snapshot? {
+    suspend fun snapshot(tab: TabSessionState, current: () -> TabSessionState?): Snapshot? =
+        request(tab, current, JSONObject().put("action", "snapshot"))?.let { result ->
+            val protected = result.optBoolean("protected")
+            Snapshot(
+                if (protected) emptyList() else parse(result.optJSONArray("media"), 20),
+                if (protected) emptyList() else parse(result.optJSONArray("pieces"), 8),
+                result.optBoolean("blob"), protected,
+            )
+        }
+
+    suspend fun playback(
+        tab: TabSessionState,
+        current: () -> TabSessionState?,
+        player: Player? = null,
+        command: String? = null,
+        value: Double? = null,
+    ): Playback? {
+        val message = if (player == null) JSONObject().put("action", "queryPlayback") else JSONObject()
+            .put("action", "controlPlayback").put("frameId", player.frameId).put("playerId", player.id)
+            .put("command", command).put("value", value)
+        val result = request(tab, current, message) ?: return null
+        val updated = result.optJSONObject("player")?.let {
+            val frameId = it.optString("frameId")
+            val id = it.optString("id")
+            val rate = it.optDouble("rate")
+            if (frameId.toLongOrNull()?.let { number -> number in 0..9_007_199_254_740_991L } != true ||
+                id.length !in 1..64 || !rate.isFinite() || rate <= 0) null
+            else Player(frameId, id, it.optBoolean("playing"), rate, it.optBoolean("seekable"),
+                it.optDouble("position").takeIf { seconds -> seconds.isFinite() && seconds >= 0 },
+                it.optDouble("duration").takeIf { seconds -> seconds.isFinite() && seconds > 0 })
+        }
+        return Playback(updated, result.optString("error").ifEmpty { null })
+    }
+
+    private suspend fun request(tab: TabSessionState, current: () -> TabSessionState?, message: JSONObject): JSONObject? {
         if (!matches(tab, current())) return null
         val session = tab.engineState.engineSession ?: return null
         val extension = withTimeoutOrNull(2500) { installed.await() } ?: return null
@@ -102,7 +141,11 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         val task = Request(session, tab.content.url, CompletableDeferred())
         pending[requestId] = task
         return try {
-            port.postMessage(JSONObject().put("action", "snapshot").put("id", requestId).put("url", task.url))
+            try {
+                port.postMessage(message.put("id", requestId).put("url", task.url))
+            } catch (_: IllegalStateException) {
+                return null
+            }
             val result = withTimeoutOrNull(1600) { task.reply.await() }
             result.takeIf { matches(tab, current()) }
         } finally {
@@ -122,6 +165,14 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
 
     companion object {
         private const val PORT = "jianMediaSniffer"
+
+        private fun sameOrigin(first: String, second: String): Boolean {
+            val source = runCatching { URI(first) }.getOrNull() ?: return false
+            val page = runCatching { URI(second) }.getOrNull() ?: return false
+            fun port(url: URI) = if (url.port >= 0) url.port else if (url.scheme.equals("https", true)) 443 else 80
+            return source.host != null && source.host.equals(page.host, true) &&
+                source.scheme.equals(page.scheme, true) && port(source) == port(page)
+        }
 
         private fun isHttp(url: String): Boolean {
             if (url.length !in 1..4096 || url.any { it <= ' ' }) return false

@@ -3,6 +3,7 @@ package com.cookiejarapps.android.smartcookieweb.offline
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +13,11 @@ import java.util.Locale
 internal class OfflineLibrary(context: Context) : SQLiteOpenHelper(context, "jian_offline.db", null, 1) {
     data class Entry(val id: Long, val url: String, val title: String)
     data class Article(val entry: Entry, val html: String)
-    enum class Saved { OK, EMPTY, SPACE_LIMIT }
+    sealed interface Saved {
+        data class ArticleId(val id: Long) : Saved
+        data object Empty : Saved
+        data object SpaceLimit : Saved
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE article (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE, " +
@@ -22,7 +27,7 @@ internal class OfflineLibrary(context: Context) : SQLiteOpenHelper(context, "jia
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     suspend fun save(url: String, title: String, html: String): Saved = withContext(Dispatchers.IO) {
-        val content = OfflineArticleHtml.sanitize(html) ?: return@withContext Saved.EMPTY
+        val content = OfflineArticleHtml.sanitize(html) ?: return@withContext Saved.Empty
         val length = content.toByteArray(Charsets.UTF_8).size
         val db = writableDatabase
         db.beginTransaction()
@@ -30,7 +35,7 @@ internal class OfflineLibrary(context: Context) : SQLiteOpenHelper(context, "jia
             val totals = db.rawQuery("SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM article WHERE url != ?", arrayOf(url))
                 .use { rows -> rows.moveToFirst(); rows.getInt(0) to rows.getLong(1) }
             if (totals.first >= 200 || totals.second + length > 64L * 1024L * 1024L) {
-                return@withContext Saved.SPACE_LIMIT
+                return@withContext Saved.SpaceLimit
             }
             val values = ContentValues().apply {
                 put("url", url)
@@ -39,9 +44,14 @@ internal class OfflineLibrary(context: Context) : SQLiteOpenHelper(context, "jia
                 put("bytes", length)
                 put("saved", System.currentTimeMillis())
             }
-            if (db.update("article", values, "url = ?", arrayOf(url)) == 0) db.insertOrThrow("article", null, values)
+            val args = arrayOf(url)
+            val id = if (db.update("article", values, "url = ?", args) == 0) {
+                db.insertOrThrow("article", null, values)
+            } else {
+                DatabaseUtils.longForQuery(db, "SELECT id FROM article WHERE url = ?", args)
+            }
             db.setTransactionSuccessful()
-            Saved.OK
+            Saved.ArticleId(id)
         } finally {
             db.endTransaction()
         }

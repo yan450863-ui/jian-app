@@ -1,5 +1,6 @@
 package com.cookiejarapps.android.smartcookieweb.settings.activity
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -20,11 +21,24 @@ import com.cookiejarapps.android.smartcookieweb.settings.fragment.PrivacyAndSecu
 
 class SettingsActivity : AppCompatActivity() {
     internal enum class Section { TextSize, Cleanup }
+    internal val privateMode get() = intent.getBooleanExtra(EXTRA_PRIVATE, false)
 
     companion object {
+        internal const val RESULT_OPEN_BOOKMARKS = Activity.RESULT_FIRST_USER
+        private const val EXTRA_PRIVATE = "private_mode"
+
+        internal fun mainIntent(context: Context, privateMode: Boolean) =
+            Intent(context, SettingsActivity::class.java).putExtra(EXTRA_PRIVATE, privateMode)
+
         internal fun open(context: Context, section: Section) {
             context.startActivity(Intent(context, SettingsActivity::class.java).putExtra("section", section.name))
         }
+    }
+
+    internal fun showBookmarks() {
+        if (privateMode) return
+        setResult(RESULT_OPEN_BOOKMARKS)
+        finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

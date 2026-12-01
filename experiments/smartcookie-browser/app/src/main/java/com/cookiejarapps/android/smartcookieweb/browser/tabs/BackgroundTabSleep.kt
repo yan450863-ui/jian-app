@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.cookiejarapps.android.smartcookieweb.browser.tabs
 
-import android.util.JsonWriter
 import androidx.annotation.MainThread
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import com.cookiejarapps.android.smartcookieweb.browser.readHistory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,10 +26,6 @@ import mozilla.components.concept.engine.permission.PermissionRequest
 import mozilla.components.concept.engine.prompt.PromptRequest
 import mozilla.components.concept.engine.window.WindowRequest
 import mozilla.components.support.base.log.logger.Logger
-import org.json.JSONObject
-import org.mozilla.geckoview.GeckoSession
-import java.io.IOException
-import java.io.Writer
 
 internal class BackgroundTabSleep(
     private val store: BrowserStore,
@@ -142,32 +138,10 @@ internal class BackgroundTabSleep(
 
         // Confirm the fresh Gecko state has the displayed URL and both history bounds before closing its engine.
         private fun matchesHistory(state: GeckoEngineSessionState, url: String, back: Boolean, forward: Boolean): Boolean {
-            return try {
-                val buffer = SnapshotBuffer()
-                JsonWriter(buffer).use(state::writeTo)
-                val raw = JSONObject(buffer.toString()).getString("GECKO_STATE")
-                val history = GeckoSession.SessionState.fromString(raw) ?: return false
-                val index = history.currentIndex
-                index in history.indices && history[index].uri == url &&
-                    (index > 0) == back && (index < history.lastIndex) == forward
-            } catch (_: IOException) {
-                false
-            } catch (_: org.json.JSONException) {
-                false
-            } catch (_: RuntimeException) {
-                false
-            }
+            val history = state.readHistory() ?: return false
+            val index = history.currentIndex
+            return index in history.indices && history[index].uri == url &&
+                (index > 0) == back && (index < history.lastIndex) == forward
         }
-    }
-
-    private class SnapshotBuffer : Writer() {
-        private val buffer = StringBuilder()
-        override fun write(cbuf: CharArray, off: Int, len: Int) {
-            if (len > 1_048_576 - buffer.length) throw IOException("Tab snapshot exceeds inspection limit")
-            buffer.append(cbuf, off, len)
-        }
-        override fun flush() = Unit
-        override fun close() = Unit
-        override fun toString(): String = buffer.toString()
     }
 }

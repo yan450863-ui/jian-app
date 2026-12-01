@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="drawable" name="mozac_ic_tab_24">@drawable/jian_chrome_tabs</item>
+    <item type="drawable" name="mozac_ic_infinite_tabs_24">@drawable/jian_chrome_tabs_many</item>
+</resources>

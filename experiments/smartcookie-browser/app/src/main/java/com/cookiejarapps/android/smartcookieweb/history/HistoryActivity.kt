@@ -1,5 +1,6 @@
 package com.cookiejarapps.android.smartcookieweb.history
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -9,6 +10,7 @@ import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.cookiejarapps.android.smartcookieweb.BrowserActivity
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -30,6 +32,19 @@ import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
 
     var history: List<VisitInfo>? = null
+    private val fromSettings get() = intent.getBooleanExtra(EXTRA_FROM_SETTINGS, false)
+
+    private fun openSelected(url: String, newTab: Boolean = false, privateMode: Boolean = false) {
+        if (fromSettings) {
+            val tabId = components.tabsUseCases.addTab(url, selectTab = true, private = privateMode)
+            startActivity(BrowserActivity.showTabIntent(this, tabId))
+            finish()
+        } else {
+            onBackPressed()
+            if (newTab) components.tabsUseCases.addTab(url, selectTab = true, private = privateMode)
+            else components.sessionUseCases.loadUrl(url)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.JianHistoryTheme)
@@ -74,14 +89,7 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
                 recyclerView,
                 object : HistoryRecyclerViewItemTouchListener.OnItemClickListener {
                     override fun onItemClick(view: View?, position: Int) {
-                        onBackPressed()
-                        GlobalScope.launch {
-                            components.sessionUseCases.loadUrl(
-                                (recyclerView.adapter as HistoryItemRecyclerViewAdapter).getItem(
-                                    position
-                                ).url
-                            )
-                        }
+                        openSelected((recyclerView.adapter as HistoryItemRecyclerViewAdapter).getItem(position).url)
                     }
 
                     override fun onLongItemClick(view: View?, position: Int) {
@@ -98,22 +106,20 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
                             .setItems(items) { dialog, which ->
                                 when (which) {
                                     0 -> {
-                                        onBackPressed()
-                                        components.tabsUseCases.addTab.invoke(
+                                        openSelected(
                                             (recyclerView.adapter as HistoryItemRecyclerViewAdapter).getItem(
                                                 position
                                             ).url,
-                                            selectTab = true
+                                            newTab = true,
                                         )
                                     }
                                     1 -> {
-                                        onBackPressed()
-                                        components.tabsUseCases.addTab.invoke(
+                                        openSelected(
                                             (recyclerView.adapter as HistoryItemRecyclerViewAdapter).getItem(
                                                 position
                                             ).url,
-                                            selectTab = true,
-                                            private = true
+                                            newTab = true,
+                                            privateMode = true,
                                         )
                                     }
                                     2 -> {
@@ -208,5 +214,13 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
             }
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    companion object {
+        private const val EXTRA_FROM_SETTINGS = "from_settings"
+
+        internal fun openFromSettings(context: Context) {
+            context.startActivity(Intent(context, HistoryActivity::class.java).putExtra(EXTRA_FROM_SETTINGS, true))
+        }
     }
 }
