@@ -18,6 +18,9 @@
             android:key="pref_version"
             android:title="@string/version" />
         <Preference
+            android:key="pref_browser_update"
+            android:title="@string/jian_update_check" />
+        <Preference
             android:key="pref_version_geckoview"
             android:title="@string/geckoview" />
         <Preference

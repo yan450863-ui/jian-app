@@ -1,16 +1,8 @@
 package com.cookiejarapps.android.smartcookieweb.search
 
-import android.content.DialogInterface
-import android.content.Intent
-import android.net.Uri
-import android.text.SpannableString
-import androidx.annotation.VisibleForTesting
-import androidx.appcompat.app.AlertDialog
-import androidx.navigation.NavController
 import com.cookiejarapps.android.smartcookieweb.BrowserActivity
 import com.cookiejarapps.android.smartcookieweb.BrowserDirection
 import mozilla.components.browser.state.search.SearchEngine
-import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.feature.tabs.TabsUseCases
 
 /**
@@ -22,33 +14,22 @@ interface SearchController {
     fun handleEditingCancelled()
     fun handleTextChanged(text: String)
     fun handleUrlTapped(url: String)
-    fun handleSearchTermsTapped(searchTerms: String)
-    fun handleSearchShortcutEngineSelected(searchEngine: SearchEngine)
-    fun handleClickSearchEngineSettings()
+    fun handleSearchTermsTapped(searchTerms: String, searchEngine: SearchEngine)
     fun handleExistingSessionSelected(tabId: String)
-    fun handleSearchShortcutsButtonClicked()
 }
 
 @Suppress("TooManyFunctions", "LongParameterList")
 class SearchDialogController(
     private val activity: BrowserActivity,
-    private val store: BrowserStore,
     private val tabsUseCases: TabsUseCases,
     private val fragmentStore: SearchFragmentStore,
-    private val navController: NavController,
     private val dismissDialog: () -> Unit,
     private val clearToolbarFocus: () -> Unit,
-    private val focusToolbar: () -> Unit
 ) : SearchController {
 
     override fun handleUrlCommitted(url: String) {
-        when (url) {
-            "moz://a" -> openSearchOrUrl("https://mozilla.org")
-            else ->
-                if (url.isNotBlank()) {
-                    openSearchOrUrl(url)
-                }
-        }
+        if (url.isBlank()) return
+        openSearchOrUrl(if (url == "moz://a") "https://mozilla.org" else url)
         dismissDialog()
     }
 
@@ -70,15 +51,7 @@ class SearchDialogController(
     }
 
     override fun handleTextChanged(text: String) {
-        val textMatchesCurrentUrl = fragmentStore.state.url == text
-        val textMatchesCurrentSearch = fragmentStore.state.searchTerms == text
-
         fragmentStore.dispatch(SearchFragmentAction.UpdateQuery(text))
-        fragmentStore.dispatch(
-            SearchFragmentAction.ShowSearchShortcutEnginePicker(
-                (textMatchesCurrentUrl || textMatchesCurrentSearch || text.isEmpty())
-            )
-        )
         fragmentStore.dispatch(
             SearchFragmentAction.AllowSearchSuggestionsInPrivateModePrompt(
                 text.isNotEmpty() &&
@@ -97,10 +70,9 @@ class SearchDialogController(
         )
     }
 
-    override fun handleSearchTermsTapped(searchTerms: String) {
+    override fun handleSearchTermsTapped(searchTerms: String, searchEngine: SearchEngine) {
+        if (searchEngine != fragmentStore.state.searchEngineSource.searchEngine) return
         clearToolbarFocus()
-
-        val searchEngine = fragmentStore.state.searchEngineSource.searchEngine
 
         activity.openToBrowserAndLoad(
             searchTermOrURL = searchTerms,
@@ -109,20 +81,6 @@ class SearchDialogController(
             engine = searchEngine,
             forceSearch = true
         )
-    }
-
-    override fun handleSearchShortcutEngineSelected(searchEngine: SearchEngine) {
-        focusToolbar()
-        fragmentStore.dispatch(SearchFragmentAction.SearchShortcutEngineSelected(searchEngine))
-    }
-
-    override fun handleSearchShortcutsButtonClicked() {
-        val isOpen = fragmentStore.state.showSearchShortcuts
-        fragmentStore.dispatch(SearchFragmentAction.ShowSearchShortcutEnginePicker(!isOpen))
-    }
-
-    override fun handleClickSearchEngineSettings() {
-        clearToolbarFocus()
     }
 
     override fun handleExistingSessionSelected(tabId: String) {

@@ -1,88 +1,54 @@
 package com.cookiejarapps.android.smartcookieweb.history
 
-import android.util.Log
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
-import android.widget.Filter
-import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.databinding.HistoryListItemBinding
 import mozilla.components.concept.storage.VisitInfo
 import mozilla.components.support.ktx.kotlin.tryGetHostFromUrl
-import okhttp3.internal.toCanonicalHost
-import java.text.DateFormat.getDateTimeInstance
-import java.text.SimpleDateFormat
-import java.util.*
+import java.text.DateFormat
+import java.util.Date
 
-open class HistoryItemRecyclerViewAdapter(
-    private var values: List<VisitInfo>
-)
-    : RecyclerView.Adapter<HistoryItemRecyclerViewAdapter.ViewHolder>() {
+internal class HistoryItemRecyclerViewAdapter(
+    private val onOpen: (VisitInfo) -> Unit,
+    private val onMenu: (VisitInfo) -> Unit,
+) : ListAdapter<VisitInfo, HistoryItemRecyclerViewAdapter.ViewHolder>(Diff) {
+    private val dateFormat = DateFormat.getDateTimeInstance()
 
-    lateinit var filtered: MutableList<VisitInfo>
-    lateinit var oldList: MutableList<VisitInfo>
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        ViewHolder(HistoryListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
-    open fun getFilter(): Filter? {
-        return object : Filter() {
-            override fun performFiltering(charSequence: CharSequence): FilterResults {
-                val charString = charSequence.toString()
-
-                filtered = if (charString.isEmpty()) {
-                    oldList
-                } else {
-                    val filteredList: MutableList<VisitInfo> = ArrayList<VisitInfo>()
-                    for (row in oldList) {
-                        if (row.url.lowercase(Locale.getDefault()).contains(charString.lowercase(Locale.getDefault())) || row.title?.lowercase(
-                                Locale.getDefault()
-                            )
-                                ?.contains(
-                                charString.lowercase(Locale.getDefault())
-                            ) == true) {
-                            filteredList.add(row)
-                        }
-                    }
-                    filteredList
-                }
-                val filterResults = FilterResults()
-                filterResults.values = filtered
-                return filterResults
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        val visit = getItem(position)
+        val title = visit.displayTitle()
+        with(holder.binding) {
+            historyTitle.text = title
+            historyUrl.text = visit.url
+            historyTime.text = dateFormat.format(Date(visit.visitTime))
+            val menuName = root.context.getString(R.string.jian_history_more, title)
+            historyMore.contentDescription = menuName
+            historyMore.tooltipText = menuName
+            root.setOnClickListener { onOpen(visit) }
+            root.setOnLongClickListener {
+                onMenu(visit)
+                true
             }
-
-            override fun publishResults(charSequence: CharSequence, filterResults: FilterResults) {
-                values = filterResults.values as MutableList<VisitInfo>
-                notifyDataSetChanged()
-            }
+            historyMore.setOnClickListener { onMenu(visit) }
         }
     }
 
-    fun getItem(position: Int) = values[position]
+    class ViewHolder(val binding: HistoryListItemBinding) : RecyclerView.ViewHolder(binding.root)
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val view = LayoutInflater.from(parent.context)
-                .inflate(R.layout.history_list_item, parent, false)
-        oldList = values as MutableList<VisitInfo>
-        return ViewHolder(view)
-    }
+    private object Diff : DiffUtil.ItemCallback<VisitInfo>() {
+        override fun areItemsTheSame(oldItem: VisitInfo, newItem: VisitInfo): Boolean =
+            oldItem.url == newItem.url && oldItem.visitTime == newItem.visitTime && oldItem.visitType == newItem.visitType
 
-    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val item = values[position]
-
-        val date = Date(item.visitTime)
-        val format = getDateTimeInstance()
-
-        val title = item.title ?.takeIf(String::isNotEmpty) ?: item.url.tryGetHostFromUrl()
-
-        holder.titleView.text = title
-        holder.urlView.text = item.url
-        holder.timeView.text = format.format(date)
-    }
-
-    override fun getItemCount(): Int = values.size
-
-    inner class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val titleView: TextView = view.findViewById(R.id.historyTitle)
-        val urlView: TextView = view.findViewById(R.id.historyUrl)
-        val timeView: TextView = view.findViewById(R.id.historyTime)
+        override fun areContentsTheSame(oldItem: VisitInfo, newItem: VisitInfo) = oldItem == newItem
     }
 }
+
+internal fun VisitInfo.displayTitle(): String =
+    title?.takeIf { it.isNotBlank() } ?: url.tryGetHostFromUrl()?.takeIf { it.isNotBlank() } ?: url

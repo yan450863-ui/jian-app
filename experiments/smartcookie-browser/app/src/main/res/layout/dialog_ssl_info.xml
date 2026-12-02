@@ -14,6 +14,10 @@
             android:id="@+id/site_connection_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:drawablePadding="8dp"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:padding="12dp"
             android:textAppearance="?android:attr/textAppearanceListItem"
             android:textStyle="bold" />
 
@@ -35,22 +39,29 @@
                 android:textAppearance="?android:attr/textAppearanceListItem" />
         </LinearLayout>
 
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/site_tracking_switch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:minHeight="48dp"
-            android:text="@string/tracking_protection"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/site_tracking_status"
+        <LinearLayout
+            android:id="@+id/site_tracking_section"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:textAppearance="?android:attr/textAppearanceListItem"
-            android:visibility="gone" />
+            android:orientation="vertical"
+            android:visibility="gone">
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/site_tracking_switch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/tracking_protection"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/site_tracking_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="@color/jian_browser_muted" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/site_permissions_section"
@@ -61,11 +72,19 @@
             android:visibility="gone">
 
             <TextView
+                android:id="@+id/site_permissions_heading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/jian_site_permissions"
                 android:textAppearance="?android:attr/textAppearanceListItem"
                 android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/site_permissions_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical" />
 
             <TextView
                 android:id="@+id/site_permissions_status"
@@ -74,17 +93,18 @@
                 android:layout_marginTop="4dp"
                 android:accessibilityLiveRegion="polite"
                 android:text="@string/jian_site_permissions_loading"
-                android:textAppearance="?android:attr/textAppearanceListItemSmall" />
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="@color/jian_browser_muted" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/site_permissions_reset"
+                android:id="@+id/site_permissions_action"
                 style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="start"
                 android:layout_marginTop="4dp"
                 android:minHeight="48dp"
-                android:text="@string/jian_site_reset_permissions"
+                android:textAllCaps="false"
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>

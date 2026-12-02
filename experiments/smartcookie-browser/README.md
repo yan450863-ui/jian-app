@@ -1,8 +1,10 @@
-# 简浏览器 2.15 | Jian Browser 2.15
+# 简浏览器 2.18 | Jian Browser 2.18
 
 基于 GeckoView 的 Android 浏览器。可以独立安装，也可以把支持的媒体链接交给简应用下载。浏览器源码基于 [SmartCookieWeb Preview](https://github.com/CookieJarApps/SmartCookieWeb-Preview/tree/0da126c0dff9b39dc82704f3a6ee1477fe9fdd8b)。
 
 An Android browser based on GeckoView and SmartCookieWeb Preview. It runs independently and can hand supported download links off to Jian App.
+
+[完整安装包与新功能 / Full APKs and what's new](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)
 
 ## 构建 / Build
 

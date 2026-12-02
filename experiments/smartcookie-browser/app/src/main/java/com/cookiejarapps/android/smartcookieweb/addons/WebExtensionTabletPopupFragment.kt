@@ -65,6 +65,7 @@ class WebExtensionTabletPopupFragment : DialogFragment(), UserInteractionHandler
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        bindAdPopupHeader(view, webExtensionId, ::dismiss)
 
         session?.let {
             promptsFeature.set(

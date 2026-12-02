@@ -24,7 +24,8 @@
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
             android:maxLines="1"
-            android:text="@string/jian_search_mode_normal"
+            android:text="@string/jian_search_mode_private"
+            android:visibility="gone"
             android:textSize="13sp" />
 
         <mozilla.components.browser.toolbar.BrowserToolbar
@@ -34,15 +35,24 @@
             android:layout_weight="1"
             android:importantForAccessibility="no" />
 
-        <ImageButton
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/search_engines_shortcut_button"
-            android:layout_width="48dp"
+            android:layout_width="wrap_content"
             android:layout_height="48dp"
             android:contentDescription="@string/search_engine"
-            android:scaleType="center"
+            android:drawablePadding="4dp"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:gravity="center"
+            android:maxLines="1"
+            android:maxWidth="128dp"
+            android:minWidth="48dp"
+            android:paddingHorizontal="8dp"
+            android:textAllCaps="false"
+            android:textSize="13sp"
             android:tooltipText="@string/search_engine"
             android:visibility="gone"
-            app:srcCompat="@drawable/ic_baseline_chevron_down" />
+            app:drawableEndCompat="@drawable/ic_baseline_chevron_down" />
     </LinearLayout>
 
     <LinearLayout

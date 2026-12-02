@@ -10,17 +10,19 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDialogFragment
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.core.view.updatePaddingRelative
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.cookiejarapps.android.smartcookieweb.BrowserActivity
-import com.cookiejarapps.android.smartcookieweb.BrowserDirection
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.browser.CUSTOM_SEARCH_ID
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentSearchDialogBinding
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarPosition
@@ -29,8 +31,10 @@ import com.cookiejarapps.android.smartcookieweb.ext.isAppInDarkTheme
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.search.awesomebar.AwesomeBarView
 import com.cookiejarapps.android.smartcookieweb.search.toolbar.ToolbarView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import mozilla.components.browser.state.search.SearchEngine
 import mozilla.components.lib.state.ext.consumeFlow
 import mozilla.components.lib.state.ext.consumeFrom
 import mozilla.components.support.base.feature.UserInteractionHandler
@@ -44,11 +48,11 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
     private var _binding: FragmentSearchDialogBinding? = null
     private val binding get() = _binding!!
 
-    private lateinit var interactor: SearchDialogInteractor
     private lateinit var store: SearchDialogFragmentStore
     private lateinit var toolbarView: ToolbarView
     private lateinit var awesomeBarView: AwesomeBarView
     private var firstUpdate = true
+    private var enginePicker: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,23 +98,24 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
             createInitialSearchFragmentState(
                 components,
                 tabId = args.sessionId,
-                pastedText = args.pastedText
+                pastedText = args.pastedText,
+                isPrivate = isPrivate,
             )
         )
+        savedInstanceState?.getString(SHORTCUT_ENGINE_ID)?.let { engineId ->
+            store.dispatch(SearchFragmentAction.SearchShortcutEngineSelected(engineId))
+        }
 
-        interactor = SearchDialogInteractor(
+        val interactor = SearchDialogInteractor(
             SearchDialogController(
                 activity = activity,
-                store = components.store,
                 tabsUseCases = components.tabsUseCases,
                 fragmentStore = store,
-                navController = findNavController(),
                 dismissDialog = { dismissAllowingStateLoss() },
                 clearToolbarFocus = {
                     toolbarView.view.hideKeyboard()
                     toolbarView.view.clearFocus()
                 },
-                focusToolbar = { toolbarView.view.edit.focus() }
             )
         )
 
@@ -126,13 +131,9 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         awesomeBarView = AwesomeBarView(
             activity,
             interactor,
-            awesomeBar
+            awesomeBar,
+            isPrivate,
         )
-
-        binding.awesomeBar.setOnTouchListener { _, _ ->
-            view.hideKeyboard()
-            false
-        }
 
         awesomeBarView.view.setOnEditSuggestionListener(toolbarView.view::setSearchTerms)
 
@@ -178,7 +179,7 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         }
 
         binding.searchEnginesShortcutButton.setOnClickListener {
-            interactor.onSearchShortcutsButtonClicked()
+            showEnginePicker()
         }
 
         binding.inputRow.setOnClickListener { toolbarView.view.edit.focus() }
@@ -186,25 +187,15 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         binding.inputRow.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
 
         binding.fillLinkFromClipboard.setOnClickListener {
-            val clipboardUrl = requireContext().components.clipboardHandler.extractURL() ?: return@setOnClickListener
+            binding.fillLinkFromClipboard.isVisible = false
+            if ((requireActivity() as BrowserActivity).isPrivateSearch(store.state.tabId)) return@setOnClickListener
+            val clipboardUrl = components.clipboardHandler.extractURL() ?: return@setOnClickListener
             val urlView = toolbarView.view
                 .findViewById<InlineAutocompleteEditText>(R.id.mozac_browser_toolbar_edit_url_view)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                toolbarView.view.edit.updateUrl(clipboardUrl)
-                binding.fillLinkFromClipboard.isVisible = false
-                urlView.setSelection(clipboardUrl.length)
-            } else {
-                view.hideKeyboard()
-                toolbarView.view.clearFocus()
-                (activity as BrowserActivity)
-                    .openToBrowserAndLoad(
-                        searchTermOrURL = clipboardUrl,
-                        newTab = store.state.tabId == null,
-                        from = BrowserDirection.FromSearchDialog,
-                    )
-            }
-            requireContext().components.clipboardHandler.text = null
+            urlView.requestFocus()
+            toolbarView.view.edit.updateUrl(clipboardUrl)
+            urlView.setSelection(urlView.length())
         }
 
         consumeFrom(store) {
@@ -216,14 +207,14 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
             if (it.url != it.query) firstUpdate = false
             binding.awesomeBar.visibility = if (shouldShowAwesomebar(it)) View.VISIBLE else View.INVISIBLE
             updateClipboardSuggestion(it)
-            updateSearchShortcutsIcon(it)
+            updateSearchEngineButton(it)
             toolbarView.update(it)
             awesomeBarView.update(requireContext(), it)
         }
     }
 
     private fun shouldShowAwesomebar(searchFragmentState: SearchFragmentState) =
-        !firstUpdate && searchFragmentState.query.isNotBlank() || searchFragmentState.showSearchShortcuts
+        !firstUpdate && searchFragmentState.query.isNotBlank()
 
 
     override fun onPause() {
@@ -231,12 +222,27 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         view?.hideKeyboard()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::store.isInitialized) {
+            val shortcut = store.state.searchEngineSource as? SearchEngineSource.Shortcut
+            shortcut?.let { outState.putString(SHORTCUT_ENGINE_ID, it.searchEngine.id) }
+        }
+    }
+
     override fun onDestroyView() {
+        val picker = enginePicker
+        enginePicker = null
+        picker?.dismiss()
         super.onDestroyView()
         _binding = null
     }
 
     override fun onBackPressed(): Boolean {
+        enginePicker?.let {
+            it.dismiss()
+            return true
+        }
         view?.hideKeyboard()
         dismissAllowingStateLoss()
         return true
@@ -247,10 +253,36 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         val fill = context.getColor(if (isPrivate) R.color.jian_browser_private_fill else R.color.jian_browser_address)
         val ink = context.getColor(if (isPrivate) R.color.jian_browser_private_ink else R.color.jian_browser_reading_ink)
         inputRow.background = JianChromeStyle.shape(context, fill, 16)
-        searchMode.setText(if (isPrivate) R.string.jian_search_mode_private else R.string.jian_search_mode_normal)
+        inputRow.updatePaddingRelative(start = JianChromeStyle.dp(context, if (isPrivate) 12 else 4))
+        val privateLabel = context.getString(R.string.jian_search_mode_private)
+        searchMode.isVisible = isPrivate
+        searchMode.text = privateLabel
+        searchMode.contentDescription = privateLabel
+        searchMode.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         searchMode.setTextColor(ink)
-        searchEnginesShortcutButton.imageTintList = ColorStateList.valueOf(ink)
+        searchEnginesShortcutButton.supportCompoundDrawablesTintList = ColorStateList.valueOf(ink)
+        searchEnginesShortcutButton.setTextColor(ink)
         searchEnginesShortcutButton.background = JianChromeStyle.background(context)
+        searchEnginesShortcutButton.stateListAnimator = null
+        searchEnginesShortcutButton.letterSpacing = 0f
+        val compactPrivateIcon = if (isPrivate) context.getDrawable(R.drawable.jian_chrome_private)?.mutate()?.apply {
+            val size = JianChromeStyle.dp(context, 20)
+            setBounds(0, 0, size, size)
+            setTint(ink)
+        } else null
+        var compactPrivateLabel = false
+        inputRow.addOnLayoutChangeListener { row, _, _, _, _, _, _, _, _ ->
+            val available = row.width - row.paddingStart - row.paddingEnd
+            val limit = (available / 3).coerceIn(JianChromeStyle.dp(context, 48), JianChromeStyle.dp(context, 128))
+            if (searchEnginesShortcutButton.maxWidth != limit) searchEnginesShortcutButton.maxWidth = limit
+            val showIcon = compactPrivateIcon != null &&
+                available - limit - searchMode.paint.measureText(privateLabel) < JianChromeStyle.dp(context, 168)
+            if (showIcon != compactPrivateLabel) {
+                compactPrivateLabel = showIcon
+                searchMode.text = if (showIcon) null else privateLabel
+                searchMode.setCompoundDrawablesRelative(if (showIcon) compactPrivateIcon else null, null, null, null)
+            }
+        }
 
         if (UserPreferences(context).toolbarPosition == ToolbarPosition.BOTTOM.ordinal) {
             root.removeView(suggestionArea)
@@ -263,7 +295,7 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
     private fun updateClipboardSuggestion(state: SearchFragmentState) {
         val activity = requireActivity() as BrowserActivity
         val clipboard = components.clipboardHandler
-        val show = state.showClipboardSuggestions && state.query.isEmpty() &&
+        val show = state.showClipboardSuggestions && state.query.isEmpty() && enginePicker == null &&
             !activity.isPrivateSearch(state.tabId) && clipboard.containsURL()
         binding.fillLinkFromClipboard.isVisible = show
         if (!show) return
@@ -274,9 +306,71 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         binding.fillLinkFromClipboard.contentDescription = listOfNotNull(binding.clipboardTitle.text, url).joinToString(", ")
     }
 
-    private fun updateSearchShortcutsIcon(state: SearchFragmentState) = with(binding.searchEnginesShortcutButton) {
-        isVisible = state.areShortcutsAvailable
-        isSelected = state.showSearchShortcuts
-        setImageResource(if (isSelected) R.drawable.ic_baseline_chevron_up else R.drawable.ic_baseline_chevron_down)
+    private fun updateSearchEngineButton(state: SearchFragmentState) = with(binding.searchEnginesShortcutButton) {
+        isVisible = state.searchEngines.size > 1
+        isSelected = enginePicker != null
+        val arrow = if (isSelected) R.drawable.ic_baseline_chevron_up else R.drawable.ic_baseline_chevron_down
+        setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, arrow, 0)
+        val engineName = state.searchEngineSource.searchEngine?.let(::engineName)
+        text = engineName ?: getString(R.string.search_engine)
+        val name = engineName?.let { getString(R.string.jian_home_search_engine, it) } ?: text
+        contentDescription = name
+        tooltipText = name
+        ViewCompat.setStateDescription(this, getString(if (isSelected) R.string.jian_search_picker_open else R.string.jian_search_picker_closed))
+    }
+
+    private fun engineName(engine: SearchEngine): String =
+        if (engine.id == CUSTOM_SEARCH_ID) getString(R.string.custom) else engine.name
+
+    private fun showEnginePicker() {
+        val ui = _binding ?: return
+        if (enginePicker != null) return
+        val state = store.state
+        val engines = state.searchEngines
+        if (engines.size < 2) return
+        val selected = engines.indexOfFirst { it.id == state.searchEngineSource.searchEngine?.id }
+        val labels = engines.map { engine ->
+            val name = engineName(engine)
+            if (engine.id == state.defaultEngine?.id) getString(R.string.jian_search_default_engine, name) else name
+        }.toTypedArray()
+        val input = ui.toolbar.findViewById<View>(R.id.mozac_browser_toolbar_edit_url_view)
+        val inputWasFocused = input.hasFocus()
+        val keyboardWasVisible = ViewCompat.getRootWindowInsets(ui.root)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        var picked = false
+        val picker = MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.jian_search_choose_engine)
+            .setSingleChoiceItems(labels, selected) { choice, index ->
+                store.dispatch(SearchFragmentAction.SearchShortcutEngineSelected(engines[index].id))
+                picked = true
+                choice.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        if (state.isPrivate) picker.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        picker.setOnDismissListener {
+            if (enginePicker !== picker) return@setOnDismissListener
+            enginePicker = null
+            if (_binding !== ui) return@setOnDismissListener
+            updateSearchEngineButton(store.state)
+            updateClipboardSuggestion(store.state)
+            if (!isResumed) return@setOnDismissListener
+            if (picked || inputWasFocused) {
+                input.requestFocus()
+                if (keyboardWasVisible && input.hasFocus()) {
+                    dialog?.window?.let { WindowCompat.getInsetsController(it, input).show(WindowInsetsCompat.Type.ime()) }
+                }
+            } else {
+                ui.searchEnginesShortcutButton.requestFocus()
+            }
+        }
+        enginePicker = picker
+        updateSearchEngineButton(state)
+        ui.fillLinkFromClipboard.isVisible = false
+        if (keyboardWasVisible) ui.toolbar.hideKeyboard()
+        picker.show()
+    }
+
+    private companion object {
+        const val SHORTCUT_ENGINE_ID = "jian_search_shortcut_engine_id"
     }
 }

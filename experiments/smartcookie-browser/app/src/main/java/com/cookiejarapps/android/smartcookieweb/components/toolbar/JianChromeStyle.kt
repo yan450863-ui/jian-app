@@ -55,13 +55,33 @@ internal object JianChromeStyle {
         intArrayOf(color(context, R.color.jian_browser_disabled), color(context, R.color.jian_browser_ink))
     )
 
-    fun badge(context: Context, drawable: Int, tone: Tone, enabled: Boolean, compact: Boolean): LayerDrawable? {
+    fun badgeSize(compact: Boolean) = if (compact) 32 else 38
+
+    fun badge(
+        context: Context,
+        drawable: Int,
+        tone: Tone,
+        enabled: Boolean,
+        compact: Boolean,
+        iconSize: Int = 24,
+        selected: Boolean = false,
+    ): LayerDrawable? {
         val icon = ContextCompat.getDrawable(context, drawable)?.mutate() ?: return null
-        icon.setTint(color(context, if (enabled) tone.ink else R.color.jian_browser_disabled))
-        val fill = color(context, if (enabled) tone.fill else R.color.jian_browser_address)
-        val size = dp(context, if (compact) 32 else 38)
-        return LayerDrawable(arrayOf(shape(context, fill, 10), icon)).apply {
-            setLayerSize(1, dp(context, 24), dp(context, 24))
+        val ink = when {
+            !enabled -> R.color.jian_browser_disabled
+            selected -> R.color.jian_browser_surface
+            else -> tone.ink
+        }
+        val fill = when {
+            !enabled -> R.color.jian_browser_address
+            selected -> tone.ink
+            else -> tone.fill
+        }
+        val size = dp(context, badgeSize(compact))
+        val glyphSize = dp(context, iconSize)
+        icon.setTint(color(context, ink))
+        return LayerDrawable(arrayOf(shape(context, color(context, fill), 10), icon)).apply {
+            setLayerSize(1, glyphSize, glyphSize)
             setLayerGravity(1, android.view.Gravity.CENTER)
             setBounds(0, 0, size, size)
         }

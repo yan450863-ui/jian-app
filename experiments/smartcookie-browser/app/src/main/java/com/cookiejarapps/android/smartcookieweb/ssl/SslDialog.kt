@@ -1,12 +1,19 @@
 package com.cookiejarapps.android.smartcookieweb.ssl
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
+import android.view.WindowManager
 import android.widget.TextView
+import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.CancellationException
@@ -17,6 +24,7 @@ import mozilla.components.browser.state.state.SecurityInfo
 import mozilla.components.browser.state.state.SessionState
 import mozilla.components.support.ktx.kotlin.getOrigin
 import org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+import com.google.android.material.R as MaterialResources
 
 internal fun SessionState?.matchesSiteInfoPage(page: SessionState): Boolean =
     this != null && id == page.id && engineState.engineSession === page.engineState.engineSession &&
@@ -54,17 +62,20 @@ internal fun Context.showSslDialog(
     val issuer = securityInfo.issuer.takeIf { verified && it.isNotBlank() }
 
     val details = LayoutInflater.from(this).inflate(R.layout.dialog_ssl_info, null, false).apply {
-        findViewById<TextView>(R.id.site_connection_status).setText(status)
-        findViewById<View>(R.id.site_certificate_details).visibility = if (issuer == null) View.GONE else View.VISIBLE
+        val statusView = findViewById<TextView>(R.id.site_connection_status)
+        statusView.setText(status)
+        styleConnectionStatus(statusView, connection.status)
+        findViewById<View>(R.id.site_certificate_details).isVisible = issuer != null
         findViewById<TextView>(R.id.ssl_layout_issue_by).text = issuer
     }
 
     val dialog = MaterialAlertDialogBuilder(this)
-        .setIcon(if (verified) R.drawable.ic_baseline_lock else R.drawable.ic_baseline_lock_open)
         .setTitle(connection.host ?: getString(R.string.jian_site_information))
         .setPositiveButton(R.string.mozac_feature_prompts_ok, null)
         .setView(details)
-        .show()
+        .create()
+    if (content.private) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    dialog.show()
 
     val origin = content.url.getOrigin()
     if (connection.host != null && origin != null && !content.loading &&
@@ -73,6 +84,30 @@ internal fun Context.showSslDialog(
         bindSiteControls(details, dialog, session, origin, controls, scope, isCurrent, reload)
     }
     return dialog
+}
+
+private fun Context.styleConnectionStatus(view: TextView, status: SiteConnection.Status) {
+    val (icon, fill, ink) = when (status) {
+        SiteConnection.Status.VERIFIED -> Triple(
+            R.drawable.ic_baseline_lock,
+            getColor(R.color.jian_browser_reading_fill),
+            getColor(R.color.jian_browser_reading_ink),
+        )
+        SiteConnection.Status.UNENCRYPTED, SiteConnection.Status.UNVERIFIED -> Triple(
+            R.drawable.ic_baseline_lock_open,
+            MaterialColors.getColor(view, MaterialResources.attr.colorErrorContainer, getColor(R.color.jian_browser_library_fill)),
+            MaterialColors.getColor(view, MaterialResources.attr.colorOnErrorContainer, getColor(R.color.jian_browser_library_ink)),
+        )
+        SiteConnection.Status.UNKNOWN, SiteConnection.Status.NOT_APPLICABLE -> Triple(
+            R.drawable.mozac_ic_site_info,
+            getColor(R.color.jian_browser_system_fill),
+            getColor(R.color.jian_browser_system_ink),
+        )
+    }
+    view.background = JianChromeStyle.shape(this, fill, 12)
+    view.setTextColor(ink)
+    view.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+    view.compoundDrawableTintList = ColorStateList.valueOf(ink)
 }
 
 private fun Context.bindSiteControls(
@@ -87,6 +122,7 @@ private fun Context.bindSiteControls(
 ) {
     val trackingSwitch = details.findViewById<MaterialSwitch>(R.id.site_tracking_switch)
     val trackingStatus = details.findViewById<TextView>(R.id.site_tracking_status)
+    details.findViewById<View>(R.id.site_tracking_section).isVisible = true
     val trackingPermission = controls.trackingPermission(page)
     val trackingState = when {
         !controls.trackingEnabled -> R.string.jian_site_tracking_global_off
@@ -96,40 +132,44 @@ private fun Context.bindSiteControls(
     }
     if (trackingPermission != null && controls.trackingEnabled && !page.content.private) {
         trackingSwitch.isVisible = true
-        trackingSwitch.isChecked = trackingState == R.string.jian_site_tracking_on
+        val enabled = trackingState == R.string.jian_site_tracking_on
+        trackingSwitch.isChecked = enabled
+        trackingStatus.setText(trackingState)
+        ViewCompat.setStateDescription(trackingSwitch, getText(trackingState))
         trackingSwitch.setOnClickListener {
-            if (!isCurrent() || !controls.setTracking(page, trackingPermission, trackingSwitch.isChecked)) {
+            if (!isCurrent()) {
                 dialog.dismiss()
+                return@setOnClickListener
+            }
+            if (!controls.setTracking(page, trackingPermission, trackingSwitch.isChecked)) {
+                trackingSwitch.isChecked = enabled
+                trackingStatus.setText(R.string.jian_site_tracking_change_failed)
                 return@setOnClickListener
             }
             dialog.dismiss()
             reload()
         }
     } else {
-        trackingStatus.isVisible = true
         trackingStatus.text = getString(R.string.jian_site_named_state, getString(R.string.tracking_protection), getString(trackingState))
     }
 
     if (page.content.private) return
     details.findViewById<View>(R.id.site_permissions_section).isVisible = true
     val permissionsStatus = details.findViewById<TextView>(R.id.site_permissions_status)
-    val reset = details.findViewById<View>(R.id.site_permissions_reset)
-    scope.launch {
-        val decisions = siteControlResult { withTimeoutOrNull(3000) { controls.decisions(origin) } }
-        if (!dialog.isShowing || !isCurrent()) return@launch
-        permissionsStatus.text = when {
-            decisions == null -> getString(R.string.jian_site_permissions_failed)
-            decisions.isEmpty() -> getString(R.string.jian_site_permissions_empty)
-            else -> decisions.joinToString("\n") { (name, state) ->
-                getString(R.string.jian_site_named_state, getString(name), getString(state))
-            }
-        }
-        reset.isVisible = !decisions.isNullOrEmpty()
+    val rows = details.findViewById<LinearLayout>(R.id.site_permissions_rows)
+    val action = details.findViewById<MaterialButton>(R.id.site_permissions_action)
+    ViewCompat.setAccessibilityHeading(details.findViewById(R.id.site_permissions_heading), true)
+
+    fun showStatus(resource: Int) {
+        permissionsStatus.setText(resource)
+        permissionsStatus.isVisible = true
     }
-    reset.setOnClickListener {
-        if (!isCurrent()) return@setOnClickListener
-        reset.isEnabled = false
+
+    fun resetPermissions() {
+        if (!isCurrent()) return
+        action.isEnabled = false
         trackingSwitch.isEnabled = false
+        showStatus(R.string.jian_site_permissions_resetting)
         scope.launch {
             val updated = siteControlResult { controls.resetDecisions(origin, isCurrent) }
             if (!dialog.isShowing || !isCurrent()) return@launch
@@ -137,12 +177,51 @@ private fun Context.bindSiteControls(
                 dialog.dismiss()
                 reload()
             } else {
-                permissionsStatus.setText(R.string.jian_site_reset_failed)
-                reset.isEnabled = true
+                showStatus(R.string.jian_site_reset_failed)
+                action.isEnabled = true
                 trackingSwitch.isEnabled = true
             }
         }
     }
+
+    fun loadPermissions() {
+        if (!isCurrent()) return
+        action.isEnabled = false
+        showStatus(R.string.jian_site_permissions_loading)
+        scope.launch {
+            val decisions = siteControlResult { withTimeoutOrNull(3000) { controls.decisions(origin) } }
+            if (!dialog.isShowing || !isCurrent()) return@launch
+            when {
+                decisions == null -> {
+                    showStatus(R.string.jian_site_permissions_failed)
+                    action.setText(R.string.jian_site_permissions_retry)
+                    action.setOnClickListener { loadPermissions() }
+                    action.isVisible = true
+                }
+                decisions.isEmpty() -> {
+                    showStatus(R.string.jian_site_permissions_empty)
+                    action.isVisible = false
+                }
+                else -> {
+                    permissionsStatus.isVisible = false
+                    val inflater = LayoutInflater.from(this@bindSiteControls)
+                    decisions.forEach { (name, state) ->
+                        val row = inflater.inflate(R.layout.jian_site_permission_row, rows, false)
+                        row.findViewById<TextView>(R.id.site_permission_name).setText(name)
+                        row.findViewById<TextView>(R.id.site_permission_decision).setText(state)
+                        row.contentDescription = getString(R.string.jian_site_named_state, getString(name), getString(state))
+                        rows.addView(row)
+                    }
+                    action.setText(R.string.jian_site_reset_permissions)
+                    action.setOnClickListener { resetPermissions() }
+                    action.isVisible = true
+                }
+            }
+            action.isEnabled = true
+        }
+    }
+
+    loadPermissions()
 }
 
 private suspend fun <T> siteControlResult(block: suspend () -> T): T? = try {

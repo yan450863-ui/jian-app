@@ -1,20 +1,19 @@
 package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
 import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import mozilla.components.ui.icons.R as Icons
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 internal class JianTranslationBubble(
     private val host: ViewGroup,
@@ -22,45 +21,68 @@ internal class JianTranslationBubble(
     private val onStop: () -> Unit,
 ) {
     private val context = host.context
-    private val size = (48 * context.resources.displayMetrics.density).roundToInt()
+    private val size = JianChromeStyle.dp(context, 48)
+    private val margin = JianChromeStyle.dp(context, 8)
+    private val toolbarHeight = context.resources.getDimensionPixelSize(R.dimen.browser_toolbar_height)
+    private val toolbarAtTop = UserPreferences(context).toolbarPosition == ToolbarPosition.TOP.ordinal
     private val tone = JianChromeStyle.Tone.Reading
+    private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private val container = FrameLayout(context)
     private val button = AppCompatImageButton(context)
     private var stateLabel = 0
     private var parked = false
     private var dragging = false
+    private var dragPosition: JianTranslationMemory.Position? = null
+    private var dragMoved = false
     private var pressed = false
     private var downX = 0f
     private var downY = 0f
-    private var startX = 0f
-    private var startY = 0f
-    private val park = Runnable { parked = true; position() }
-    private val hold = Runnable {
-        dragging = true
-        parked = false
-        position()
-        startX = button.x
-        startY = button.y
-        button.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+    private var lastX = 0f
+    private var lastY = 0f
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val park = Runnable {
+        if (canPark()) {
+            parked = true
+            position()
+        }
     }
+    private val hold = Runnable {
+        if (pressed && button.isPressed) {
+            dragging = true
+            if (parked) {
+                parked = false
+                val saved = memory.position
+                dragPosition = saved.copy(horizontal = if (saved.horizontal < .5f) 0f else 1f)
+                position()
+            }
+            button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+    private val touchExplorationListener = AccessibilityManager.TouchExplorationStateChangeListener { reveal() }
 
     init {
-        val shape = GradientDrawable().apply {
-            setColor(context.getColor(tone.fill))
-            cornerRadius = size * .34f
-        }
-        button.background = RippleDrawable(ColorStateList.valueOf(0x26000000), shape, null)
+        button.background = JianChromeStyle.background(context, radius = 16, tone = tone)
         button.imageTintList = ColorStateList.valueOf(context.getColor(tone.ink))
         button.setImageResource(Icons.drawable.mozac_ic_translate_active_24)
         button.scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
         button.setPadding(0, 0, 0, 0)
         button.elevation = context.resources.displayMetrics.density * 4
         button.contentDescription = context.getString(R.string.jian_translation_auto_stop)
+        button.tooltipText = button.contentDescription
+        button.isFocusable = true
+        button.setOnFocusChangeListener { _, focused -> if (focused) reveal() else schedulePark() }
         button.setOnClickListener { onStop() }
         button.setOnTouchListener { _, event -> touch(event) }
+        ViewCompat.addAccessibilityAction(button, context.getString(R.string.jian_translation_move_left)) { _, _ ->
+            moveToEdge(left = true)
+        }
+        ViewCompat.addAccessibilityAction(button, context.getString(R.string.jian_translation_move_right)) { _, _ ->
+            moveToEdge(left = false)
+        }
         container.addView(button, FrameLayout.LayoutParams(size, size))
         host.addView(container, ViewGroup.LayoutParams(-1, -1))
         container.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
+        accessibility?.addTouchExplorationStateChangeListener(touchExplorationListener)
         reveal()
     }
 
@@ -85,54 +107,70 @@ internal class JianTranslationBubble(
         container.visibility = visibility
         if (show) reveal() else {
             button.removeCallbacks(park)
-            button.removeCallbacks(hold)
-            button.isPressed = false
-            if (pressed) host.requestDisallowInterceptTouchEvent(false)
-            pressed = false
+            endGesture()
         }
     }
 
     fun reveal() {
         parked = false
         position()
+        schedulePark()
+    }
+
+    private fun canPark() = container.visibility == View.VISIBLE && !pressed && !button.isFocused &&
+        accessibility?.isTouchExplorationEnabled != true
+
+    private fun schedulePark() {
         button.removeCallbacks(park)
-        button.postDelayed(park, 2_000)
+        if (canPark()) button.postDelayed(park, 2_000)
     }
 
     fun close() {
-        button.removeCallbacks(park)
-        button.removeCallbacks(hold)
-        if (pressed) host.requestDisallowInterceptTouchEvent(false)
+        show(false)
+        accessibility?.removeTouchExplorationStateChangeListener(touchExplorationListener)
         host.removeView(container)
     }
 
     private fun position(requestX: Float? = null, requestY: Float? = null) {
         if (container.width <= 0 || container.height <= 0) return
-        val insets = ViewCompat.getRootWindowInsets(container)?.getInsets(
-            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-        )
-        val minX = (insets?.left ?: 0).toFloat()
-        val maxX = (container.width - size - (insets?.right ?: 0)).toFloat().coerceAtLeast(minX)
-        val minY = (insets?.top ?: 0).toFloat()
-        val maxY = (container.height - 2 * size - (insets?.bottom ?: 0)).toFloat().coerceAtLeast(minY)
-        val width = maxX - minX
+        val maxX = (container.width - size).toFloat().coerceAtLeast(0f)
+        val verticalRoom = (container.height - size).toFloat().coerceAtLeast(0f)
+        val minY = (margin + if (toolbarAtTop) toolbarHeight else 0).toFloat().coerceAtMost(verticalRoom)
+        val maxY = (verticalRoom - margin - if (toolbarAtTop) 0 else toolbarHeight).coerceAtLeast(minY)
         val height = maxY - minY
-        val saved = memory.position
-        val x = requestX?.coerceIn(minX, maxX) ?: (minX + width * saved.horizontal)
+        val saved = dragPosition ?: memory.position
+        val x = requestX?.coerceIn(0f, maxX) ?: (maxX * saved.horizontal)
         val y = requestY?.coerceIn(minY, maxY) ?: (minY + height * saved.vertical)
         if (requestX != null && requestY != null) {
-            memory.position = JianTranslationMemory.Position(
-                if (width > 0f) (x - minX) / width else saved.horizontal,
+            dragPosition = JianTranslationMemory.Position(
+                if (maxX > 0f) x / maxX else saved.horizontal,
                 if (height > 0f) (y - minY) / height else saved.vertical,
             )
         }
-        val onLeft = x < (minX + maxX) / 2
+        val onLeft = x < maxX / 2
         val hidden = if (parked) size / 2 else 0
         button.setPadding(if (onLeft) hidden else 0, 0, if (onLeft) 0 else hidden, 0)
         button.x = if (parked) {
-            if (onLeft) minX - hidden else maxX + hidden
+            if (onLeft) -hidden.toFloat() else maxX + hidden
         } else x
         button.y = y
+    }
+
+    private fun moveToEdge(left: Boolean): Boolean {
+        if (pressed || container.width <= 0 || container.height <= 0) return false
+        memory.position = memory.position.copy(horizontal = if (left) 0f else 1f)
+        reveal()
+        return true
+    }
+
+    private fun endGesture() {
+        button.removeCallbacks(hold)
+        button.isPressed = false
+        if (pressed) host.requestDisallowInterceptTouchEvent(false)
+        pressed = false
+        dragging = false
+        dragPosition = null
+        dragMoved = false
     }
 
     private fun touch(event: MotionEvent): Boolean {
@@ -140,6 +178,8 @@ internal class JianTranslationBubble(
             MotionEvent.ACTION_DOWN -> {
                 downX = event.rawX
                 downY = event.rawY
+                lastX = downX
+                lastY = downY
                 pressed = true
                 dragging = false
                 button.isPressed = true
@@ -148,20 +188,35 @@ internal class JianTranslationBubble(
                 button.postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
+                if (!pressed) return true
                 val deltaX = event.rawX - downX
                 val deltaY = event.rawY - downY
-                if (dragging) position(startX + deltaX, startY + deltaY)
-                else if (maxOf(abs(deltaX), abs(deltaY)) > ViewConfiguration.get(context).scaledTouchSlop) {
+                if (dragging) {
+                    val stepX = event.rawX - lastX
+                    val stepY = event.rawY - lastY
+                    if (stepX != 0f || stepY != 0f) {
+                        position(button.x + stepX, button.y + stepY)
+                        dragMoved = true
+                    }
+                } else if (maxOf(abs(deltaX), abs(deltaY)) > touchSlop) {
                     button.removeCallbacks(hold)
                     button.isPressed = false
                 }
+                lastX = event.rawX
+                lastY = event.rawY
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                endGesture()
+                reveal()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val click = event.actionMasked == MotionEvent.ACTION_UP && !dragging && button.isPressed
-                button.isPressed = false
-                pressed = false
-                button.removeCallbacks(hold)
-                host.requestDisallowInterceptTouchEvent(false)
+                if (!pressed) return true
+                val click = event.actionMasked == MotionEvent.ACTION_UP && !dragging && button.isPressed &&
+                    maxOf(abs(event.rawX - downX), abs(event.rawY - downY)) <= touchSlop
+                if (event.actionMasked == MotionEvent.ACTION_UP && dragMoved) {
+                    dragPosition?.let { memory.position = it }
+                }
+                endGesture()
                 if (click) button.performClick() else reveal()
             }
         }

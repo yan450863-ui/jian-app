@@ -3,9 +3,11 @@ package com.cookiejarapps.android.smartcookieweb.media
 import android.content.Context
 import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
@@ -28,7 +30,7 @@ internal object WebPlaybackDialog {
         val padding = JianChromeStyle.dp(context, 24)
         val minimum = JianChromeStyle.dp(context, 48)
         val status = TextView(context).apply {
-            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setText(R.string.jian_playback_searching)
         }
         val position = TextView(context).apply {
@@ -70,25 +72,33 @@ internal object WebPlaybackDialog {
             addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(speed, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
+        val body = ScrollView(context).apply { addView(layout) }
         val dialog = MaterialAlertDialogBuilder(context).setTitle(R.string.jian_playback_title)
-            .setView(layout).setNegativeButton(android.R.string.cancel, null).show()
+            .setView(body)
+            .setNegativeButton(R.string.jian_playback_close, null)
+            .setPositiveButton(R.string.jian_playback_refresh, null)
+            .show()
+        val refresh = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         val formatter = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }
         fun rateLabel(value: Double) = context.getString(R.string.jian_playback_rate_value, formatter.format(value))
 
         var player: MediaSniffer.Player? = null
         var work: Job? = null
         var chooser: AlertDialog? = null
-        fun show(result: MediaSniffer.Playback?) {
+        fun showResult(result: MediaSniffer.Playback?, samePage: Boolean) {
             val updated = result?.player
             player = updated
             val error = when (result?.error) {
                 "empty" -> R.string.jian_playback_empty
-                "changed" -> R.string.jian_playback_changed
                 "unsupported" -> R.string.jian_playback_unsupported
+                "changed" -> if (samePage) R.string.jian_playback_changed else R.string.jian_playback_page_changed
                 else -> if (updated == null) R.string.jian_playback_unavailable else null
             }
             status.isVisible = error != null
             error?.let(status::setText)
+            refresh.isVisible = samePage
+            refresh.isEnabled = samePage
+            refresh.setText(if (error == null) R.string.jian_playback_refresh else R.string.jian_playback_retry)
             position.isVisible = updated?.position != null
             updated?.position?.let { seconds ->
                 val elapsed = DateUtils.formatElapsedTime(seconds.toLong())
@@ -115,27 +125,36 @@ internal object WebPlaybackDialog {
             val target = player
             if (command != null && target == null) return
             if (!MediaSniffer.matches(tab, current())) {
-                show(MediaSniffer.Playback(null, "changed"))
+                showResult(MediaSniffer.Playback(null, "changed"), samePage = false)
                 return
             }
+            status.setText(if (command == null) R.string.jian_playback_searching else R.string.jian_playback_processing)
+            status.isVisible = true
             listOf(backward, forward, toggle, speed).forEach { it.isEnabled = false }
+            refresh.isEnabled = false
             work = scope.launch {
-                val result = media.playback(tab, current, target, command, value)
+                val result = media.playback(tab, current, target.takeIf { command != null }, command, value)
                 if (!dialog.isShowing) return@launch
-                show(if (MediaSniffer.matches(tab, current())) result else MediaSniffer.Playback(null, "changed"))
+                val samePage = MediaSniffer.matches(tab, current())
+                showResult(if (samePage) result else MediaSniffer.Playback(null, "changed"), samePage)
             }
         }
 
         backward.setOnClickListener { request("seek", -10.0) }
         forward.setOnClickListener { request("seek", 10.0) }
-        toggle.setOnClickListener { request("toggle") }
+        toggle.setOnClickListener { player?.let { request(if (it.playing) "pause" else "play") } }
+        refresh.setOnClickListener { request() }
         speed.setOnClickListener {
-            val currentRate = player?.rate ?: return@setOnClickListener
-            chooser = MaterialAlertDialogBuilder(context).setTitle(R.string.jian_playback_choose_rate)
-                .setSingleChoiceItems(rates.map(::rateLabel).toTypedArray(), rates.indexOf(currentRate)) { options, index ->
+            val selectedPlayer = player ?: return@setOnClickListener
+            if (chooser?.isShowing == true) return@setOnClickListener
+            val picker = MaterialAlertDialogBuilder(context).setTitle(R.string.jian_playback_choose_rate)
+                .setSingleChoiceItems(rates.map(::rateLabel).toTypedArray(), rates.indexOf(selectedPlayer.rate)) { options, index ->
                     options.dismiss()
-                    request("rate", rates[index])
-                }.setNegativeButton(android.R.string.cancel, null).show()
+                    if (player === selectedPlayer) request("rate", rates[index])
+                }.setNegativeButton(android.R.string.cancel, null).create()
+            chooser = picker
+            picker.setOnDismissListener { if (chooser === picker) chooser = null }
+            picker.show()
         }
         controls.isVisible = false
         speed.isVisible = false

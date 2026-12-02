@@ -127,7 +127,7 @@
     const score = baseRank[originalKind] + (maxAuthority > 1 ? 10 : 0) + (playerConfirmed ? 22 : 0) +
       (duration >= 60 ? 12 : 0) - (advert ? 55 : 0);
     const directory = isManifest(kind) ? new URL(".", url).href : "";
-    putCandidate(page, {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, score});
+    putCandidate(page, {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, advert, score});
     if (directory) {
       for (const item of page.media.values()) {
         if (!item.playerConfirmed && item.fragmentHint && !isManifest(item.kind) && item.url.startsWith(directory)) {
@@ -208,9 +208,11 @@
 
   async function snapshot(tabId, page, samples) {
     const playing = new Set();
+    let hasPlayback = false;
     function record(items) {
       if (!Array.isArray(items)) return;
       for (const sample of items.slice(0, 24)) {
+        if (sample?.playing === true) hasPlayback = true;
         const active = note(page, sample);
         if (active) playing.add(active);
       }
@@ -234,11 +236,14 @@
       clearTimeout(timer);
     }
     if (pages.get(tabId) !== page) return null;
+    const activeMedia = item => Number(!item.advert && playing.has(item.url));
     const recentScore = item => item.score + (playing.has(item.url) ? 40 : 0);
     const serialize = ({url, kind}) => ({url, kind, playing: playing.has(url)});
-    const media = [...page.media.values()].sort((first, second) => recentScore(second) - recentScore(first));
+    const media = [...page.media.values()].sort((first, second) =>
+      activeMedia(second) - activeMedia(first) || recentScore(second) - recentScore(first));
     const pieces = [...page.pieces.values()].reverse().slice(0, 8);
-    return {media: media.slice(0, 20).map(serialize), pieces: pieces.map(serialize), blob: page.blob, protected: page.protected};
+    return {media: media.slice(0, 20).map(serialize), pieces: pieces.map(serialize), blob: page.blob,
+      protected: page.protected, hasPlayback};
   }
 
   async function controlPlayback(tabId, page, message) {

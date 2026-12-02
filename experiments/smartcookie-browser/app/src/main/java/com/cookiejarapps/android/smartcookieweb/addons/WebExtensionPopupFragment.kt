@@ -7,8 +7,11 @@ import android.util.DisplayMetrics
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageButton
 import android.widget.LinearLayout
+import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentExtensionPopupBinding
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -68,6 +71,7 @@ class WebExtensionPopupFragment : BottomSheetDialogFragment(), UserInteractionHa
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        bindAdPopupHeader(view, webExtensionId, ::dismiss)
 
         val metrics = DisplayMetrics()
         requireActivity().windowManager.defaultDisplay.getMetrics(metrics)
@@ -205,5 +209,17 @@ class WebExtensionPopupFragment : BottomSheetDialogFragment(), UserInteractionHa
         }
         private const val REQUEST_CODE_PROMPT_PERMISSIONS = 1
         private const val REQUEST_KEY_PROMPT_PERMISSIONS = "promptFeature"
+    }
+}
+
+internal fun bindAdPopupHeader(popup: View, extensionId: String, onClose: () -> Unit) {
+    if (extensionId != JianAddon.BlockAds.id) return
+    val header = popup.findViewById<View>(R.id.jian_ad_popup_header)
+    val context = header.context
+    header.background = JianChromeStyle.shape(context, context.getColor(R.color.jian_browser_extension_fill), 12)
+    header.isVisible = true
+    header.findViewById<ImageButton>(R.id.jian_ad_popup_close).apply {
+        background = JianChromeStyle.background(context)
+        setOnClickListener { onClose() }
     }
 }

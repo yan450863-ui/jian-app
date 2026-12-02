@@ -53,7 +53,13 @@ internal class TabListAdapter(
     fun search(text: String, localizedHomeTitle: String) {
         query = TabSearchQuery(text)
         homeTitle = localizedHomeTitle
-        render()
+        render(reportUnchanged = true)
+    }
+
+    fun matchesCurrentFilter(tab: TabSessionState): Boolean {
+        if (tab.content.private != privateGroup) return false
+        val title = if (tab.content.url == "about:homepage") homeTitle else tab.content.title
+        return query.matches(title, tab.content.url)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TabViewHolder {
@@ -86,18 +92,19 @@ internal class TabListAdapter(
         render()
     }
 
-    private fun render() {
+    private fun render(reportUnchanged: Boolean = false) {
         val rows = tabs.mapNotNull { tab ->
-            if (tab.content.private != privateGroup) return@mapNotNull null
-            val title = if (tab.content.url == "about:homepage") homeTitle else tab.content.title
-            if (query.matches(title, tab.content.url)) Row(tab, tab.id == selectedTabId) else null
+            if (matchesCurrentFilter(tab)) Row(tab, tab.id == selectedTabId) else null
         }
         val previous = submittedRows
         if (previous != null && previous.size == rows.size && rows.indices.all { index ->
                 DiffCallback.areItemsTheSame(previous[index], rows[index]) &&
                     DiffCallback.areContentsTheSame(previous[index], rows[index])
             }
-        ) return
+        ) {
+            if (reportUnchanged && currentList == previous) onVisibleCountChanged(currentList.size)
+            return
+        }
         submittedRows = rows
         submitList(rows) { onVisibleCountChanged(rows.size) }
     }

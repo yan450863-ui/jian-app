@@ -9,6 +9,7 @@
     android:paddingTop="8dp">
 
     <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/bookmark_title_field"
         style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -36,5 +37,6 @@
         android:text="@string/add_to_top"
         android:layout_marginTop="4dp"/>
 
+    <include layout="@layout/jian_bookmark_save_error" />
 
 </LinearLayout>

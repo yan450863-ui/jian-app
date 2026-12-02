@@ -1,8 +1,10 @@
 package com.cookiejarapps.android.smartcookieweb.browser.home
 
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.Configuration
+import android.database.sqlite.SQLiteException
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -10,20 +12,20 @@ import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
-import android.view.Display.FLAG_SECURE
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.widget.EditText
-import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.constraintlayout.widget.ConstraintSet.BOTTOM
 import androidx.constraintlayout.widget.ConstraintSet.PARENT_ID
 import androidx.constraintlayout.widget.ConstraintSet.TOP
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
@@ -33,27 +35,38 @@ import com.cookiejarapps.android.smartcookieweb.BrowserDirection
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.addons.AddonsActivity
 import com.cookiejarapps.android.smartcookieweb.browser.BrowsingMode
+import com.cookiejarapps.android.smartcookieweb.browser.CUSTOM_SEARCH_ID
+import com.cookiejarapps.android.smartcookieweb.browser.applySelectedSearchEngine
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageBackgroundChoice
 import com.cookiejarapps.android.smartcookieweb.browser.toolbar.ToolbarGestureHandler
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutDatabase
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutEntity
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutGridAdapter
+import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.displayName
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentHomeBinding
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.ext.nav
-import com.cookiejarapps.android.smartcookieweb.history.HistoryActivity
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mozilla.components.browser.state.selector.selectedTab
+import mozilla.components.browser.state.search.SearchEngine
+import mozilla.components.browser.state.state.selectedOrDefaultSearchEngine
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.concept.fetch.Request
 import mozilla.components.lib.fetch.httpurlconnection.HttpURLConnectionClient
+import mozilla.components.lib.state.ext.consumeFlow
 import mozilla.components.ui.tabcounter.TabCounterMenu
 import org.mozilla.gecko.util.ThreadUtils
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarPosition
@@ -64,7 +77,8 @@ import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarMenu
 
 @ExperimentalCoroutinesApi
 class HomeFragment : Fragment() {
-    private var database: ShortcutDatabase? = null
+    private var shortcutDialog: AlertDialog? = null
+    private var shortcutLoadError: Snackbar? = null
 
     private val args by navArgs<HomeFragmentArgs>()
     private lateinit var bundleArgs: Bundle
@@ -78,6 +92,7 @@ class HomeFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var homeChrome: JianBrowserChrome? = null
+    private var searchEnginePicker: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,12 +124,6 @@ class HomeFragment : Fragment() {
         }
 
         binding.shortcutHeader.isVisible = preferences.showShortcuts
-        binding.homeSearch.apply {
-            background = JianChromeStyle.background(context, radius = 24, tone = JianChromeStyle.Tone.System)
-            stateListAnimator = null
-            letterSpacing = 0f
-            setOnClickListener { navigateToSearch() }
-        }
         fun showShortcutGrid(open: Boolean) {
             val chevron = androidx.appcompat.content.res.AppCompatResources.getDrawable(requireContext(), R.drawable.jian_chrome_down)
                 ?.let { if (open) android.graphics.drawable.RotateDrawable().apply {
@@ -226,44 +235,46 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.shortcutGrid.setOnItemClickListener { _, _, position, _ ->
-            val shortcut = binding.shortcutGrid.adapter.getItem(position) as? ShortcutEntity
-            shortcut?.url?.let { url ->
-                (requireActivity() as BrowserActivity).openToBrowserAndLoad(
-                    searchTermOrURL = url,
-                    newTab = false,
-                    from = BrowserDirection.FromHome,
-                )
-            }
-        }
-
-        binding.shortcutGrid.setOnItemLongClickListener { _, _, position, _ ->
-            val items = arrayOf(resources.getString(R.string.edit_shortcut), resources.getString(R.string.delete_shortcut))
-
-            AlertDialog.Builder(requireContext())
-                .setTitle(resources.getString(R.string.edit_shortcut))
-                .setItems(items) { _, which ->
-                    when(which){
-                        0 -> showEditShortcutDialog(position, binding.shortcutGrid.adapter as ShortcutGridAdapter)
-                        1 -> deleteShortcut(binding.shortcutGrid.adapter.getItem(position) as ShortcutEntity, binding.shortcutGrid.adapter as ShortcutGridAdapter)
-                    }
-                }
-                .show()
-
-            return@setOnItemLongClickListener true
-        }
-
         return view
     }
 
+    private fun openShortcut(shortcut: ShortcutEntity) {
+        val url = shortcut.url?.takeIf(String::isNotBlank) ?: return
+        (requireActivity() as BrowserActivity).openToBrowserAndLoad(
+            searchTermOrURL = url,
+            newTab = false,
+            from = BrowserDirection.FromHome,
+        )
+    }
+
+    private fun manageShortcut(shortcut: ShortcutEntity) {
+        val context = requireContext()
+        val options = arrayOf(getString(R.string.edit_shortcut), getString(R.string.delete_shortcut))
+        showShortcutDialog(MaterialAlertDialogBuilder(context)
+            .setTitle(shortcut.displayName(context))
+            .setItems(options) { _, option ->
+                if (option == 0) openShortcutEditor(shortcut) else confirmShortcutDelete(shortcut)
+            }.create())
+    }
+
     private fun loadShortcuts() {
-        val shortcutDb = ShortcutDatabase.get(requireContext()).also { database = it }
+        shortcutLoadError?.dismiss()
+        shortcutLoadError = null
+        val home = binding
+        val context = requireContext()
+        val dao = ShortcutDatabase.get(context).shortcutDao()
+        val adapter = (home.shortcutGrid.adapter as? ShortcutGridAdapter)
+            ?: ShortcutGridAdapter(context, ::openShortcut, ::manageShortcut, onAdd = { openShortcutEditor() })
+                .also { home.shortcutGrid.adapter = it }
         viewLifecycleOwner.lifecycleScope.launch {
-            val shortcuts = withContext(Dispatchers.IO) { shortcutDb.shortcutDao().getAll().toMutableList() }
-            val adapter = ShortcutGridAdapter(requireContext(), shortcuts)
-            binding.shortcutGrid.adapter = adapter
-            binding.addShortcut.setOnClickListener { showCreateShortcutDialog(adapter) }
-            binding.addShortcut.isEnabled = true
+            dao.observeAll().catch { error ->
+                if (error !is SQLiteException) throw error
+                shortcutLoadError = Snackbar.make(home.root, R.string.jian_home_shortcuts_load_failed, Snackbar.LENGTH_INDEFINITE)
+                    .setAction(R.string.jian_home_shortcuts_retry) { if (_binding === home) loadShortcuts() }
+                    .also { it.show() }
+            }.collect { shortcuts ->
+                adapter.submitList(shortcuts)
+            }
         }
     }
 
@@ -273,77 +284,112 @@ class HomeFragment : Fragment() {
         homeChrome?.dismissMenu()
     }
 
-    private fun showEditShortcutDialog(position: Int, adapter: ShortcutGridAdapter){
-        val builder: AlertDialog.Builder = AlertDialog.Builder(requireContext())
-        builder.setTitle(resources.getString(R.string.edit_shortcut))
-        val viewInflated: View = LayoutInflater.from(context).inflate(R.layout.add_shortcut_dialog, view as ViewGroup?, false)
-        val url = viewInflated.findViewById<View>(R.id.urlEditText) as EditText
-        url.setText(adapter.list[position].url)
-        val name = viewInflated.findViewById<View>(R.id.nameEditText) as EditText
-        name.setText(adapter.list[position].title)
-        builder.setView(viewInflated)
-
-        builder.setPositiveButton(android.R.string.ok) { _, _ ->
-            val item = adapter.list[position]
-            item.url = url.text.toString()
-            item.title = name.text.toString()
-            adapter.notifyDataSetChanged()
-
-            GlobalScope.launch {
-                database?.shortcutDao()?.update(item)
+    private fun openShortcutEditor(shortcut: ShortcutEntity? = null) {
+        val builder = MaterialAlertDialogBuilder(requireContext())
+        val form = LayoutInflater.from(builder.context).inflate(R.layout.add_shortcut_dialog, null, false)
+        val name = form.findViewById<EditText>(R.id.nameEditText).apply { setText(shortcut?.title) }
+        val url = form.findViewById<EditText>(R.id.urlEditText).apply { setText(shortcut?.url) }
+        val urlField = form.findViewById<TextInputLayout>(R.id.shortcut_url_field)
+        val feedback = form.findViewById<TextView>(R.id.shortcut_save_error)
+        val dialog = builder.setTitle(if (shortcut == null) R.string.add_shortcut else R.string.edit_shortcut)
+            .setView(form)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.jian_home_shortcut_save, null)
+            .create()
+        showShortcutDialog(dialog)
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val address = url.text.toString().trim()
+            feedback.isVisible = false
+            if (address.isEmpty()) {
+                urlField.error = getString(R.string.jian_home_shortcut_url_required)
+                url.requestFocus()
+                return@setOnClickListener
+            }
+            urlField.error = null
+            val title = name.text.toString().trim()
+            val dao = ShortcutDatabase.get(requireContext()).shortcutDao()
+            val item = shortcut?.copy(url = address, title = title) ?: ShortcutEntity(url = address, title = title)
+            name.isEnabled = false
+            url.isEnabled = false
+            performShortcutChange(dialog, R.string.jian_home_shortcut_save_failed, {
+                if (shortcut == null) {
+                    dao.insertAll(item)
+                    true
+                } else dao.update(item) > 0
+            }) { error ->
+                name.isEnabled = true
+                url.isEnabled = true
+                feedback.setText(error)
+                feedback.isVisible = true
             }
         }
-        builder.setNegativeButton(android.R.string.cancel) { dialog, _ -> dialog.cancel() }
-
-        builder.show()
     }
 
-    private fun showCreateShortcutDialog(adapter: ShortcutGridAdapter){
-        val builder: AlertDialog.Builder = AlertDialog.Builder(requireContext())
-        builder.setTitle(resources.getString(R.string.add_shortcut))
-        val viewInflated: View = LayoutInflater.from(context).inflate(R.layout.add_shortcut_dialog, view as ViewGroup?, false)
-        val url = viewInflated.findViewById<View>(R.id.urlEditText) as EditText
-        val name = viewInflated.findViewById<View>(R.id.nameEditText) as EditText
-        builder.setView(viewInflated)
-
-        builder.setPositiveButton(android.R.string.ok) { dialog, _ ->
-            dialog.dismiss()
-            val list = adapter.list
-            list.add(ShortcutEntity(url = url.text.toString(), title = name.text.toString()))
-            adapter.list = list
-            adapter.notifyDataSetChanged()
-
-            GlobalScope.launch {
-                database?.shortcutDao()?.insertAll(ShortcutEntity(url = url.text.toString(), title = name.text.toString()))
-            }
+    private fun confirmShortcutDelete(shortcut: ShortcutEntity) {
+        val context = requireContext()
+        val label = shortcut.displayName(context)
+        val dialog = MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.delete_shortcut)
+            .setMessage(label)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.jian_home_shortcut_delete, null)
+            .create()
+        showShortcutDialog(dialog)
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val dao = ShortcutDatabase.get(context).shortcutDao()
+            performShortcutChange(dialog, R.string.jian_home_shortcut_delete_failed, {
+                dao.delete(shortcut)
+                true
+            }) { error -> dialog.setMessage(getString(error, label)) }
         }
-        builder.setNegativeButton(android.R.string.cancel) { dialog, _ -> dialog.cancel() }
-
-        builder.show()
     }
 
-    private fun deleteShortcut(shortcutEntity: ShortcutEntity, adapter: ShortcutGridAdapter) {
-        val list = adapter.list
-        list.remove(shortcutEntity)
-        adapter.list = list
-        adapter.notifyDataSetChanged()
+    private fun showShortcutDialog(dialog: AlertDialog) {
+        shortcutDialog?.dismiss()
+        shortcutDialog = dialog
+        dialog.setOnDismissListener { if (shortcutDialog === dialog) shortcutDialog = null }
+        dialog.show()
+    }
 
-        GlobalScope.launch {
-            database?.shortcutDao()?.delete(shortcutEntity)
+    private fun performShortcutChange(dialog: AlertDialog, failure: Int, write: () -> Boolean, onFailure: (Int) -> Unit) {
+        val confirm = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        val cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
+        val action = confirm.text
+        confirm.setText(R.string.jian_home_shortcut_working)
+        confirm.isEnabled = false
+        cancel.isEnabled = false
+        dialog.setCancelable(false)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val error = try {
+                if (withContext(Dispatchers.IO) { write() }) null else R.string.jian_home_shortcut_removed
+            } catch (_: SQLiteException) {
+                failure
+            }
+            if (error == null) {
+                dialog.dismiss()
+            } else {
+                dialog.setCancelable(true)
+                confirm.text = action
+                confirm.isEnabled = true
+                cancel.isEnabled = true
+                onFailure(error)
+            }
         }
     }
 
     @Suppress("LongMethod", "ComplexMethod")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val browser = requireActivity() as BrowserActivity
 
         if (binding.shortcutHeader.isVisible) loadShortcuts()
+        setupHomeSearch()
 
         homeChrome = JianBrowserChrome(
             requireContext(), binding.jianHomeToolbar, store, viewLifecycleOwner,
             object : BrowserToolbarViewInteractor {
                 override fun onBrowserToolbarClicked() = navigateToSearch()
-                override fun onTabCounterClicked() = openTabDrawer()
+                override fun onTabCounterClicked() = browser.openJianTabs()
                 override fun onBrowserToolbarMenuItemTapped(item: ToolbarMenu.Item) = handleHomeTool(item)
                 override fun onBrowserToolbarPaste(text: String) = navigateToSearch(text)
                 override fun onBrowserToolbarPasteAndGo(text: String) = navigateToSearch(text)
@@ -354,12 +400,12 @@ class HomeFragment : Fragment() {
 
         binding.gestureLayout.addGestureListener(
             ToolbarGestureHandler(
-                activity = requireActivity(),
+                activity = browser,
                 contentLayout = binding.homeLayout,
                 tabPreview = binding.tabPreview,
                 toolbarLayout = binding.jianHomeToolbar,
                 store = components.store,
-                selectTabUseCase = components.tabsUseCases.selectTab
+                selectTab = browser::showJianTab,
             )
         )
 
@@ -375,6 +421,12 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        shortcutLoadError?.dismiss()
+        shortcutLoadError = null
+        shortcutDialog?.dismiss()
+        shortcutDialog = null
+        searchEnginePicker?.dismiss()
+        searchEnginePicker = null
         homeChrome?.stop()
         homeChrome = null
         super.onDestroyView()
@@ -394,6 +446,89 @@ class HomeFragment : Fragment() {
         nav(R.id.homeFragment, directions, null)
     }
 
+    private fun setupHomeSearch() {
+        val context = requireContext()
+        val home = binding
+        val engineButton = home.homeSearchEngine
+        home.homeSearchRow.background = JianChromeStyle.shape(
+            context, context.getColor(R.color.jian_browser_address), 24,
+        )
+        listOf(home.homeSearch, engineButton).forEach { button ->
+            button.background = JianChromeStyle.background(context, radius = 24)
+            button.stateListAnimator = null
+            button.letterSpacing = 0f
+        }
+        val minimumEngineWidth = JianChromeStyle.dp(context, 48)
+        val maximumEngineWidth = JianChromeStyle.dp(context, 128)
+        home.homeSearchRow.addOnLayoutChangeListener { row, _, _, _, _, _, _, _, _ ->
+            val limit = (row.width / 3).coerceIn(minimumEngineWidth, maximumEngineWidth)
+            if (engineButton.maxWidth != limit) engineButton.maxWidth = limit
+        }
+        home.homeSearch.setOnClickListener { navigateToSearch() }
+        engineButton.setOnClickListener { pickHomeSearchEngine() }
+        updateHomeEnginePickerState(expanded = false)
+
+        fun showEngine(engine: SearchEngine?) {
+            val label = engine?.let(::searchEngineLabel) ?: getString(R.string.search_engine)
+            val description = engine?.let { getString(R.string.jian_home_default_search_engine, label) } ?: label
+            engineButton.text = label
+            engineButton.contentDescription = description
+            engineButton.tooltipText = description
+        }
+        showEngine(store.state.search.selectedOrDefaultSearchEngine)
+        consumeFlow(store) { flow ->
+            flow.map { it.search.selectedOrDefaultSearchEngine }
+                .distinctUntilChanged()
+                .collect(::showEngine)
+        }
+    }
+
+    private fun searchEngineLabel(engine: SearchEngine): String =
+        if (engine.id == CUSTOM_SEARCH_ID) getString(R.string.custom) else engine.name
+
+    private fun updateHomeEnginePickerState(expanded: Boolean) {
+        val button = _binding?.homeSearchEngine ?: return
+        button.isSelected = expanded
+        val label = if (expanded) R.string.jian_search_picker_open else R.string.jian_search_picker_closed
+        ViewCompat.setStateDescription(button, getString(label))
+    }
+
+    private fun pickHomeSearchEngine() {
+        if (searchEnginePicker?.isShowing == true) return
+        val context = requireContext()
+        val search = store.state.search
+        val engines = search.applicationSearchEngines
+        if (engines.isEmpty()) return
+        val builtIn = components.builtInSearchEngines
+        val selectedIndex = engines.indexOfFirst { it.id == search.selectedOrDefaultSearchEngine?.id }
+        val picker = MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.jian_search_choose_default_engine)
+            .setSingleChoiceItems(engines.map(::searchEngineLabel).toTypedArray(), selectedIndex) { dialog, index ->
+                val preferences = UserPreferences(context)
+                val engineId = engines[index].id
+                val builtInIndex = builtIn.indexOfFirst { it.id == engineId }
+                if (builtInIndex >= 0) {
+                    preferences.searchEngineChoice = builtInIndex
+                    preferences.customSearchEngine = false
+                } else if (engineId == CUSTOM_SEARCH_ID) {
+                    preferences.customSearchEngine = true
+                } else return@setSingleChoiceItems
+                context.applySelectedSearchEngine()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        if ((activity as? BrowserActivity)?.isJianPrivateMode == true) picker.window?.addFlags(FLAG_SECURE)
+        picker.setOnDismissListener {
+            if (searchEnginePicker !== picker) return@setOnDismissListener
+            searchEnginePicker = null
+            updateHomeEnginePickerState(expanded = false)
+        }
+        searchEnginePicker = picker
+        updateHomeEnginePickerState(expanded = true)
+        picker.show()
+    }
+
     @SuppressWarnings("ComplexMethod", "LongMethod")
     private fun handleHomeTool(item: ToolbarMenu.Item) {
         val mapped = when (item) {
@@ -403,6 +538,7 @@ class HomeFragment : Fragment() {
             ToolbarMenu.Item.History -> HomeMenu.Item.History
             ToolbarMenu.Item.Settings -> HomeMenu.Item.Settings
             is ToolbarMenu.Item.Back -> {
+                if ((requireActivity() as BrowserActivity).returnToJianHomeSource()) return
                 store.state.selectedTab?.takeIf { it.content.canGoBack }?.let {
                     findNavController().navigate(HomeFragmentDirections.actionGlobalBrowser(null))
                     components.sessionUseCases.goBack(it.id)
@@ -479,9 +615,7 @@ class HomeFragment : Fragment() {
                         (requireActivity() as BrowserActivity).openJianBookmarks()
                     }
                     HomeMenu.Item.History -> {
-                        val settings = Intent(activity, HistoryActivity::class.java)
-                        settings.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        activity?.startActivity(settings)
+                        (requireActivity() as BrowserActivity).openJianHistory()
                     }
                     HomeMenu.Item.AddonsManager -> {
                         val settings = Intent(activity, AddonsActivity::class.java)
@@ -490,15 +624,6 @@ class HomeFragment : Fragment() {
                     }
                     else -> {}
                 }
-    }
-
-    private fun openTabDrawer() {
-        val drawerLayout = activity?.findViewById<DrawerLayout>(R.id.drawer_layout)
-        val tabDrawer = if(UserPreferences(requireContext()).swapDrawers) requireActivity().findViewById<FrameLayout>(R.id.right_drawer) else requireActivity().findViewById<FrameLayout>(R.id.left_drawer)
-
-        if (tabDrawer != null) {
-            drawerLayout?.openDrawer(tabDrawer)
-        }
     }
 
     companion object {

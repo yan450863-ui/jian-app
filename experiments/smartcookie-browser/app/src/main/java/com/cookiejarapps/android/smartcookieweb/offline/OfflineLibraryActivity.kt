@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -20,6 +21,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatButton
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -35,6 +38,7 @@ import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.JianWebAppUrl
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.ext.components
+import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CancellationException
@@ -45,15 +49,19 @@ import mozilla.components.ui.icons.R as Icons
 internal class OfflineLibraryActivity : AppCompatActivity() {
     private lateinit var root: LinearLayout
     private lateinit var title: TextView
+    private lateinit var searchRow: LinearLayout
     private lateinit var search: EditText
     private lateinit var list: RecyclerView
+    private lateinit var statusPanel: LinearLayout
     private lateinit var state: TextView
+    private lateinit var retry: View
     private lateinit var openOriginal: View
     private val rows = Rows()
     private var load: Job? = null
     private var reading: Long? = null
     private var reader: WebView? = null
     private var originalUrl: String? = null
+    private val deleting = mutableSetOf<Long>()
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,15 +86,15 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         top.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         openOriginal = JianChromeStyle.icon(this, Icons.drawable.mozac_ic_external_link_24,
             getString(R.string.jian_offline_open_original), tone = JianChromeStyle.Tone.Library) {
-            originalUrl?.let { url ->
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), this, IntentReceiverActivity::class.java))
-            }
+            originalUrl?.let(::openSource)
         }.apply { isVisible = false }
         top.addView(openOriginal, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(top)
         search = EditText(this).apply {
             setSingleLine(true)
             minimumHeight = dp(52)
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             filters = arrayOf(InputFilter.LengthFilter(120))
             hint = getString(R.string.jian_offline_search)
             textSize = 16f
@@ -96,17 +104,51 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             searchIcon?.setTint(getColor(R.color.jian_browser_library_ink))
             setCompoundDrawablesRelativeWithIntrinsicBounds(searchIcon, null, null, null)
             compoundDrawablePadding = dp(8)
-            background = JianChromeStyle.background(context, tone = JianChromeStyle.Tone.Library)
+            background = JianChromeStyle.background(context)
             setPaddingRelative(dp(12), dp(6), dp(12), dp(6))
+            setOnEditorActionListener { _, action, _ ->
+                if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+                WindowCompat.getInsetsController(window, this).hide(WindowInsetsCompat.Type.ime())
+                true
+            }
+            setText(savedInstanceState?.getString(SEARCH_QUERY).orEmpty())
         }
-        root.addView(search, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        searchRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = JianChromeStyle.shape(context, getColor(R.color.jian_browser_library_fill), 12)
+            addView(search, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        val clearSearch = JianChromeStyle.icon(this, Icons.drawable.mozac_ic_cross_24, getString(R.string.jian_offline_clear_search)) {
+            search.requestFocus()
+            search.text.clear()
+        }.apply { isVisible = search.text.isNotEmpty() }
+        searchRow.addView(clearSearch, LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(searchRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             marginStart = dp(16); marginEnd = dp(16); topMargin = dp(12); bottomMargin = dp(8)
         })
         state = label(16, R.color.jian_browser_muted).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        root.addView(state, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        retry = AppCompatButton(this).apply {
+            setText(R.string.jian_offline_retry)
+            isAllCaps = false
+            minimumHeight = dp(48)
+            setTextColor(getColor(R.color.jian_browser_library_ink))
+            background = JianChromeStyle.background(context, tone = JianChromeStyle.Tone.Library)
+            setOnClickListener {
+                showStatus(R.string.jian_offline_list_loading)
+                refresh()
+            }
+        }
+        statusPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(state, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(retry, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        }
+        root.addView(statusPanel, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         list = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(context)
             adapter = rows
@@ -131,9 +173,12 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goBack()
         })
-        search.doAfterTextChanged { if (reading == null) refresh() }
+        search.doAfterTextChanged {
+            clearSearch.isVisible = !it.isNullOrEmpty()
+            if (reading == null) refresh()
+        }
         val restored = savedInstanceState?.getLong(EXTRA_ARTICLE_ID, 0L) ?: intent.getLongExtra(EXTRA_ARTICLE_ID, 0L)
-        if (restored > 0) open(restored) else refresh()
+        if (restored > 0) open(restored) else showLibrary()
     }
 
     private fun refresh() {
@@ -143,27 +188,43 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             try {
                 val matches = components.offlineLibrary.entries(query)
                 if (reading != null) return@launch
-                rows.submitList(matches)
-                list.isVisible = matches.isNotEmpty()
-                state.isVisible = matches.isEmpty()
-                state.setText(if (query.isBlank()) R.string.jian_offline_empty else R.string.jian_offline_no_results)
+                rows.submitList(matches) {
+                    if (reading != null || query != search.text.toString()) return@submitList
+                    if (matches.isEmpty()) {
+                        showStatus(if (query.isBlank()) R.string.jian_offline_empty else R.string.jian_offline_no_results)
+                    } else {
+                        statusPanel.isVisible = false
+                        list.isVisible = true
+                    }
+                }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                list.isVisible = false
-                state.isVisible = true
-                state.setText(R.string.jian_offline_open_failed)
+                showStatus(R.string.jian_offline_list_failed, canRetry = true)
             }
         }
+    }
+
+    private fun showStatus(message: Int, canRetry: Boolean = false) {
+        list.isVisible = false
+        state.setText(message)
+        retry.isVisible = canRetry
+        statusPanel.isVisible = true
+    }
+
+    private fun showLibrary() {
+        reading = null
+        title.setText(R.string.jian_offline_library)
+        searchRow.isVisible = true
+        showStatus(R.string.jian_offline_list_loading)
+        refresh()
     }
 
     private fun open(id: Long) {
         if (reading != null) return
         reading = id
         WindowCompat.getInsetsController(window, root).hide(WindowInsetsCompat.Type.ime())
-        search.isVisible = false
-        list.isVisible = false
-        state.isVisible = true
-        state.setText(R.string.jian_offline_loading)
+        searchRow.isVisible = false
+        showStatus(R.string.jian_offline_loading)
         load?.cancel()
         load = lifecycleScope.launch {
             try {
@@ -181,7 +242,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
                     }
                 }
                 reader = view
-                state.isVisible = false
+                statusPanel.isVisible = false
                 root.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
                 val html = OfflineArticleHtml.document(article.entry.title, article.entry.url, article.html)
                 view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
@@ -190,25 +251,54 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 closeReader()
-                reading = null
-                title.setText(R.string.jian_offline_library)
-                search.isVisible = true
-                refresh()
+                showLibrary()
                 Snackbar.make(root, R.string.jian_offline_open_failed, Snackbar.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun openSource(url: String) {
+        if (isFinishing || !JianWebAppUrl.browserUrl(url)) return
+        if (intent.getBooleanExtra(EXTRA_FROM_SETTINGS, false)) {
+            setResult(SettingsActivity.RESULT_OPEN_PAGE, SettingsActivity.pageResult(url, newTab = true))
+            finish()
+        } else {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url), this, IntentReceiverActivity::class.java))
+        }
+    }
+
+    private fun showEntryMenu(anchor: View, row: OfflineLibrary.Entry) {
+        if (row.id in deleting) return
+        PopupMenu(this, anchor, Gravity.END).apply {
+            if (JianWebAppUrl.browserUrl(row.url)) {
+                menu.add(R.string.jian_offline_open_original).setOnMenuItemClickListener {
+                    openSource(row.url)
+                    true
+                }
+            }
+            menu.add(R.string.jian_offline_remove_copy).setOnMenuItemClickListener {
+                confirmDelete(row)
+                true
+            }
+        }.show()
     }
 
     private fun confirmDelete(row: OfflineLibrary.Entry) {
         MaterialAlertDialogBuilder(this).setTitle(R.string.jian_offline_delete_question)
             .setMessage(row.title).setNegativeButton(R.string.jian_shortcut_cancel, null)
             .setPositiveButton(R.string.jian_offline_delete) { _, _ ->
+                if (!deleting.add(row.id)) return@setPositiveButton
                 lifecycleScope.launch {
                     try {
-                        components.offlineLibrary.delete(row.id)
-                        if (reading == null) refresh()
+                        val removed = components.offlineLibrary.delete(row.id)
+                        if (reading == null) {
+                            refresh()
+                            Snackbar.make(root, if (removed) R.string.jian_offline_deleted else R.string.jian_offline_copy_missing,
+                                Snackbar.LENGTH_SHORT).show()
+                        }
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { Snackbar.make(root, R.string.jian_offline_delete_failed, Snackbar.LENGTH_LONG).show() }
+                    finally { deleting.remove(row.id) }
                 }
             }.show()
     }
@@ -217,10 +307,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         if (reading == null) { finish(); return }
         load?.cancel()
         closeReader()
-        reading = null
-        title.setText(R.string.jian_offline_library)
-        search.isVisible = true
-        refresh()
+        showLibrary()
     }
 
     private fun closeReader() {
@@ -236,6 +323,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(EXTRA_ARTICLE_ID, reading ?: 0L)
+        outState.putString(SEARCH_QUERY, search.text.toString())
     }
 
     override fun onDestroy() { closeReader(); super.onDestroy() }
@@ -247,6 +335,11 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_ARTICLE_ID = "reading"
+        private const val EXTRA_FROM_SETTINGS = "from_settings"
+        private const val SEARCH_QUERY = "offline_search_query"
+
+        internal fun settingsIntent(context: Context): Intent =
+            Intent(context, OfflineLibraryActivity::class.java).putExtra(EXTRA_FROM_SETTINGS, true)
 
         internal fun readIntent(context: Context, id: Long): Intent =
             Intent(context, OfflineLibraryActivity::class.java).putExtra(EXTRA_ARTICLE_ID, id)
@@ -281,19 +374,22 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             addView(head)
             addView(source, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2) })
         }
-        private val delete = JianChromeStyle.icon(this@OfflineLibraryActivity, Icons.drawable.mozac_ic_delete_24,
-            getString(R.string.jian_offline_delete)) { entry?.let(::confirmDelete) }
+        private val more = JianChromeStyle.icon(this@OfflineLibraryActivity, Icons.drawable.mozac_ic_ellipsis_vertical_24,
+            getString(R.string.abc_action_menu_overflow_description)) {}.apply {
+            setOnClickListener { anchor -> entry?.let { showEntryMenu(anchor, it) } }
+        }
 
         init {
             wrapper.addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            wrapper.addView(delete, LinearLayout.LayoutParams(dp(48), dp(48)))
+            wrapper.addView(more, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
 
         fun bind(row: OfflineLibrary.Entry) {
             entry = row
             head.text = row.title
-            source.text = android.net.Uri.parse(row.url).host ?: row.url
-            delete.contentDescription = getString(R.string.jian_offline_delete_named, row.title)
+            source.text = Uri.parse(row.url).host ?: row.url
+            more.contentDescription = getString(R.string.jian_offline_actions_named, row.title)
+            more.tooltipText = more.contentDescription
         }
     }
 }

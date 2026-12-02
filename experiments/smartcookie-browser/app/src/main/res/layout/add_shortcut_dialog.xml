@@ -22,13 +22,15 @@
             android:ems="10"
             android:hint="@string/name"
             android:importantForAutofill="no"
-            android:inputType="textUri" />
+            android:inputType="textCapSentences"
+            android:singleLine="true" />
 
         <requestFocus />
 
     </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/shortcut_url_field"
         style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -45,5 +47,16 @@
             android:inputType="textUri" />
 
     </com.google.android.material.textfield.TextInputLayout>
+
+    <TextView
+        android:id="@+id/shortcut_save_error"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:paddingHorizontal="6dp"
+        android:paddingTop="8dp"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?attr/colorError"
+        android:visibility="gone" />
 
 </LinearLayout>

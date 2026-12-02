@@ -9,7 +9,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
-import android.widget.FrameLayout
 import androidx.annotation.CallSuper
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
@@ -18,7 +17,6 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.ContextCompat
 import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.isVisible
-import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
@@ -233,19 +231,14 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
             customTabSessionId = customTabSessionId,
             onTabCounterClicked = {
                 thumbnailsFeature.get()?.requestScreenshot("tabs-tray")
-
-                val drawerLayout = activity.findViewById<DrawerLayout>(R.id.drawer_layout)
-                val tabDrawer = if(UserPreferences(activity).swapDrawers) activity.findViewById<FrameLayout>(R.id.right_drawer) else activity.findViewById<FrameLayout>(R.id.left_drawer)
-
-                if (tabDrawer != null) {
-                    drawerLayout?.openDrawer(tabDrawer)
-                }
+                activity.openJianTabs()
             }
         )
         val browserToolbarMenuController = DefaultBrowserToolbarMenuController(
             activity = activity,
             navController = findNavController(),
             findInPageLauncher = { findInPageIntegration.withFeature { it.launch() }; },
+            siteInformationLauncher = ::showSiteInformation,
             toggleReaderMode = { tabId -> readerViewFeature.withFeature { it.toggle(tabId) } },
             browserAnimator = browserAnimator,
             customTabSessionId = customTabSessionId,
@@ -500,29 +493,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
         )
 
         browserToolbarView.view.display.setOnSiteInfoClickedListener {
-            val page = getCurrentTab() ?: return@setOnSiteInfoClickedListener
-            val owner = viewLifecycleOwner
-            siteInfoDialog?.dismiss()
-            val dialogJob = Job(owner.lifecycleScope.coroutineContext[Job])
-            val dialogScope = CoroutineScope(owner.lifecycleScope.coroutineContext + dialogJob)
-            val dialog = activity.showSslDialog(
-                page,
-                context.components.siteControls,
-                dialogScope,
-                isCurrent = { store.state.findCustomTabOrSelectedTab(customTabSessionId).matchesSiteInfoPage(page) },
-                reload = { page.engineState.engineSession?.reload(LoadUrlFlags.none()) },
-            )
-            siteInfoDialog = dialog
-            dialog.setOnDismissListener {
-                dialogJob.cancel()
-                if (siteInfoDialog === dialog) siteInfoDialog = null
-            }
-            dialogScope.launch {
-                store.flow(owner).first { state ->
-                    !state.findCustomTabOrSelectedTab(customTabSessionId).matchesSiteInfoPage(page)
-                }
-                dialog.dismiss()
-            }
+            showSiteInformation()
         }
 
         expandToolbarOnNavigation(store)
@@ -561,6 +532,34 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
         )
 
         initializeEngineView(toolbarHeight)
+    }
+
+    private fun showSiteInformation() {
+        val host = activity ?: return
+        val owner = viewLifecycleOwnerLiveData.value ?: return
+        val store = host.components.store
+        val page = store.state.findCustomTabOrSelectedTab(customTabSessionId) ?: return
+        siteInfoDialog?.dismiss()
+        val dialogJob = Job(owner.lifecycleScope.coroutineContext[Job])
+        val dialogScope = CoroutineScope(owner.lifecycleScope.coroutineContext + dialogJob)
+        val dialog = host.showSslDialog(
+            page,
+            host.components.siteControls,
+            dialogScope,
+            isCurrent = { store.state.findCustomTabOrSelectedTab(customTabSessionId).matchesSiteInfoPage(page) },
+            reload = { page.engineState.engineSession?.reload(LoadUrlFlags.none()) },
+        )
+        siteInfoDialog = dialog
+        dialog.setOnDismissListener {
+            dialogJob.cancel()
+            if (siteInfoDialog === dialog) siteInfoDialog = null
+        }
+        dialogScope.launch {
+            store.flow(owner).first { state ->
+                !state.findCustomTabOrSelectedTab(customTabSessionId).matchesSiteInfoPage(page)
+            }
+            dialog.dismiss()
+        }
     }
 
     private suspend fun provideAddons(): List<Addon> {

@@ -7,7 +7,6 @@ import android.content.res.ColorStateList
 import android.app.DownloadManager.EXTRA_DOWNLOAD_ID
 import android.graphics.Typeface
 import android.os.Bundle
-import android.os.SystemClock
 import android.text.TextUtils
 import android.text.format.Formatter
 import android.view.Gravity
@@ -24,6 +23,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
@@ -35,8 +35,12 @@ import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.content.DownloadState
 import mozilla.components.browser.state.state.content.DownloadState.Status
 import mozilla.components.feature.downloads.INTENT_EXTRA_DOWNLOAD_ID
@@ -51,7 +55,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     private lateinit var list: RecyclerView
     private lateinit var rows: DownloadRows
     private val privateMode by lazy { intent.getBooleanExtra(EXTRA_PRIVATE, false) }
-    private val retryRequestedAt = mutableMapOf<String, Long>()
+    private val pendingRetries = MutableStateFlow<Map<String, Any>>(emptyMap())
     private var scope: CoroutineScope? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,12 +132,23 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                     .sortedWith(compareByDescending<DownloadState> { it.createdTime }.thenBy { it.id })
                     .map { DownloadRow(it.id, it.fileName, it.currentBytesCopied, it.contentLength, it.status, it.isHttpTransfer()) }
                     .toList()
-            }.distinctUntilChanged().collect { downloads ->
-                val failedIds = downloads.filter { it.status == Status.FAILED }.mapTo(hashSetOf()) { it.id }
-                retryRequestedAt.keys.retainAll(failedIds)
+            }.distinctUntilChanged().combine(pendingRetries) { downloads, pending ->
+                downloads.map { row ->
+                    if (row.status == Status.FAILED && row.id in pending) row.copy(retryPending = true) else row
+                }
+            }.collect { downloads ->
+                val pending = pendingRetries.value
+                pendingRetries.value = pending.filterKeys { id -> currentDownload(id)?.status == Status.FAILED }
                 empty.isVisible = downloads.isEmpty()
                 list.isVisible = downloads.isNotEmpty()
-                rows.submitList(downloads)
+                val sections = downloads.groupBy { sectionFor(it.status) }
+                rows.submitList(buildList {
+                    for (section in QueueSection.entries) {
+                        val tasks = sections[section] ?: continue
+                        add(SectionRow(section))
+                        addAll(tasks)
+                    }
+                })
             }
         }
     }
@@ -145,50 +160,48 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     }
 
     private fun showTaskMenu(anchor: View, id: String) {
-        val download = currentDownload(id) ?: return
+        if (id in pendingRetries.value || currentDownload(id)?.status !in REMOVABLE) return
         val popup = PopupMenu(this, anchor)
-        if (canRetry(download)) {
-            popup.menu.add(R.string.jian_downloads_retry).setOnMenuItemClickListener {
-                retryDownload(id)
-                true
+        popup.menu.add(R.string.jian_downloads_remove_record).setOnMenuItemClickListener {
+            if (id !in pendingRetries.value && currentDownload(id)?.status in REMOVABLE) {
+                components.downloadsUseCases.removeDownload(id, removeFromDisk = false)
             }
+            true
         }
-        if (download.status in REMOVABLE) {
-            popup.menu.add(R.string.jian_downloads_remove_record).setOnMenuItemClickListener {
-                if (currentDownload(id)?.status in REMOVABLE) {
-                    components.downloadsUseCases.removeDownload(id, removeFromDisk = false)
-                }
-                true
-            }
-        }
-        if (popup.menu.hasVisibleItems()) popup.show()
+        popup.show()
     }
 
     private fun currentDownload(id: String): DownloadState? =
         components.store.state.downloads[id]?.takeIf { it.private == privateMode }
 
-    private fun canRetry(download: DownloadState): Boolean = download.status == Status.FAILED &&
-        (download.url.startsWith("https://", ignoreCase = true) || download.url.startsWith("http://", ignoreCase = true))
+    private fun canRetry(download: DownloadState) = download.status == Status.FAILED && download.isHttpTransfer()
 
     private fun retryDownload(id: String) {
         val download = currentDownload(id)?.takeIf(::canRetry) ?: return
-        val now = SystemClock.elapsedRealtime()
-        if (retryRequestedAt[id]?.let { now - it < 3_000 } == true) return
-        retryRequestedAt[id] = now
-        try {
+        if (id in pendingRetries.value) return
+        val requested = try {
             startService(Intent(this, DownloadService::class.java)
-                .setAction(JianFetchDownloadService.ACTION_TRY_AGAIN).putExtra(EXTRA_DOWNLOAD_ID, download.id))
+                .setAction(JianFetchDownloadService.ACTION_TRY_AGAIN).putExtra(EXTRA_DOWNLOAD_ID, download.id)) != null
         } catch (_: IllegalStateException) {
-            retryRequestedAt.remove(id)
-            Snackbar.make(root, R.string.jian_downloads_retry_unavailable, Snackbar.LENGTH_LONG).show()
+            false
         } catch (_: SecurityException) {
-            retryRequestedAt.remove(id)
+            false
+        }
+        if (!requested) {
             Snackbar.make(root, R.string.jian_downloads_retry_unavailable, Snackbar.LENGTH_LONG).show()
+            return
+        }
+        val request = Any()
+        pendingRetries.value = pendingRetries.value + (id to request)
+        Snackbar.make(root, R.string.jian_downloads_retry_requested, Snackbar.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            delay(3_000)
+            if (pendingRetries.value[id] === request) pendingRetries.value = pendingRetries.value - id
         }
     }
 
-    private fun toggleTransfer(id: String) {
-        val task = currentDownload(id)?.takeIf { it.isHttpTransfer() } ?: return
+    private fun toggleTransfer(id: String, expectedStatus: Status) {
+        val task = currentDownload(id)?.takeIf { it.isHttpTransfer() && it.status == expectedStatus } ?: return
         try {
             when (task.status) {
                 Status.DOWNLOADING -> sendBroadcast(Intent(JianFetchDownloadService.ACTION_PAUSE)
@@ -240,19 +253,9 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             setPaddingRelative(0, dp(3), 0, 0)
         }
         val transfer = JianChromeStyle.icon(this@JianDownloadsActivity, Icons.drawable.mozac_ic_pause_24,
-            getString(R.string.jian_downloads_pause), JianChromeStyle.Tone.Download) {}.apply {
-            setOnClickListener {
-                val position = bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) toggleTransfer(rows.currentList[position].id)
-            }
-        }
+            getString(R.string.jian_downloads_pause), JianChromeStyle.Tone.Download) {}
         val menu = JianChromeStyle.icon(this@JianDownloadsActivity, Icons.drawable.mozac_ic_ellipsis_vertical_24,
-            getString(R.string.jian_downloads_task_actions)) {}.apply {
-            setOnClickListener { anchor ->
-                val position = bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) showTaskMenu(anchor, rows.currentList[position].id)
-            }
-        }
+            getString(R.string.jian_downloads_task_actions)) {}
         val progress = ProgressBar(this@JianDownloadsActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
             val accent = ColorStateList.valueOf(getColor(R.color.jian_download_queue_active))
@@ -280,13 +283,34 @@ internal class JianDownloadsActivity : AppCompatActivity() {
 
     }
 
-    private inner class DownloadRows : ListAdapter<DownloadRow, RowView>(DIFF) {
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = RowView(LinearLayout(parent.context))
+    private class SectionView(val label: TextView) : RecyclerView.ViewHolder(label)
 
-        override fun onBindViewHolder(holder: RowView, position: Int) {
-            val row = getItem(position)
-            holder.name.text = row.name?.takeIf { it.isNotBlank() } ?: getString(R.string.jian_downloads_unnamed)
-            val status = getString(when (row.status) {
+    private inner class DownloadRows : ListAdapter<QueueRow, RecyclerView.ViewHolder>(DIFF) {
+        override fun getItemViewType(position: Int) = if (getItem(position) is SectionRow) TYPE_SECTION else TYPE_TASK
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
+            if (viewType == TYPE_SECTION) {
+                SectionView(label(13, R.color.jian_browser_muted).apply {
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    setPaddingRelative(dp(12), dp(12), dp(12), dp(4))
+                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    ViewCompat.setAccessibilityHeading(this, true)
+                })
+            } else {
+                RowView(LinearLayout(parent.context))
+            }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val row = getItem(position)) {
+                is SectionRow -> (holder as SectionView).label.setText(row.section.title)
+                is DownloadRow -> bindTask(holder as RowView, row)
+            }
+        }
+
+        private fun bindTask(holder: RowView, row: DownloadRow) {
+            val name = row.name?.takeIf { it.isNotBlank() } ?: getString(R.string.jian_downloads_unnamed)
+            holder.name.text = name
+            val status = getString(if (row.retryPending) R.string.jian_downloads_retry_requested else when (row.status) {
                 Status.INITIATED -> R.string.jian_downloads_waiting
                 Status.DOWNLOADING -> R.string.jian_downloads_active
                 Status.PAUSED -> R.string.jian_downloads_paused
@@ -295,7 +319,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                 Status.COMPLETED -> R.string.jian_downloads_completed
             })
             val total = row.total?.takeIf { it > 0 }
-            holder.details.setTextColor(getColor(when (row.status) {
+            holder.details.setTextColor(getColor(if (row.retryPending) R.color.jian_browser_muted else when (row.status) {
                 Status.DOWNLOADING -> R.color.jian_download_queue_active
                 Status.FAILED -> R.color.jian_download_queue_failed
                 Status.COMPLETED -> R.color.jian_download_queue_completed
@@ -317,12 +341,24 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             if (total != null) holder.progress.progress = (row.bytes.toDouble() / total * 1000).toInt().coerceIn(0, 1000)
             val canOpen = row.status == Status.COMPLETED
             holder.menu.isVisible = row.status in REMOVABLE
-            holder.transfer.isVisible = row.http && row.status in TRANSFER_ACTIONS
-            val paused = row.status == Status.PAUSED
-            holder.transfer.setImageResource(if (paused) Icons.drawable.mozac_ic_play_fill_24 else Icons.drawable.mozac_ic_pause_24)
-            val action = getString(if (paused) R.string.jian_downloads_resume else R.string.jian_downloads_pause)
-            holder.transfer.contentDescription = action
-            holder.transfer.tooltipText = action
+            holder.menu.isEnabled = !row.retryPending
+            holder.menu.setOnClickListener { anchor -> showTaskMenu(anchor, row.id) }
+            holder.menu.contentDescription = getString(R.string.jian_downloads_named_action,
+                getString(R.string.jian_downloads_task_actions), name)
+            holder.menu.tooltipText = holder.menu.contentDescription
+            val action = if (row.http) primaryAction(row.status) else null
+            holder.transfer.isVisible = action != null
+            holder.transfer.isEnabled = !row.retryPending
+            if (action != null) {
+                holder.transfer.setImageResource(action.icon)
+                holder.transfer.contentDescription = getString(R.string.jian_downloads_named_action, getString(action.title), name)
+                holder.transfer.tooltipText = holder.transfer.contentDescription
+                holder.transfer.setOnClickListener {
+                    if (action == TaskAction.Retry) retryDownload(row.id) else toggleTransfer(row.id, row.status)
+                }
+            } else {
+                holder.transfer.setOnClickListener(null)
+            }
             holder.layout.background = if (canOpen) JianChromeStyle.background(holder.layout.context, 8) else null
             holder.layout.setOnClickListener(if (canOpen) View.OnClickListener { openDownload(row.id) } else null)
             holder.layout.isClickable = canOpen
@@ -330,15 +366,49 @@ internal class JianDownloadsActivity : AppCompatActivity() {
         }
     }
 
-    private data class DownloadRow(val id: String, val name: String?, val bytes: Long, val total: Long?, val status: Status, val http: Boolean)
+    private fun sectionFor(status: Status) = when (status) {
+        Status.INITIATED, Status.DOWNLOADING, Status.PAUSED -> QueueSection.Pending
+        Status.FAILED -> QueueSection.Failed
+        Status.COMPLETED, Status.CANCELLED -> QueueSection.Finished
+    }
+
+    private fun primaryAction(status: Status) = when (status) {
+        Status.DOWNLOADING -> TaskAction.Pause
+        Status.PAUSED -> TaskAction.Resume
+        Status.FAILED -> TaskAction.Retry
+        else -> null
+    }
+
+    private enum class QueueSection(val title: Int) {
+        Pending(R.string.jian_download_queue_pending),
+        Failed(R.string.jian_download_queue_failed_group),
+        Finished(R.string.jian_download_queue_finished),
+    }
+
+    private enum class TaskAction(val title: Int, val icon: Int) {
+        Pause(R.string.jian_downloads_pause, Icons.drawable.mozac_ic_pause_24),
+        Resume(R.string.jian_downloads_resume, Icons.drawable.mozac_ic_play_fill_24),
+        Retry(R.string.jian_downloads_retry, R.drawable.jian_chrome_reload),
+    }
+
+    private sealed interface QueueRow
+    private data class SectionRow(val section: QueueSection) : QueueRow
+    private data class DownloadRow(val id: String, val name: String?, val bytes: Long, val total: Long?, val status: Status,
+        val http: Boolean, val retryPending: Boolean = false) : QueueRow
 
     companion object {
         private const val EXTRA_PRIVATE = "privateDownloads"
+        private const val TYPE_SECTION = 0
+        private const val TYPE_TASK = 1
         private val REMOVABLE = setOf(Status.COMPLETED, Status.FAILED, Status.CANCELLED)
-        private val TRANSFER_ACTIONS = setOf(Status.DOWNLOADING, Status.PAUSED)
-        private val DIFF = object : DiffUtil.ItemCallback<DownloadRow>() {
-            override fun areItemsTheSame(oldItem: DownloadRow, newItem: DownloadRow) = oldItem.id == newItem.id
-            override fun areContentsTheSame(oldItem: DownloadRow, newItem: DownloadRow) = oldItem == newItem
+        private val DIFF = object : DiffUtil.ItemCallback<QueueRow>() {
+            override fun areItemsTheSame(oldItem: QueueRow, newItem: QueueRow) = when {
+                oldItem is DownloadRow && newItem is DownloadRow -> oldItem.id == newItem.id
+                oldItem is SectionRow && newItem is SectionRow -> oldItem.section == newItem.section
+                else -> false
+            }
+
+            override fun areContentsTheSame(oldItem: QueueRow, newItem: QueueRow) = oldItem == newItem
         }
 
         fun open(context: Context, privateMode: Boolean) {

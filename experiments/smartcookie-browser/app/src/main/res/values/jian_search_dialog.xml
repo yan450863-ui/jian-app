@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="jian_search_mode_normal">普通</string>
     <string name="jian_search_mode_private">隐私</string>
+    <string name="jian_home_search_engine">搜索引擎：%1$s</string>
+    <string name="jian_home_default_search_engine">默认搜索引擎：%1$s</string>
+    <string name="jian_search_picker_open">已展开</string>
+    <string name="jian_search_picker_closed">已收起</string>
+    <string name="jian_search_choose_engine">本次搜索引擎</string>
+    <string name="jian_search_choose_default_engine">默认搜索引擎</string>
+    <string name="jian_search_default_engine">%1$s（默认）</string>
+    <string name="jian_search_save_engine">保存</string>
 </resources>

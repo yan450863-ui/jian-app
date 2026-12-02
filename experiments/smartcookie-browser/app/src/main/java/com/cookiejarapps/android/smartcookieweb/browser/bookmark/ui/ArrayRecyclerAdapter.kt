@@ -15,8 +15,6 @@ abstract class ArrayRecyclerAdapter<T, VH : ArrayRecyclerAdapter.ArrayViewHolder
     private var listener: BookmarkRecyclerViewClickInterface?
 ) : RecyclerView.Adapter<VH>() {
     private val inflater: LayoutInflater = LayoutInflater.from(context)
-    private var sortMode: Boolean = true
-
     private val itemSelected: SparseBooleanArray = SparseBooleanArray()
 
     var selectedItemCount: Int = 0
@@ -91,11 +89,9 @@ abstract class ArrayRecyclerAdapter<T, VH : ArrayRecyclerAdapter.ArrayViewHolder
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        val pos = holder.adapterPosition
-        if (items.size > pos && items[pos] != null) {
-            holder.setUp(items[pos])
-            onBindViewHolder(holder, items[pos], pos)
-        }
+        val item = items.getOrNull(position) ?: return
+        holder.setUp(item)
+        onBindViewHolder(holder, item, position)
     }
 
     protected open fun onItemClick(v: View, position: Int, item: T?) {
@@ -106,15 +102,14 @@ abstract class ArrayRecyclerAdapter<T, VH : ArrayRecyclerAdapter.ArrayViewHolder
     }
 
     private fun onItemLongClick(v: View, position: Int, item: T?): Boolean {
-        var calPosition = position
-        calPosition = searchPosition(calPosition, item)
-        return calPosition >= 0 && !sortMode && listener?.onRecyclerItemLongClicked(v, calPosition) ?: false
+        val currentPosition = searchPosition(position, item)
+        return currentPosition >= 0 && listener?.onRecyclerItemLongClicked(v, currentPosition) == true
     }
 
     protected fun searchPosition(position: Int, item: T?): Int {
         var calPosition = position
         if (calPosition < 0 || calPosition >= itemCount || get(calPosition) != item) {
-            if (calPosition > 0 && get(calPosition - 1) == item){
+            if (calPosition > 0 && items.getOrNull(calPosition - 1) == item) {
                 return calPosition - 1
             }
 
@@ -152,9 +147,9 @@ abstract class ArrayRecyclerAdapter<T, VH : ArrayRecyclerAdapter.ArrayViewHolder
             get() = target ?: throw NullPointerException()
 
         init {
-            itemView.setOnClickListener { v -> adapter.onItemClick(v, adapterPosition, item) }
+            itemView.setOnClickListener { v -> adapter.onItemClick(v, bindingAdapterPosition, item) }
 
-            itemView.setOnLongClickListener { v -> adapter.onItemLongClick(v, adapterPosition, item) }
+            itemView.setOnLongClickListener { v -> adapter.onItemLongClick(v, bindingAdapterPosition, item) }
         }
 
         open fun setUp(item: I) {

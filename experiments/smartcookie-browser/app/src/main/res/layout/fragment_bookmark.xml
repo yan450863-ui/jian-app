@@ -2,9 +2,16 @@
 <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/jian_browser_surface"
         xmlns:android="http://schemas.android.com/apk/res/android"
         xmlns:app="http://schemas.android.com/apk/res-auto">
+
+        <include
+            layout="@layout/jian_navigation_sheet_resize"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
         <com.google.android.material.appbar.AppBarLayout
             android:id="@+id/toolbar_appbar"
@@ -13,7 +20,7 @@
             app:elevation="0dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent">
+            app:layout_constraintTop_toBottomOf="@id/jian_sheet_resize">
 
             <androidx.appcompat.widget.Toolbar
                 android:id="@+id/tool_bar"
@@ -53,10 +60,43 @@
                 android:foreground="?android:windowContentOverlay"
                 app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
-                <androidx.recyclerview.widget.RecyclerView
+                <com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui.BookmarkRecyclerView
                     android:id="@+id/recyclerView"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
+
+                <LinearLayout
+                    android:id="@+id/bookmarksEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="12dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite"
+                        android:gravity="center"
+                        android:text="@string/jian_bookmarks_empty"
+                        android:textColor="@color/jian_browser_muted" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/bookmarksEmptyAdd"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:minHeight="48dp"
+                        android:text="@string/add_bookmark"
+                        android:textAllCaps="false"
+                        android:textColor="@color/jian_browser_library_ink"
+                        app:icon="@drawable/jian_chrome_bookmark_add"
+                        app:iconGravity="textStart"
+                        app:iconTint="@color/jian_browser_library_ink" />
+                </LinearLayout>
 
             </FrameLayout>
 

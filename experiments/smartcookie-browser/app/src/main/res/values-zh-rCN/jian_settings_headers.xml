@@ -2,7 +2,9 @@
 <resources>
     <string name="jian_header_browsing">浏览体验</string>
     <string name="jian_header_privacy_data">隐私与数据</string>
-    <string name="jian_header_management">浏览器管理</string>
+    <string name="jian_header_management">网页资料</string>
+    <string name="jian_header_extensions">扩展管理</string>
+    <string name="jian_header_application">应用</string>
     <string name="jian_header_backup_title">导入与导出</string>
     <string name="jian_header_general_summary">搜索引擎、翻译、标签页</string>
     <string name="jian_header_customization_summary">首页、导航栏、字体</string>

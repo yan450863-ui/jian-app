@@ -42,7 +42,6 @@ class UserPreferences(appContext: Context): PreferencesHolder {
     var autoFontSize by booleanPreference(AUTO_FONT_SIZE, true)
     var fontSizeFactor by floatPreference(FONT_SIZE_FACTOR, 1f)
     var hideBarWhileScrolling by booleanPreference(HIDE_URL_BAR, false)
-    var swapDrawers by booleanPreference(SWAP_DRAWERS, false)
     var stackFromBottom by booleanPreference(STACK_FROM_BOTTOM, false)
     var showTabsInGrid by booleanPreference(SHOW_TABS_IN_GRID, false)
     var backgroundTabSleep by booleanPreference("jian_background_tab_sleep", false)
@@ -94,7 +93,6 @@ class UserPreferences(appContext: Context): PreferencesHolder {
         const val AUTO_FONT_SIZE = "auto_font_size"
         const val FONT_SIZE_FACTOR = "font_size_factor"
         const val HIDE_URL_BAR = "hide_url_bar"
-        const val SWAP_DRAWERS = "swap_drawers"
         const val STACK_FROM_BOTTOM = "stack_from_bottom"
         const val SHOW_TABS_IN_GRID = "show_tabs_in_grid"
         const val SWIPE_TO_REFRESH = "swipe_to_refresh"

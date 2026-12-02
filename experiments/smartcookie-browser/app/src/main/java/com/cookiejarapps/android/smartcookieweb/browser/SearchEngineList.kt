@@ -14,65 +14,61 @@ class SearchEngineList {
     fun getEngines(): List<SearchEngine> {
         return listOf(
             SearchEngine(
-                id = "google-b-m",
+                id = "jian-google",
                 name = "Google",
                 icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
-                type = SearchEngine.Type.BUNDLED,
-                resultUrls = listOf("https://www.google.com/?q={searchTerms}"),
-                suggestUrl = "https://www.google.com/"
+                type = SearchEngine.Type.APPLICATION,
+                resultUrls = listOf("https://www.google.com/search?q={searchTerms}"),
+                suggestUrl = "https://www.google.com/complete/search?client=firefox&q={searchTerms}"
             ),
             SearchEngine(
-                id = "ddg",
+                id = "jian-ddg",
                 name = "DuckDuckGo",
                 icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
-                type = SearchEngine.Type.BUNDLED,
+                type = SearchEngine.Type.APPLICATION,
                 resultUrls = listOf("https://www.duckduckgo.com/?q={searchTerms}"),
-                suggestUrl = "https://www.duckduckgo.com/"
+                suggestUrl = "https://ac.duckduckgo.com/ac/?q={searchTerms}&type=list"
             ),
             SearchEngine(
-                id = "bing",
+                id = "jian-bing",
                 name = "Bing",
                 icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
-                type = SearchEngine.Type.BUNDLED,
-                resultUrls = listOf("https://www.bing.com/?q={searchTerms}"),
-                suggestUrl = "https://www.bing.com/"
+                type = SearchEngine.Type.APPLICATION,
+                resultUrls = listOf("https://cn.bing.com/search?q={searchTerms}")
             ),
             SearchEngine(
-                id = "baidu",
+                id = "jian-baidu",
                 name = "Baidu",
                 icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
-                type = SearchEngine.Type.CUSTOM,
-                resultUrls = listOf("https://www.baidu.com/s?wd={searchTerms}"),
-                suggestUrl = "https://www.baidu.com/"
+                type = SearchEngine.Type.APPLICATION,
+                resultUrls = listOf("https://www.baidu.com/s?wd={searchTerms}")
             ),
             SearchEngine(
-                id = "yandex",
+                id = "jian-yandex",
                 name = "Yandex",
                 icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
-                type = SearchEngine.Type.CUSTOM,
-                resultUrls = listOf("https://yandex.com/search/?text={searchTerms}"),
-                suggestUrl = "https://www.yandex.com/"
+                type = SearchEngine.Type.APPLICATION,
+                resultUrls = listOf("https://yandex.com/search/?text={searchTerms}")
             ),
             SearchEngine(
-                id = "naver",
+                id = "jian-naver",
                 name = "Naver",
                 icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
-                type = SearchEngine.Type.CUSTOM,
-                resultUrls = listOf("https://m.search.naver.com/search.naver?query={searchTerms}"),
-                suggestUrl = "https://www.naver.com/"
+                type = SearchEngine.Type.APPLICATION,
+                resultUrls = listOf("https://m.search.naver.com/search.naver?query={searchTerms}")
             ),
             SearchEngine(
-                id = "qwant",
+                id = "jian-qwant",
                 name = "Qwant",
                 icon = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
-                type = SearchEngine.Type.CUSTOM,
+                type = SearchEngine.Type.APPLICATION,
                 resultUrls = listOf("https://qwant.com/?q={searchTerms}")
             ),
             SearchEngine(
-                id = "startpage",
+                id = "jian-startpage",
                 name = "StartPage",
                 icon = BitmapFactory.decodeByteArray(startPageLogo, 0, startPageLogo.size),
-                type = SearchEngine.Type.CUSTOM,
+                type = SearchEngine.Type.APPLICATION,
                 resultUrls = listOf("https://startpage.com/sp/search?query={searchTerms}")
             )
         )

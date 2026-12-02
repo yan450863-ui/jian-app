@@ -2,21 +2,26 @@ package com.cookiejarapps.android.smartcookieweb.addons
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
+import androidx.annotation.AttrRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.cookiejarapps.android.smartcookieweb.BrowserActivity
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -38,6 +43,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import kotlin.coroutines.resume
+import com.google.android.material.R as MaterialResources
 
 internal enum class JianAddon(val id: String, val slug: String, val title: Int, val settingsPage: String, val localSha256: String) {
     Scripts("firefox@tampermonkey.net", "tampermonkey", R.string.jian_scripts, "options.html",
@@ -67,7 +73,8 @@ class JianScriptToolsActivity : AppCompatActivity() {
         title = getString(if (tool == JianAddon.BlockAds) R.string.jian_addon_options else R.string.jian_scripts_settings)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.elevation = 0f
-        val padding = (20 * resources.displayMetrics.density).toInt()
+        supportActionBar?.setBackgroundDrawable(ColorDrawable(getColor(R.color.jian_browser_extension_fill)))
+        val padding = dp(20)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
@@ -98,57 +105,57 @@ class JianScriptToolsActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun refresh() {
+    private fun refresh(feedback: Int? = null) {
         busy = true
         drawStatus(R.string.jian_addon_loading)
         lifecycleScope.launch {
             try {
-                showAddon(components.addonManager.getAddonByID(tool.id))
+                showAddon(components.addonManager.getAddonByID(tool.id), feedback = feedback)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (_: AddonManagerException) {
                 drawStatus(R.string.jian_addon_error)
-                button(R.string.jian_addon_retry, ::refresh)
+                button(R.string.jian_addon_retry, MaterialResources.attr.materialButtonStyle) { refresh() }
             } finally {
                 busy = false
             }
         }
     }
 
-    private fun showAddon(addon: Addon?, pageUnavailable: Boolean = false) {
+    private fun showAddon(addon: Addon?, feedback: Int? = null) {
         val enabled = addon?.isEnabled() == true
         drawStatus(when {
             addon == null -> R.string.jian_addon_not_installed
             enabled -> R.string.jian_addon_enabled
             else -> R.string.jian_addon_disabled
         })
+        feedback?.let(::showFeedback)
         if (addon == null) {
-            button(R.string.jian_addon_install) {
+            button(R.string.jian_addon_install, MaterialResources.attr.materialButtonStyle) {
                 install("https://addons.mozilla.org/firefox/downloads/latest/${tool.slug}/latest.xpi", InstallationMethod.MANAGER)
             }
             button(R.string.jian_addon_install_file) { pickFile.launch(arrayOf("*/*")) }
             return
         }
         if (enabled) {
-            if (pageUnavailable) body.addView(TextView(this).apply {
-                setText(R.string.jian_addon_page_unavailable)
-            })
-            button(if (tool == JianAddon.Scripts) R.string.jian_addon_dashboard else R.string.jian_addon_filter_rules) {
+            val manage = if (tool == JianAddon.Scripts) R.string.jian_addon_dashboard else R.string.jian_addon_filter_rules
+            button(manage, MaterialResources.attr.materialButtonStyle) {
                 openManagementPage(addon)
             }
         }
-        button(if (enabled) R.string.jian_addon_disable else R.string.jian_addon_enable) {
+        val toggleStyle = if (enabled) MaterialResources.attr.materialButtonOutlinedStyle else MaterialResources.attr.materialButtonStyle
+        button(if (enabled) R.string.jian_addon_disable else R.string.jian_addon_enable, toggleStyle) {
             if (busy) return@button
             busy = true
             drawStatus(R.string.jian_addon_loading)
             if (enabled) components.addonManager.disableAddon(addon, onSuccess = { changed() }, onError = { changed(true) })
             else components.addonManager.enableAddon(addon, onSuccess = { changed() }, onError = { changed(true) })
         }
-        button(R.string.jian_addon_remove) {
+        button(R.string.jian_addon_remove, androidx.appcompat.R.attr.borderlessButtonStyle) {
             MaterialAlertDialogBuilder(this).setTitle(R.string.jian_addon_remove)
                 .setMessage(getString(R.string.jian_addon_remove_confirm, getString(tool.title)))
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
+                .setPositiveButton(R.string.jian_addon_remove) { _, _ ->
                     busy = true
                     drawStatus(R.string.jian_addon_loading)
                     components.addonManager.uninstallAddon(addon, onSuccess = { changed() }, onError = { _, _ -> changed(true) })
@@ -164,7 +171,7 @@ class JianScriptToolsActivity : AppCompatActivity() {
             try {
                 val lookup = withTimeoutOrNull(4500) { Result.success(components.addonManager.getAddonByID(tool.id)) }
                 if (lookup == null) {
-                    showAddon(displayedAddon, pageUnavailable = true)
+                    showAddon(displayedAddon, R.string.jian_addon_page_unavailable)
                     return@launch
                 }
                 val current = lookup.getOrThrow()
@@ -175,11 +182,17 @@ class JianScriptToolsActivity : AppCompatActivity() {
                 val installed = WebExtensionSupport.installedExtensions[tool.id]
                 val url = managementUrl(installed, current.installedState?.optionsPageUrl)
                     ?: managementUrl(queryInstalledExtension(), null)
-                if (url == null) showAddon(current, pageUnavailable = true)
-                else openTab(url)
+                if (url == null) {
+                    showAddon(current, R.string.jian_addon_page_unavailable)
+                } else {
+                    showAddon(current)
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        startActivity(AddonSettingsActivity.managementIntent(this@JianScriptToolsActivity, current, url))
+                    }
+                }
             } catch (_: AddonManagerException) {
                 ensureActive()
-                showAddon(displayedAddon, pageUnavailable = true)
+                showAddon(displayedAddon, R.string.jian_addon_page_unavailable)
             } finally {
                 busy = false
             }
@@ -262,14 +275,12 @@ class JianScriptToolsActivity : AppCompatActivity() {
     }
 
     private fun showLocalFileError() {
-        Toast.makeText(this, R.string.jian_addon_file_invalid, Toast.LENGTH_LONG).show()
-        refresh()
+        refresh(R.string.jian_addon_file_invalid)
     }
 
     private fun changed(error: Boolean = false) = runOnUiThread {
         if (!isFinishing && !isDestroyed) {
-            if (error) Toast.makeText(this, R.string.jian_addon_error, Toast.LENGTH_SHORT).show()
-            refresh()
+            refresh(R.string.jian_addon_error.takeIf { error })
         }
     }
 
@@ -281,15 +292,46 @@ class JianScriptToolsActivity : AppCompatActivity() {
 
     private fun drawStatus(message: Int) {
         body.removeAllViews()
-        body.addView(TextView(this).apply { setText(message); textSize = 16f })
+        val tone = if (message == R.string.jian_addon_enabled) JianChromeStyle.Tone.Extension else JianChromeStyle.Tone.System
+        val ink = getColor(tone.ink)
+        body.addView(TextView(this).apply {
+            setText(message)
+            textSize = 16f
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            val icon = if (tool == JianAddon.BlockAds) R.drawable.jian_chrome_shield else R.drawable.jian_chrome_script
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            compoundDrawablePadding = dp(8)
+            compoundDrawableTintList = ColorStateList.valueOf(ink)
+            setTextColor(ink)
+            background = JianChromeStyle.shape(this@JianScriptToolsActivity, getColor(tone.fill), 12)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }, rowLayout(0))
     }
 
-    private fun button(label: Int, action: () -> Unit) {
-        body.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            setText(label)
-            setOnClickListener { action() }
-        })
+    private fun showFeedback(message: Int) {
+        body.addView(TextView(this).apply {
+            setText(message)
+            setTextColor(getColor(R.color.jian_browser_ink))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }, rowLayout(8))
     }
+
+    private fun button(label: Int, @AttrRes style: Int = MaterialResources.attr.materialButtonOutlinedStyle, action: () -> Unit) {
+        body.addView(MaterialButton(this, null, style).apply {
+            setText(label)
+            isAllCaps = false
+            minimumHeight = dp(52)
+            setOnClickListener { action() }
+        }, rowLayout(8))
+    }
+
+    private fun rowLayout(top: Int) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+    ).apply { topMargin = dp(top) }
+
+    private fun dp(value: Int) = JianChromeStyle.dp(this, value)
 
     override fun onSupportNavigateUp(): Boolean {
         finish()

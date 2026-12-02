@@ -2,8 +2,15 @@
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/jian_browser_surface">
+    android:layout_height="match_parent">
+
+    <include
+        layout="@layout/jian_navigation_sheet_resize"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/toolbar_appbar"
@@ -12,7 +19,7 @@
         app:elevation="0dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintTop_toBottomOf="@id/jian_sheet_resize">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
@@ -49,7 +56,7 @@
             android:minHeight="48dp"
             android:paddingEnd="8dp"
             android:saveEnabled="false"
-            android:text="@string/jian_tabs_private_mode"
+            android:text="@string/jian_tabs_show_private"
             android:textColor="@color/jian_browser_ink"
             app:switchPadding="8dp" />
 
@@ -70,10 +77,12 @@
         android:id="@+id/tabSearchRow"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="8dp"
+        android:addStatesFromChildren="true"
+        android:background="@drawable/jian_tab_search_field"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="8dp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -84,7 +93,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/jian_tab_search_field"
+            android:background="@android:color/transparent"
             android:hint="@string/jian_tabs_search_hint"
             android:imeOptions="actionDone|flagNoFullscreen|flagNoPersonalizedLearning"
             android:importantForAutofill="no"
@@ -99,12 +108,14 @@
             android:textColorHint="@color/jian_browser_muted" />
 
         <androidx.appcompat.widget.AppCompatImageButton
-            android:id="@+id/tabSearchClose"
+            android:id="@+id/tabSearchClear"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/jian_tabs_search_close"
-            app:srcCompat="@drawable/mozac_ic_cross_24"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/jian_tabs_search_clear"
+            android:tooltipText="@string/jian_tabs_search_clear"
+            android:visibility="invisible"
+            app:srcCompat="@drawable/mozac_ic_cross_circle_24"
             app:tint="@color/jian_browser_muted" />
     </LinearLayout>
 
@@ -117,17 +128,38 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tabSearchRow" />
 
-    <TextView
-        android:id="@+id/tabSearchEmpty"
+    <LinearLayout
+        android:id="@+id/tabEmptyState"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:accessibilityLiveRegion="polite"
-        android:gravity="center"
-        android:padding="16dp"
-        android:textColor="@color/jian_browser_muted"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/tabSearchRow" />
+        app:layout_constraintTop_toBottomOf="@id/tabSearchRow">
+
+        <TextView
+            android:id="@+id/tabSearchEmpty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:gravity="center"
+            android:textColor="@color/jian_browser_muted" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/tabEmptyCreate"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:minHeight="48dp"
+            android:textAllCaps="false"
+            android:visibility="gone"
+            app:icon="@drawable/mozac_ic_tab_new_24"
+            app:iconGravity="textStart" />
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -19,7 +19,6 @@ import mozilla.components.feature.toolbar.ToolbarAutocompleteFeature
 import mozilla.components.feature.toolbar.ToolbarBehaviorController
 import mozilla.components.feature.toolbar.ToolbarFeature
 import mozilla.components.feature.toolbar.ToolbarPresenter
-import mozilla.components.lib.publicsuffixlist.PublicSuffixList
 import mozilla.components.support.base.feature.LifecycleAwareFeature
 import mozilla.components.support.ktx.android.content.getColorFromAttr
 import mozilla.components.support.ktx.android.view.hideKeyboard
@@ -41,8 +40,9 @@ abstract class ToolbarIntegration(
         sessionId,
         false,
         ToolbarFeature.UrlRenderConfiguration(
-            PublicSuffixList(context),
-            ContextCompat.getColor(context, R.color.primary_icon),
+            context.components.publicSuffixList,
+            ContextCompat.getColor(context, R.color.jian_browser_ink),
+            urlColor = ContextCompat.getColor(context, R.color.jian_browser_muted),
             renderStyle = renderStyle
         )
     )
@@ -93,7 +93,8 @@ class DefaultToolbarIntegration(
     toolbarMenu = toolbarMenu,
     sessionId = sessionId,
     isPrivate = isPrivate,
-    renderStyle = ToolbarFeature.RenderStyle.UncoloredUrl
+    renderStyle = if (UserPreferences(context).showUrlProtocol) ToolbarFeature.RenderStyle.UncoloredUrl
+        else ToolbarFeature.RenderStyle.ColoredUrl
 ) {
     private val chrome = JianBrowserChrome(context, toolbar, store, lifecycleOwner, interactor, sessionId)
 

@@ -1,5 +1,6 @@
 package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
+import mozilla.components.concept.engine.translate.TranslationPair
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,6 +19,25 @@ class JianTranslationMemoryTest {
         assertNull(memory.status("first", "page1", "de"))
     }
 
+    @Test fun skippedModelIsScopedToPageAndTargetAndCanBeRetried() {
+        val memory = JianTranslationMemory()
+        val model = TranslationPair("fr", "en")
+        memory.remember("first", "same", "en", 1, model)
+        memory.remember("other", "same", "en", 2, model)
+        memory.forgetSkippedModel("first", "same", "de")
+        assertEquals(model, memory.skippedModel("first", "same", "en"))
+        assertNull(memory.skippedModel("first", "different", "en"))
+        assertNull(memory.skippedModel("first", "same", "de"))
+
+        memory.forgetSkippedModel("first", "same", "en")
+        assertNull(memory.status("first", "same", "en"))
+        assertEquals(model, memory.skippedModel("other", "same", "en"))
+
+        memory.remember("other", "same", "en", 3)
+        assertEquals(3, memory.status("other", "same", "en"))
+        assertNull(memory.skippedModel("other", "same", "en"))
+    }
+
     @Test fun reportFromPreviousDocumentIsIgnoredUntilNewDetectionArrives() {
         val document = JianTranslationDocument()
         val session = Any()
@@ -28,6 +48,35 @@ class JianTranslationMemoryTest {
         assertFalse(document.accepts(session, "https://example.test/two", false, old))
         assertTrue(document.accepts(session, "https://example.test/two", false, fresh))
         assertTrue(document.accepts(session, "https://example.test/two#heading", false, fresh))
+    }
+
+    @Test fun sectionLinksShareOneTranslationRecord() {
+        val memory = JianTranslationMemory()
+        val article = "https://example.test/article"
+        val model = TranslationPair("fr", "en")
+        for (index in 1..4) memory.remember("tab", "page$index", "en", index)
+        memory.remember("tab", "$article#start", "en", 5)
+        memory.remember("tab", "$article#end", "en", 6, model)
+
+        assertEquals(1, memory.status("tab", "page1", "en"))
+        assertEquals(6, memory.status("tab", article, "en"))
+        assertEquals(model, memory.skippedModel("tab", "$article#start", "en"))
+        memory.forgetSkippedModel("tab", "$article#start", "en")
+        assertNull(memory.status("tab", "$article#end", "en"))
+    }
+
+    @Test fun hashRoutesAndDistinctQueryStringsStaySeparate() {
+        val memory = JianTranslationMemory()
+        val page = "https://example.test/"
+        memory.remember("tab", "$page#/one", "en", 1)
+        memory.remember("tab", "$page#!/two", "en", 2)
+        memory.remember("tab", "$page?article=one#heading", "en", 3)
+
+        assertEquals(1, memory.status("tab", "$page#/one", "en"))
+        assertEquals(2, memory.status("tab", "$page#!/two", "en"))
+        assertEquals(3, memory.status("tab", "$page?article=one", "en"))
+        assertNull(memory.status("tab", page, "en"))
+        assertNull(memory.status("tab", "$page?article=two", "en"))
     }
 
     @Test fun sameUrlReloadStillRequiresAReportFromTheNewDocument() {

@@ -1,12 +1,15 @@
 package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
 import android.content.Context
+import android.content.DialogInterface
 import android.net.Uri
 import android.text.format.Formatter
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
+import android.widget.ArrayAdapter
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
@@ -26,6 +29,7 @@ import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.translate.Language
 import mozilla.components.concept.engine.translate.TranslationError
 import mozilla.components.concept.engine.translate.TranslationOptions
+import mozilla.components.concept.engine.translate.TranslationPair
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import java.util.Locale
@@ -39,6 +43,7 @@ internal class JianPageTranslation(
 ) {
     private val context = anchor.context
     private var dialog: AlertDialog? = null
+    private var targetPicker: AlertDialog? = null
     private var lookup: Job? = null
     private var page: Page? = null
     private var operation: Operation? = null
@@ -80,10 +85,20 @@ internal class JianPageTranslation(
         }
     }
 
+    fun request(scope: CoroutineScope) {
+        val tab = currentSession() as? TabSessionState
+        if (tab != null && !tab.content.private) {
+            memory.forgetSkippedModel(tab.id, tab.content.url, preferredTarget(context))
+        }
+        open(scope)
+    }
+
     fun open(scope: CoroutineScope) {
         if (isAutoEnabled) {
             bubble?.reveal()
-            if (autoAttempted && operation == null && lookup?.isActive != true && dialog?.isShowing != true) {
+            val attemptedOrTimedOut = autoAttempted || pendingDetection?.isCompleted == true
+            if (attemptedOrTimedOut && operation == null && lookup?.isActive != true &&
+                dialog?.isShowing != true && targetPicker?.isShowing != true) {
                 retryCurrent(scope)
             }
             return
@@ -91,7 +106,10 @@ internal class JianPageTranslation(
         val host = anchor.rootView.findViewById<ViewGroup>(R.id.browserLayout) ?: return
         memory.enabled = true
         autoScope = scope
-        bubble = JianTranslationBubble(host, memory, ::close)
+        bubble = JianTranslationBubble(host, memory) {
+            close()
+            notify(R.string.jian_translation_auto_stopped)
+        }
         onSessionChanged(currentSession())
     }
 
@@ -103,14 +121,27 @@ internal class JianPageTranslation(
     }
 
     fun chooseSettings(scope: CoroutineScope) {
+        if (targetPicker?.isShowing == true) return
+        if (lookup?.isActive == true) {
+            lookup?.cancel()
+            lookup = null
+            autoAttempted = false
+        }
         val selected = pageFor(currentSession())
         val restore = selected != null && currentSession()?.translationsState?.isTranslated == true
-        showTargetPicker(context, engine(), scope, onChanged = {
+        targetPicker = showTargetPicker(context, engine(), scope, onChanged = {
             if (isAutoEnabled) retryCurrent(scope)
+        }, onClosed = {
+            if (targetPicker?.isShowing != true) {
+                targetPicker = null
+                if (isAutoEnabled) onSessionChanged(currentSession())
+            }
         }, onRestore = if (restore && selected != null) ({
-            close()
-            page = selected
-            submit(scope, selected)
+            if (selected == pageFor(currentSession()) && currentSession()?.translationsState?.isTranslated == true) {
+                close()
+                page = selected
+                submit(scope, selected)
+            }
         }) else null)
     }
 
@@ -122,6 +153,8 @@ internal class JianPageTranslation(
     fun detach() {
         autoScope = null
         autoPage = null
+        targetPicker?.dismiss()
+        targetPicker = null
         bubble?.close()
         bubble = null
         clearPage()
@@ -136,8 +169,7 @@ internal class JianPageTranslation(
         lookup = null
         dialog?.dismiss()
         dialog = null
-        feedback?.dismiss()
-        feedback = null
+        dismissFeedback()
     }
 
     private fun advanceAuto(session: SessionState?, selected: Page?, ready: Boolean) {
@@ -149,7 +181,7 @@ internal class JianPageTranslation(
             if (selected != null && session != null) notifyRecent(selected, session, ready)
             else bubble?.status(R.string.jian_translation_checking)
         }
-        if (selected == null || session == null || autoAttempted || operation != null) return
+        if (selected == null || session == null || autoAttempted || operation != null || targetPicker?.isShowing == true) return
         page = selected
         val state = session.translationsState
         if (state.isTranslateProcessing || state.isRestoreProcessing) return
@@ -161,8 +193,10 @@ internal class JianPageTranslation(
             }
             return
         }
+        val detectionHadTimedOut = pendingDetection?.isCompleted == true
         pendingDetection?.cancel()
         pendingDetection = null
+        if (detectionHadTimedOut) dismissFeedback()
         autoAttempted = true
         load(scope, selected, R.string.jian_translation_languages_failed) {
             if (awaitResult(engine()::isTranslationsEngineSupported) != true) {
@@ -207,20 +241,25 @@ internal class JianPageTranslation(
 
     private fun presentModel(scope: CoroutineScope, page: Page, source: Language, target: Language, size: Long?) {
         if (!isCurrent(page)) return
+        val model = TranslationPair(source.code, target.code)
+        fun skipModel() {
+            if (isCurrent(page)) notify(R.string.jian_translation_model_skipped, model)
+        }
         when {
-                size == null || size < 0 -> notify(R.string.jian_translation_size_failed)
-                size == 0L -> submit(scope, page, source.code, target.code)
-                else -> {
-                    bubble?.status(R.string.jian_translation_model)
-                    show(page, MaterialAlertDialogBuilder(context)
+            size == null || size < 0 -> notify(R.string.jian_translation_size_failed)
+            size == 0L -> submit(scope, page, source.code, target.code)
+            !page.privateMode && memory.skippedModel(page.tabId, page.url, page.target) == model -> skipModel()
+            else -> {
+                bubble?.status(R.string.jian_translation_model)
+                show(page, MaterialAlertDialogBuilder(context)
                     .setTitle(R.string.jian_translation_model)
                     .setMessage(context.getString(R.string.jian_translation_model_size, Formatter.formatFileSize(context, size)))
                     .setPositiveButton(R.string.jian_translation_download) { _, _ ->
                         submit(scope, page, source.code, target.code, allowDownload = true)
                     }
-                    .setNegativeButton(android.R.string.cancel) { _, _ -> notify(R.string.jian_translation_model_skipped) }
-                    .setOnCancelListener { if (isCurrent(page)) notify(R.string.jian_translation_model_skipped) })
-                }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> skipModel() }
+                    .setOnCancelListener { skipModel() })
+            }
         }
     }
 
@@ -276,26 +315,38 @@ internal class JianPageTranslation(
 
     private fun show(selected: Page, builder: MaterialAlertDialogBuilder) {
         if (!isCurrent(selected)) return
-        feedback?.dismiss()
+        dismissFeedback()
         dialog?.dismiss()
         dialog = builder.show().also { next ->
             next.setOnDismissListener { if (dialog === next) dialog = null }
         }
     }
 
-    private fun notify(resource: Int) {
+    private fun notify(resource: Int, skippedModel: TranslationPair? = null) {
         if (!anchor.isAttachedToWindow || page != null && page != pageFor(currentSession())) return
+        dismissFeedback()
         val selected = page
         if (bubble != null && selected != null) {
             bubble?.status(resource)
             if (!selected.privateMode && resource in stableStatuses) {
-                memory.remember(selected.tabId, selected.url, selected.target, resource)
+                memory.remember(selected.tabId, selected.url, selected.target, resource, skippedModel)
             }
             if (resource in setOf(R.string.jian_translation_checking, R.string.jian_translation_busy,
                     R.string.jian_translation_done, R.string.jian_translation_model_skipped)) return
         }
+        feedback = Snackbar.make(anchor, resource, Snackbar.LENGTH_LONG).apply {
+            if (resource == R.string.jian_translation_detection_missing && selected != null) {
+                setAction(R.string.jian_translation_retry) {
+                    if (isCurrent(selected) && pendingDetection?.isCompleted == true) autoScope?.let(::request)
+                }
+            }
+            show()
+        }
+    }
+
+    private fun dismissFeedback() {
         feedback?.dismiss()
-        feedback = Snackbar.make(anchor, resource, Snackbar.LENGTH_LONG).apply { show() }
+        feedback = null
     }
 
     private fun isCurrent(selected: Page) = anchor.isAttachedToWindow && page == selected && selected == pageFor(currentSession())
@@ -304,7 +355,7 @@ internal class JianPageTranslation(
         val tab = session as? TabSessionState ?: return null
         if (tab.content.loading || tab.readerState.active || !isWebPage(tab.content.url)) return null
         val engineSession = tab.engineState.engineSession ?: return null
-        return Page(tab.id, tab.content.url, engineSession, tab.content.private, preferredTarget(context))
+        return Page(tab.id, translationPageUrl(tab.content.url), engineSession, tab.content.private, preferredTarget(context))
     }
 
     private data class Page(val tabId: String, val url: String, val session: EngineSession, val privateMode: Boolean, val target: String)
@@ -326,48 +377,107 @@ internal class JianPageTranslation(
             languages.firstOrNull { it.code.equals(tag, true) }
                 ?: languages.firstOrNull { it.code.substringBefore('-').equals(tag.substringBefore('-'), true) }
 
-        private fun preferredTarget(context: Context): String =
+        private fun savedTarget(context: Context): String? =
             context.getSharedPreferences("jian_translation", Context.MODE_PRIVATE).getString(LAST_TARGET, null)
-                ?: Locale.getDefault().toLanguageTag()
+
+        private fun preferredTarget(context: Context): String = savedTarget(context) ?: Locale.getDefault().toLanguageTag()
+
+        fun targetPreferenceLabel(context: Context): String {
+            val tag = savedTarget(context) ?: return context.getString(R.string.jian_translation_system_language)
+            return Locale.forLanguageTag(tag).getDisplayName(context.resources.configuration.locales[0])
+                .ifBlank { tag }
+        }
 
         private fun targetLanguage(context: Context, languages: List<Language>): Language? {
             val tag = preferredTarget(context)
             return findLanguage(languages, tag) ?: findLanguage(languages, "en") ?: languages.firstOrNull()
         }
 
-        fun showTargetPicker(context: Context, engine: Engine, scope: CoroutineScope,
-            onChanged: () -> Unit = {}, onRestore: (() -> Unit)? = null) {
-            scope.launch {
-                val languages = try {
-                    withTimeout(20_000) {
-                        suspendCancellableCoroutine { continuation ->
-                            engine.getSupportedTranslationLanguages({
-                                if (continuation.isActive) continuation.resume(it.toLanguages.orEmpty())
-                            }, {
-                                if (continuation.isActive) continuation.resume(emptyList<Language>())
-                            })
+        fun showTargetPicker(
+            context: Context,
+            engine: Engine,
+            scope: CoroutineScope,
+            onChanged: () -> Unit = {},
+            onClosed: () -> Unit = {},
+            onRestore: (() -> Unit)? = null,
+        ): AlertDialog {
+            val builder = MaterialAlertDialogBuilder(context)
+            val status = TextView(builder.context).apply {
+                val horizontal = JianChromeStyle.dp(context, 24)
+                val vertical = JianChromeStyle.dp(context, 12)
+                setPadding(horizontal, vertical, horizontal, vertical)
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+            val choices = ArrayAdapter<CharSequence>(builder.context,
+                androidx.appcompat.R.layout.select_dialog_singlechoice_material, android.R.id.text1).apply {
+                add(context.getString(R.string.jian_translation_system_language))
+            }
+            var targets = emptyList<Language>()
+            val initialChoice = if (savedTarget(context) == null) 0 else -1
+            builder.setTitle(R.string.jian_translation_target)
+                .setView(status)
+                .setSingleChoiceItems(choices, initialChoice) { dialog, index ->
+                    val target = if (index == 0) null
+                        else targets.getOrNull(index - 1)?.code ?: return@setSingleChoiceItems
+                    val previous = preferredTarget(context)
+                    context.getSharedPreferences("jian_translation", Context.MODE_PRIVATE).edit().apply {
+                        if (target == null) remove(LAST_TARGET) else putString(LAST_TARGET, target)
+                    }.apply()
+                    dialog.dismiss()
+                    if (previous != preferredTarget(context)) onChanged()
+                }
+                .setPositiveButton(R.string.jian_translation_retry, null)
+                .setNegativeButton(android.R.string.cancel, null)
+            if (onRestore != null) builder.setNeutralButton(R.string.jian_translation_restore) { _, _ -> onRestore() }
+
+            val picker = builder.show()
+            val retry = picker.getButton(DialogInterface.BUTTON_POSITIVE)
+            var loading: Job? = null
+            fun loadTargets() {
+                retry.isVisible = false
+                status.setText(R.string.jian_translation_languages_loading)
+                loading = scope.launch {
+                    targets = loadPickerLanguages(engine).distinctBy { it.code }
+                    if (!picker.isShowing) return@launch
+                    if (targets.isEmpty()) {
+                        status.setText(R.string.jian_translation_languages_failed)
+                        retry.isVisible = true
+                    } else {
+                        choices.addAll(targets.map { it.localizedDisplayName ?: it.code })
+                        status.isVisible = false
+                        val saved = savedTarget(context)
+                        val checkedIndex = if (saved == null) 0 else {
+                            targets.indexOf(findLanguage(targets, saved)).takeIf { it >= 0 }?.plus(1) ?: -1
+                        }
+                        if (checkedIndex >= 0) {
+                            picker.listView.setItemChecked(checkedIndex, true)
+                            picker.listView.setSelection(checkedIndex)
                         }
                     }
-                } catch (_: TimeoutCancellationException) { emptyList() }
-                if (languages.isEmpty()) {
-                    Toast.makeText(context, R.string.jian_translation_languages_failed, Toast.LENGTH_SHORT).show()
-                    return@launch
                 }
-                val targets = languages.distinctBy { it.code }
-                val current = targetLanguage(context, targets)
-                val builder = MaterialAlertDialogBuilder(context)
-                    .setTitle(R.string.jian_translation_target)
-                    .setSingleChoiceItems(targets.map { it.localizedDisplayName ?: it.code }.toTypedArray(),
-                        targets.indexOf(current)) { dialog, index ->
-                        context.getSharedPreferences("jian_translation", Context.MODE_PRIVATE).edit()
-                            .putString(LAST_TARGET, targets[index].code).apply()
-                        dialog.dismiss()
-                        onChanged()
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                if (onRestore != null) builder.setNeutralButton(R.string.jian_translation_restore) { _, _ -> onRestore() }
-                builder.show()
             }
+            picker.setOnDismissListener {
+                loading?.cancel()
+                onClosed()
+            }
+            retry.setOnClickListener { loadTargets() }
+            loadTargets()
+            return picker
+        }
+
+        private suspend fun loadPickerLanguages(engine: Engine): List<Language> = try {
+            withTimeout(20_000) {
+                suspendCancellableCoroutine { continuation ->
+                    engine.getSupportedTranslationLanguages({
+                        if (continuation.isActive) continuation.resume(it.toLanguages.orEmpty())
+                    }, {
+                        if (continuation.isActive) continuation.resume(emptyList())
+                    })
+                }
+            }
+        } catch (_: TimeoutCancellationException) {
+            emptyList()
         }
     }
 }

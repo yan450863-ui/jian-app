@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/sniffer_detail_source"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="@color/jian_browser_muted" />
+
+        <LinearLayout
+            android:id="@+id/sniffer_detail_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:id="@+id/sniffer_detail_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:accessibilityLiveRegion="polite"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="@color/jian_browser_ink"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/sniffer_detail_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/jian_sniffer_hls_download_hint"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="@color/jian_browser_muted"
+            android:visibility="gone" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/jian_sniffer_address"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="@color/jian_browser_ink" />
+
+        <TextView
+            android:id="@+id/sniffer_detail_address"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:breakStrategy="simple"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="@color/jian_browser_muted"
+            android:textDirection="ltr" />
+    </LinearLayout>
+</ScrollView>

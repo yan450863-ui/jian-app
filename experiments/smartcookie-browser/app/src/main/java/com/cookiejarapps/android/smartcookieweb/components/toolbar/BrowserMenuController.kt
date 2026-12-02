@@ -8,7 +8,6 @@ import com.cookiejarapps.android.smartcookieweb.*
 import com.cookiejarapps.android.smartcookieweb.browser.JianSiteMode
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.ext.components
-import com.cookiejarapps.android.smartcookieweb.history.HistoryActivity
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineCapture
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineLibraryActivity
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
@@ -35,6 +34,7 @@ class DefaultBrowserToolbarMenuController(
     private val activity: BrowserActivity,
     private val navController: NavController,
     private val findInPageLauncher: () -> Unit,
+    private val siteInformationLauncher: () -> Unit,
     private val toggleReaderMode: (String) -> Unit,
     private val browserAnimator: BrowserAnimator,
     private val customTabSessionId: String?
@@ -86,6 +86,7 @@ class DefaultBrowserToolbarMenuController(
                 }
             }
             is ToolbarMenu.Item.SiteDisplay -> showSiteDisplay(item)
+            ToolbarMenu.Item.SiteInformation -> siteInformationLauncher()
             is ToolbarMenu.Item.Print -> {
                 store.state.selectedTab?.let {
                     store.dispatch(EngineAction.PrintContentAction(it.id))
@@ -140,10 +141,9 @@ class DefaultBrowserToolbarMenuController(
                 }
             }
             is ToolbarMenu.Item.Bookmarks -> activity.openJianBookmarks()
+            ToolbarMenu.Item.Home -> if (customTabSessionId == null) activity.openJianHome() else Unit
             is ToolbarMenu.Item.History -> browserAnimator.captureEngineViewAndDrawStatically {
-                val settings = Intent(activity, HistoryActivity::class.java)
-                settings.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                activity.startActivity(settings)
+                activity.openJianHistory()
             }
             is ToolbarMenu.Item.NewTab -> {
                 activity.components.tabsUseCases.addTab.invoke(

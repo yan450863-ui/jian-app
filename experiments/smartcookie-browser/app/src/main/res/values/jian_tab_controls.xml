@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="jian_tabs_private_mode">隐私模式</string>
+    <string name="jian_tabs_show_private">显示无痕标签</string>
     <string name="jian_tabs_new_tab">新建标签</string>
+    <string name="jian_tabs_new_private_tab">新建无痕标签</string>
+    <string name="jian_tabs_private_empty">暂无无痕标签</string>
 </resources>

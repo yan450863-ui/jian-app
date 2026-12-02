@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/jian_ad_popup_header"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="4dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="12dp"
+    android:visibility="gone">
+
+    <TextView
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:paddingVertical="8dp"
+        android:text="@string/jian_block_ads"
+        android:textAppearance="?attr/textAppearanceTitleSmall"
+        android:textColor="@color/jian_browser_extension_ink" />
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/jian_ad_popup_close"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:contentDescription="@string/jian_ad_popup_close"
+        android:scaleType="center"
+        android:tooltipText="@string/jian_ad_popup_close"
+        app:srcCompat="@drawable/mozac_ic_cross_24"
+        app:tint="@color/jian_browser_extension_ink" />
+</LinearLayout>

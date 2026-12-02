@@ -8,24 +8,35 @@ import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.text.TextUtils
+import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadHandoff
 import com.cookiejarapps.android.smartcookieweb.ext.components
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import mozilla.components.browser.state.action.DownloadAction
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.state.content.DownloadState
+import com.google.android.material.R as MaterialResources
 
 internal object MediaSnifferDialog {
     fun show(
@@ -35,11 +46,12 @@ internal object MediaSnifferDialog {
         tab: TabSessionState,
         current: () -> TabSessionState?,
     ): AlertDialog {
-        fun dp(value: Int) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
+        fun dp(value: Int) = JianChromeStyle.dp(context, value)
         val status = TextView(context).apply {
             textSize = 14f
             setPadding(dp(24), dp(12), dp(24), dp(12))
             setTextColor(context.getColor(R.color.jian_browser_muted))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setText(R.string.jian_sniffer_scanning)
         }
         val rows = object : ArrayAdapter<MediaSniffer.Candidate>(
@@ -49,17 +61,20 @@ internal object MediaSnifferDialog {
                 val row = super.getView(position, convertView, parent)
                 val item = requireNotNull(getItem(position))
                 val uri = Uri.parse(item.url)
+                row.tag = item
+                row.minimumHeight = dp(56)
                 row.findViewById<TextView>(android.R.id.text1).apply {
-                    text = label(context, item, uri)
+                    text = title(context, item, uri)
                     maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                    textSize = 16f
                     setTextColor(context.getColor(R.color.jian_browser_ink))
                 }
                 row.findViewById<TextView>(android.R.id.text2).apply {
-                    val host = uri.host.orEmpty()
-                    text = if (item.playing) context.getString(R.string.jian_sniffer_playing, host) else host
-                    maxLines = 1
+                    text = metadata(context, item, uri)
+                    maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
+                    textSize = 13f
                     setTextColor(context.getColor(R.color.jian_browser_muted))
                 }
                 return row
@@ -74,14 +89,18 @@ internal object MediaSnifferDialog {
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.jian_browser_sniffer)
             .setView(layout)
-            .setPositiveButton(android.R.string.cancel, null)
-            .setNeutralButton(R.string.jian_sniffer_segments, null)
+            .setPositiveButton(R.string.jian_sniffer_close, null)
+            .setNeutralButton(android.R.string.cancel, null)
             .show()
         val segments = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
         var snapshot: MediaSniffer.Snapshot? = null
         var shown: List<MediaSniffer.Candidate> = emptyList()
         var expanded = false
+        var touchingList = false
+        var listScrolling = false
+        var refreshFailed = false
         var detail: AlertDialog? = null
+        val snapshotLock = Mutex()
         val downloaderAvailable = JianDownloadHandoff.isAvailable(context)
 
         fun render(result: MediaSniffer.Snapshot?, loading: Boolean) {
@@ -89,104 +108,212 @@ internal object MediaSnifferDialog {
             val pieces = result?.pieces.orEmpty()
             val next = media + if (expanded) pieces else emptyList()
             if (next != shown) {
+                val preserveScroll = list.isInTouchMode || list.selectedItemPosition < 0
+                val anchorIndex = if (preserveScroll) list.firstVisiblePosition else list.selectedItemPosition
+                val anchor = shown.getOrNull(anchorIndex)
+                val top = list.getChildAt(anchorIndex - list.firstVisiblePosition)?.top
                 shown = next
                 rows.setNotifyOnChange(false)
                 rows.clear()
                 rows.addAll(next)
                 rows.notifyDataSetChanged()
+                val nextIndex = anchor?.let { previous -> next.indexOfFirst { it.sameResource(previous) } } ?: -1
+                if (nextIndex >= 0 && nextIndex != anchorIndex) {
+                    if (preserveScroll && top != null) list.setSelectionFromTop(nextIndex, top - list.paddingTop)
+                    else list.setSelection(nextIndex)
+                }
             }
-            list.visibility = if (next.isEmpty()) View.GONE else View.VISIBLE
-            val state = when {
-                result?.protected == true -> R.string.jian_sniffer_protected
-                next.isNotEmpty() -> 0
-                pieces.isNotEmpty() -> R.string.jian_sniffer_only_segments
-                result?.blob == true -> R.string.jian_sniffer_blob
-                result != null -> R.string.jian_sniffer_empty
-                loading -> R.string.jian_sniffer_scanning
-                else -> R.string.jian_sniffer_unavailable
+            list.isVisible = next.isNotEmpty()
+            val message = when {
+                result?.protected == true -> context.getString(R.string.jian_sniffer_protected)
+                refreshFailed && result != null -> context.getString(R.string.jian_sniffer_refresh_failed)
+                media.isNotEmpty() -> context.resources.getQuantityString(R.plurals.jian_sniffer_results, media.size, media.size)
+                pieces.isNotEmpty() -> context.getString(R.string.jian_sniffer_only_segments)
+                result?.hasPlayback == true -> context.getString(R.string.jian_sniffer_playing_no_link)
+                result?.blob == true -> context.getString(R.string.jian_sniffer_blob)
+                loading -> context.getString(R.string.jian_sniffer_scanning)
+                result != null -> context.getString(R.string.jian_sniffer_empty)
+                else -> context.getString(R.string.jian_sniffer_unavailable)
             }
-            status.visibility = if (state == 0) View.GONE else View.VISIBLE
-            if (state != 0) status.setText(state)
-            segments.visibility = if (pieces.isEmpty()) View.GONE else View.VISIBLE
-            segments.text = context.getString(if (expanded) R.string.jian_sniffer_hide_segments else R.string.jian_sniffer_segments)
+            if (status.text != message) status.text = message
+            segments.isVisible = pieces.isNotEmpty()
+            if (segments.isVisible) {
+                val label = if (expanded) R.string.jian_sniffer_hide_segments else R.string.jian_sniffer_segments
+                val buttonText = context.getString(label, pieces.size)
+                if (segments.text != buttonText) segments.text = buttonText
+            }
+        }
+
+        fun renderLatest() {
+            if (!dialog.isShowing) return
+            if (snapshot?.protected != true && (touchingList || listScrolling || detail?.isShowing == true)) return
+            render(snapshot, current()?.content?.loading == true)
+        }
+
+        suspend fun refreshSnapshot(): MediaSniffer.Snapshot? = snapshotLock.withLock {
+            if (!dialog.isShowing || !MediaSniffer.matches(tab, current())) return@withLock null
+            val result = sniffer.snapshot(tab, current)
+            if (!dialog.isShowing || !MediaSniffer.matches(tab, current())) return@withLock null
+            refreshFailed = result == null
+            if (result != null) snapshot = result
+            if (result?.protected == true) detail?.dismiss()
+            renderLatest()
+            result
         }
 
         render(null, true)
-        segments.setOnClickListener { expanded = !expanded; render(snapshot, false) }
-        list.setOnItemClickListener { _, _, index, _ ->
-            val item = shown.getOrNull(index) ?: return@setOnItemClickListener
-            if (!MediaSniffer.matches(tab, current())) return@setOnItemClickListener
+        segments.setOnClickListener { expanded = !expanded; renderLatest() }
+        val finishListTouch = Runnable {
+            touchingList = false
+            renderLatest()
+        }
+        list.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.removeCallbacks(finishListTouch)
+                    touchingList = true
+                }
+                MotionEvent.ACTION_UP -> view.postOnAnimationDelayed(
+                    finishListTouch, ViewConfiguration.getPressedStateDuration().toLong(),
+                )
+                MotionEvent.ACTION_CANCEL -> {
+                    touchingList = false
+                    view.post(finishListTouch)
+                }
+            }
+            false
+        }
+        list.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {
+                listScrolling = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+                if (!listScrolling) view.post { renderLatest() }
+            }
+
+            override fun onScroll(view: AbsListView, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) = Unit
+        })
+        list.setOnItemClickListener { _, row, _, _ ->
+            val item = row.tag as? MediaSniffer.Candidate ?: return@setOnItemClickListener
+            if (!MediaSniffer.matches(tab, current()) || snapshot?.contains(item) != true ||
+                shown.none { it.sameResource(item) }) return@setOnItemClickListener
             val uri = Uri.parse(item.url)
             val publicUrl = JianDownloadHandoff.publicUrl(item.url, privateMode = tab.content.private)
             val canSave = publicUrl != null && item.kind in directKinds && canSaveLocally(context)
             val canHandoff = publicUrl != null && downloaderAvailable &&
                 (item.kind in directKinds || item.kind == MediaSniffer.Kind.HLS)
-            val description = if (canHandoff && item.kind == MediaSniffer.Kind.HLS &&
-                uri.path?.endsWith(".m3u8", ignoreCase = true) != true) {
-                "${item.url}\n\n${context.getString(R.string.jian_sniffer_hls_download_hint)}"
-            } else item.url
-            val copy: (android.content.DialogInterface, Int) -> Unit = { _, _ ->
-                if (MediaSniffer.matches(tab, current()) && snapshot?.protected == false) {
-                    val clip = ClipData.newPlainText(context.getString(R.string.jian_browser_sniffer), item.url)
-                    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                    Toast.makeText(context, R.string.jian_sniffer_copied, Toast.LENGTH_SHORT).show()
+            val body = LayoutInflater.from(context).inflate(R.layout.dialog_jian_sniffer_detail, null, false)
+            body.findViewById<TextView>(R.id.sniffer_detail_source).text = metadata(context, item, uri)
+            body.findViewById<TextView>(R.id.sniffer_detail_address).text = item.url
+            body.findViewById<TextView>(R.id.sniffer_detail_hint).apply {
+                val hint = when {
+                    !canSave && !canHandoff -> R.string.jian_sniffer_copy_only
+                    canHandoff && item.kind == MediaSniffer.Kind.HLS &&
+                        uri.path?.endsWith(".m3u8", ignoreCase = true) != true -> R.string.jian_sniffer_hls_download_hint
+                    else -> null
+                }
+                isVisible = hint != null
+                hint?.let { setText(it) }
+            }
+            val actionGroup = body.findViewById<LinearLayout>(R.id.sniffer_detail_actions)
+            val actionStatus = body.findViewById<TextView>(R.id.sniffer_detail_status)
+            val resultDialog = MaterialAlertDialogBuilder(context)
+                .setTitle(title(context, item, uri))
+                .setView(body)
+                .setPositiveButton(R.string.jian_sniffer_back_to_results, null)
+                .create()
+            val actions = mutableListOf<MaterialButton>()
+            var actionJob: Job? = null
+            fun addAction(label: Int, action: () -> Unit) {
+                val style = if (actions.isEmpty()) MaterialResources.attr.materialButtonStyle
+                    else MaterialResources.attr.materialButtonOutlinedStyle
+                val button = MaterialButton(context, null, style).apply {
+                    setText(label)
+                    isAllCaps = false
+                    minimumHeight = dp(52)
+                    setOnClickListener { action() }
+                }
+                actionGroup.addView(button, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                actions.add(button)
+            }
+
+            fun showActionStatus(message: Int) {
+                actionStatus.setText(message)
+                actionStatus.isVisible = true
+            }
+
+            fun runCheckedAction(allowPieces: Boolean, failure: Int, action: () -> Boolean) {
+                if (actionJob?.isActive == true) return
+                actions.forEach { it.isEnabled = false }
+                showActionStatus(R.string.jian_sniffer_download_checking)
+                actionJob = scope.launch {
+                    val latest = refreshSnapshot()
+                    if (!resultDialog.isShowing) return@launch
+                    val error = when {
+                        !MediaSniffer.matches(tab, current()) -> R.string.jian_sniffer_result_changed
+                        latest == null -> R.string.jian_sniffer_check_failed
+                        !latest.contains(item, allowPieces) -> R.string.jian_sniffer_result_changed
+                        !action() -> failure
+                        else -> return@launch
+                    }
+                    actions.forEach { it.isEnabled = true }
+                    showActionStatus(error)
                 }
             }
-            val builder = MaterialAlertDialogBuilder(context)
-                .setTitle(label(context, item, uri))
-                .setMessage(description)
-            if (canSave) {
-                builder.setPositiveButton(R.string.jian_download_confirm_local, null)
-                    .setNegativeButton(R.string.jian_sniffer_copy, copy)
-            } else {
-                builder.setPositiveButton(R.string.jian_sniffer_copy, copy)
-                    .setNegativeButton(android.R.string.cancel, null)
-            }
-            if (canHandoff) builder.setNeutralButton(R.string.jian_download_confirm_host, null)
-            val resultDialog = builder.show()
-            detail = resultDialog
-            val actions = listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)
+
             fun runDownload(handoff: Boolean) {
-                actions.forEach { resultDialog.getButton(it)?.isEnabled = false }
-                scope.launch {
-                    val latest = sniffer.snapshot(tab, current)
-                    if (!resultDialog.isShowing) return@launch
-                    val stillAvailable = latest?.protected == false &&
-                        latest.media.any { it.url == item.url && it.kind == item.kind } &&
-                        MediaSniffer.matches(tab, current())
-                    val started = stillAvailable && publicUrl != null && if (handoff) {
-                        JianDownloadHandoff.launch(context, publicUrl, privateMode = false)
+                val url = publicUrl ?: return
+                val failure = if (handoff) R.string.jian_sniffer_download_failed else R.string.jian_sniffer_local_failed
+                runCheckedAction(allowPieces = false, failure = failure) {
+                    val started = if (handoff) {
+                        JianDownloadHandoff.launch(context, url, privateMode = tab.content.private)
                     } else {
-                        enqueueLocal(context, publicUrl, tab.id)
+                        enqueueLocal(context, url, tab.id)
                     }
                     if (started) {
                         dialog.dismiss()
                         if (!handoff) Toast.makeText(context, R.string.jian_sniffer_download_queued, Toast.LENGTH_SHORT).show()
-                    } else {
-                        actions.forEach { resultDialog.getButton(it)?.isEnabled = true }
-                        val failure = if (handoff) R.string.jian_sniffer_download_failed else R.string.jian_sniffer_local_failed
-                        resultDialog.setMessage("$description\n\n${context.getString(failure)}")
                     }
+                    started
                 }
             }
-            if (canSave) resultDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { runDownload(handoff = false) }
-            if (canHandoff) resultDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { runDownload(handoff = true) }
+            if (canSave) addAction(R.string.jian_download_confirm_local) { runDownload(handoff = false) }
+            if (canHandoff) addAction(R.string.jian_download_confirm_host) { runDownload(handoff = true) }
+            addAction(R.string.jian_sniffer_copy) {
+                runCheckedAction(allowPieces = true, failure = R.string.jian_sniffer_copy_failed) {
+                    val clip = ClipData.newPlainText(context.getString(R.string.jian_browser_sniffer), item.url)
+                    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                    try {
+                        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                    } catch (_: SecurityException) {
+                        return@runCheckedAction false
+                    }
+                    Toast.makeText(context, R.string.jian_sniffer_copied, Toast.LENGTH_SHORT).show()
+                    resultDialog.dismiss()
+                    true
+                }
+            }
+            detail = resultDialog
+            resultDialog.setOnDismissListener {
+                actionJob?.cancel()
+                if (detail === resultDialog) {
+                    detail = null
+                    renderLatest()
+                }
+            }
+            resultDialog.show()
         }
         val scanner = scope.launch {
             while (dialog.isShowing && MediaSniffer.matches(tab, current())) {
-                val result = sniffer.snapshot(tab, current)
+                refreshSnapshot()
                 if (!MediaSniffer.matches(tab, current())) break
-                if (result?.protected == true) detail?.dismiss()
-                if (result != null || snapshot == null) {
-                    snapshot = result
-                    render(result, current()?.content?.loading == true)
-                }
                 delay(1350)
             }
             if (dialog.isShowing) dialog.dismiss()
         }
-        dialog.setOnDismissListener { scanner.cancel(); detail?.dismiss() }
+        dialog.setOnDismissListener {
+            list.removeCallbacks(finishListTouch)
+            scanner.cancel()
+            detail?.dismiss()
+        }
         return dialog
     }
 
@@ -207,15 +334,28 @@ internal object MediaSnifferDialog {
         return true
     }
 
-    private fun label(context: Context, item: MediaSniffer.Candidate, uri: Uri): String {
-        val kind = when (item.kind) {
-            MediaSniffer.Kind.HLS -> context.getString(R.string.jian_sniffer_hls)
-            MediaSniffer.Kind.DASH -> context.getString(R.string.jian_sniffer_dash)
-            MediaSniffer.Kind.Video -> context.getString(R.string.jian_sniffer_video)
-            MediaSniffer.Kind.Audio -> context.getString(R.string.jian_sniffer_audio)
-            MediaSniffer.Kind.Segment -> context.getString(R.string.jian_sniffer_segment)
-        }
-        val name = uri.lastPathSegment.orEmpty().filterNot { it.isISOControl() }.take(130)
-        return if (name.isEmpty()) kind else context.getString(R.string.jian_sniffer_row, kind, name)
+    private fun MediaSniffer.Candidate.sameResource(other: MediaSniffer.Candidate) =
+        url == other.url && kind == other.kind
+
+    private fun MediaSniffer.Snapshot.contains(item: MediaSniffer.Candidate, allowPieces: Boolean = true) =
+        !protected && (media.any { it.sameResource(item) } || allowPieces && pieces.any { it.sameResource(item) })
+
+    private fun title(context: Context, item: MediaSniffer.Candidate, uri: Uri): String =
+        uri.lastPathSegment.orEmpty().filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+            .trim().take(160).ifEmpty { context.getString(kindLabel(item.kind)) }
+
+    private fun metadata(context: Context, item: MediaSniffer.Candidate, uri: Uri): String =
+        listOfNotNull(
+            context.getString(kindLabel(item.kind)),
+            context.getString(R.string.jian_sniffer_playing).takeIf { item.playing },
+            uri.host?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+
+    private fun kindLabel(kind: MediaSniffer.Kind): Int = when (kind) {
+        MediaSniffer.Kind.HLS -> R.string.jian_sniffer_hls
+        MediaSniffer.Kind.DASH -> R.string.jian_sniffer_dash
+        MediaSniffer.Kind.Video -> R.string.jian_sniffer_video
+        MediaSniffer.Kind.Audio -> R.string.jian_sniffer_audio
+        MediaSniffer.Kind.Segment -> R.string.jian_sniffer_segment
     }
 }

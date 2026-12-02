@@ -6,14 +6,8 @@ interface AwesomeBarInteractor {
 
     fun onUrlTapped(url: String)
 
-    fun onSearchTermsTapped(searchTerms: String)
-
-    fun onSearchShortcutEngineSelected(searchEngine: SearchEngine)
-
-    fun onClickSearchEngineSettings()
+    fun onSearchTermsTapped(searchTerms: String, searchEngine: SearchEngine)
 
     fun onExistingSessionSelected(tabId: String)
-
-    fun onSearchShortcutsButtonClicked()
 
 }

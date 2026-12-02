@@ -1,31 +1,45 @@
 package com.cookiejarapps.android.smartcookieweb.settings.fragment
 
 import android.app.AlertDialog
+import android.content.DialogInterface
 import android.os.Bundle
 import android.text.InputType
+import android.view.LayoutInflater
 import android.widget.EditText
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
-import com.cookiejarapps.android.smartcookieweb.browser.SearchEngineList
+import com.cookiejarapps.android.smartcookieweb.browser.CUSTOM_SEARCH_ID
 import com.cookiejarapps.android.smartcookieweb.browser.applySelectedSearchEngine
+import com.cookiejarapps.android.smartcookieweb.browser.selectedSearchEngineId
+import com.cookiejarapps.android.smartcookieweb.databinding.DialogJianSearchTemplateBinding
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianPageTranslation
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.appcompat.app.AlertDialog as MaterialDialog
 
 
 class GeneralSettingsFragment : BaseSettingsFragment() {
+    private var translationPicker: MaterialDialog? = null
+    private var searchEngineDialog: MaterialDialog? = null
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, s: String?) {
         addPreferencesFromResource(R.xml.preferences_general)
 
-        val components = requireContext().components
-        clickablePreference(
+        val context = requireContext()
+        val components = context.components
+        clickableDynamicPreference(
             preference = "jian_translation_target",
-            onClick = {
-                JianPageTranslation.showTargetPicker(requireContext(), components.engine, viewLifecycleOwner.lifecycleScope)
+            summary = JianPageTranslation.targetPreferenceLabel(context),
+            onClick = { updater ->
+                if (translationPicker?.isShowing != true) {
+                    translationPicker = JianPageTranslation.showTargetPicker(
+                        context, components.engine, viewLifecycleOwner.lifecycleScope,
+                        onClosed = { updater.updateSummary(JianPageTranslation.targetPreferenceLabel(context)) },
+                    )
+                }
             },
         )
         switchPreference(
@@ -50,9 +64,13 @@ class GeneralSettingsFragment : BaseSettingsFragment() {
                 }
         )
 
-        clickablePreference(
-                preference = resources.getString(R.string.key_search_engine),
-                onClick = { pickSearchEngine() }
+        val engines = components.builtInSearchEngines
+        val defaultId = preferences.selectedSearchEngineId(engines)
+        clickableDynamicPreference(
+            preference = getString(R.string.key_search_engine),
+            summary = if (defaultId == CUSTOM_SEARCH_ID) getString(R.string.custom)
+                else engines.firstOrNull { it.id == defaultId }?.name,
+            onClick = { updater -> pickSearchEngine(updater::updateSummary) },
         )
 
         switchPreference(
@@ -87,6 +105,14 @@ class GeneralSettingsFragment : BaseSettingsFragment() {
                 onClick = { pickHomepage() }
         )
 
+    }
+
+    override fun onDestroyView() {
+        translationPicker?.dismiss()
+        translationPicker = null
+        searchEngineDialog?.dismiss()
+        searchEngineDialog = null
+        super.onDestroyView()
     }
 
     private fun pickHomepage(){
@@ -130,69 +156,66 @@ class GeneralSettingsFragment : BaseSettingsFragment() {
                 .show()
     }
 
-    private fun pickSearchEngine(){
-        val startingChoice = UserPreferences(requireContext()).searchEngineChoice
-        val singleItems = emptyList<String>().toMutableList()
+    private fun pickSearchEngine(onChanged: (String) -> Unit) {
+        if (searchEngineDialog?.isShowing == true) return
+        val context = requireContext()
+        val preferences = UserPreferences(context)
+        val engines = context.components.builtInSearchEngines
+        val choices = engines.map { it.name } + getString(R.string.custom)
+        val defaultId = preferences.selectedSearchEngineId(engines)
+        val checkedIndex = if (defaultId == CUSTOM_SEARCH_ID) engines.size else engines.indexOfFirst { it.id == defaultId }
 
-        for(i in SearchEngineList().getEngines()){
-            singleItems.add(i.name)
-        }
-
-        singleItems.add(resources.getString(R.string.custom))
-
-        val checkedItem = if(!UserPreferences(requireContext()).customSearchEngine) UserPreferences(requireContext()).searchEngineChoice else singleItems.size - 1
-
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(resources.getString(R.string.search_engine))
-            .setNeutralButton(resources.getString(R.string.cancel)) { _, _ ->
-                UserPreferences(requireContext()).searchEngineChoice = startingChoice
-            }
-            .setPositiveButton(resources.getString(R.string.mozac_feature_prompts_ok)) { _, _ ->
-                requireContext().applySelectedSearchEngine(lifecycleScope)
-            }
-            .setSingleChoiceItems(singleItems.toTypedArray(), checkedItem) { dialog, which ->
-                if(which == singleItems.size - 1){
-                    customSearchEngineDialog()
-                    dialog.cancel()
-                }
-                else{
-                    UserPreferences(requireContext()).customSearchEngine = false
-                    UserPreferences(requireContext()).searchEngineChoice = which
+        val dialog = MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.jian_search_choose_default_engine)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setSingleChoiceItems(choices.toTypedArray(), checkedIndex) { dialog, index ->
+                dialog.dismiss()
+                if (index == engines.size) {
+                    showCustomSearchEditor(onChanged)
+                } else {
+                    preferences.searchEngineChoice = index
+                    preferences.customSearchEngine = false
+                    context.applySelectedSearchEngine()
+                    onChanged(engines[index].name)
                 }
             }
-            .show()
+            .create()
+        showSearchEngineDialog(dialog)
     }
 
-    fun customSearchEngineDialog(){
-        val builder = AlertDialog.Builder(context)
-        builder.setTitle(R.string.custom_search_engine)
-        builder.setMessage(R.string.custom_search_engine_details)
-
-        val input = EditText(context)
-        input.inputType = InputType.TYPE_CLASS_TEXT
-        builder.setView(input)
-
-        input.setText(UserPreferences(requireContext()).customSearchEngineURL)
-
-        builder.setPositiveButton(
-            "OK"
-        ) { dialog, which ->
-            if(input.text.toString().contains("{searchTerms}")){
-                UserPreferences(requireContext()).customSearchEngine = true
-                UserPreferences(requireContext()).customSearchEngineURL = input.text.toString()
-                requireContext().applySelectedSearchEngine(lifecycleScope)
+    private fun showCustomSearchEditor(onChanged: (String) -> Unit) {
+        val context = requireContext()
+        val preferences = UserPreferences(context)
+        val builder = MaterialAlertDialogBuilder(context)
+        val content = DialogJianSearchTemplateBinding.inflate(LayoutInflater.from(builder.context))
+        val input = content.searchTemplateInput
+        input.setText(preferences.customSearchEngineURL)
+        input.setSelection(input.length())
+        val dialog = builder.setTitle(R.string.custom_search_engine)
+            .setMessage(R.string.custom_search_engine_details)
+            .setView(content.root)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.jian_search_save_engine, null)
+            .create()
+        showSearchEngineDialog(dialog)
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val template = input.text?.toString()?.trim().orEmpty()
+            if (!template.contains("{searchTerms}")) {
+                content.searchTemplateField.error = getString(R.string.custom_search_engine_error)
+                input.requestFocus()
+                return@setOnClickListener
             }
-            else{
-                Toast.makeText(context, R.string.custom_search_engine_error, Toast.LENGTH_LONG).show()
-                customSearchEngineDialog()
-            }
+            preferences.customSearchEngineURL = template
+            preferences.customSearchEngine = true
+            context.applySelectedSearchEngine()
+            onChanged(getString(R.string.custom))
+            dialog.dismiss()
         }
-        builder.setNegativeButton(
-            "Cancel"
-        ) { dialog, which ->
-            UserPreferences(requireContext()).customSearchEngine = false
-        }
+    }
 
-        builder.show()
+    private fun showSearchEngineDialog(dialog: MaterialDialog) {
+        searchEngineDialog = dialog
+        dialog.setOnDismissListener { if (searchEngineDialog === dialog) searchEngineDialog = null }
+        dialog.show()
     }
 }

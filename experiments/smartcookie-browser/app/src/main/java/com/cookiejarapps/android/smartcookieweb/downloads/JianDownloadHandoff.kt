@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
+import com.cookiejarapps.android.smartcookieweb.R
 import java.net.URI
 import java.net.URISyntaxException
 import java.security.MessageDigest
@@ -48,13 +50,14 @@ internal object JianDownloadHandoff {
     fun launch(context: Context, link: String, privateMode: Boolean): Boolean {
         val url = publicUrl(link, privateMode) ?: return false
         if (!isAvailable(context)) return false
-        return try {
+        try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setComponent(target))
-            true
         } catch (_: ActivityNotFoundException) {
-            false
+            return false
         } catch (_: SecurityException) {
-            false
+            return false
         }
+        Toast.makeText(context.applicationContext, R.string.jian_download_handoff_sent, Toast.LENGTH_SHORT).show()
+        return true
     }
 }

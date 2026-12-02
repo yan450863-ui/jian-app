@@ -10,7 +10,7 @@
     <item
         android:id="@+id/removeTabs"
         android:icon="@drawable/mozac_ic_delete_24"
-        android:title="@string/mozac_feature_addons_remove"
+        android:title="@string/jian_tabs_close"
         app:iconTint="?android:attr/textColorPrimary"
         app:showAsAction="ifRoom" />
     <item

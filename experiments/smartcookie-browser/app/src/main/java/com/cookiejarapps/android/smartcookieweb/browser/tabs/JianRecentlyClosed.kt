@@ -26,9 +26,11 @@ internal class JianRecentlyClosed {
     fun snapshot(): List<RecoverableTab> = entries.map { it.tab }
 
     @Synchronized
-    fun take(id: String): RecoverableTab? {
-        val index = entries.indexOfFirst { it.tab.state.id == id }
-        return if (index < 0) null else entries.removeAt(index).tab
+    fun contains(tab: RecoverableTab): Boolean = entries.any { it.tab === tab }
+
+    @Synchronized
+    fun remove(tab: RecoverableTab) {
+        entries.removeAll { it.tab === tab }
     }
 
     @Synchronized

@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -53,20 +54,22 @@ internal class JianTabNavigationHistory(private val context: Context, private va
                 return view
             }
         }
-        dialog = MaterialAlertDialogBuilder(context)
+        val opened = MaterialAlertDialogBuilder(context)
             .setTitle(if (forward) R.string.jian_tab_history_forward else R.string.jian_tab_history_back)
             .setAdapter(adapter) { _, position ->
                 if (current().matchesHistorySource(tab)) engine.goToHistoryIndex(indices[position])
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show().also { opened ->
-                opened.setOnDismissListener {
-                    if (dialog === opened) {
-                        dialog = null
-                        source = null
-                    }
-                }
+            .create()
+        if (tab.content.private) opened.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        opened.setOnDismissListener {
+            if (dialog === opened) {
+                dialog = null
+                source = null
             }
+        }
+        dialog = opened
+        opened.show()
         return true
     }
 

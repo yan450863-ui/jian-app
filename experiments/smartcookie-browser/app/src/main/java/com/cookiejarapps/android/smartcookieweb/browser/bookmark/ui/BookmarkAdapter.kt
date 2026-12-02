@@ -1,27 +1,22 @@
 package com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
-import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.BookmarkSortType
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.items.BookmarkFolderItem
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.items.BookmarkItem
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.items.BookmarkSiteItem
 import com.cookiejarapps.android.smartcookieweb.ext.components
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
 import mozilla.components.browser.icons.IconRequest
-import mozilla.components.support.ktx.kotlin.tryGetHostFromUrl
-import java.net.IDN
 import java.util.Locale
 
 
@@ -47,19 +42,26 @@ open class BookmarkAdapter(
         super.onBindViewHolder(holder, item, position)
 
         if (item is BookmarkSiteItem && holder is BookmarkSiteHolder) {
-            holder.url.text = item.url
-
-            CoroutineScope(Dispatchers.Main).launch{
-                val bitmap: Bitmap
-                withContext(Dispatchers.IO) {
-                    bitmap = context.components.icons.loadIcon(IconRequest(item.url)).await().bitmap
-                }
-
-                withContext(Dispatchers.Main){
-                    holder.icon.setImageBitmap(bitmap)
-                }
+            val url = item.url
+            holder.url.text = url
+            holder.url.isVisible = url.isNotBlank() && url != holder.title.text.toString()
+            holder.iconRequest?.cancel()
+            val placeholder = context.getDrawable(R.drawable.jian_chrome_bookmark)?.mutate()?.apply {
+                setTint(context.getColor(R.color.jian_browser_library_ink))
+            }
+            holder.icon.setImageDrawable(placeholder)
+            holder.iconRequest = url.takeIf { it.isNotBlank() }?.let {
+                context.components.icons.loadIntoView(holder.icon, IconRequest(it), placeholder, placeholder)
             }
         }
+    }
+
+    override fun onViewRecycled(holder: BookmarkItemHolder) {
+        if (holder is BookmarkSiteHolder) {
+            holder.iconRequest?.cancel()
+            holder.iconRequest = null
+        }
+        super.onViewRecycled(holder)
     }
 
     override fun onCreateViewHolder(inflater: LayoutInflater, parent: ViewGroup?, viewType: Int): BookmarkItemHolder {
@@ -87,24 +89,33 @@ open class BookmarkAdapter(
     }
 
     class BookmarkSiteHolder(itemView: View, adapter: BookmarkAdapter) : BookmarkItemHolder(itemView, adapter) {
-        // TODO: setting text size here, when customization settings are added
         val url: TextView = itemView.findViewById(R.id.urlTextView)
+        var iconRequest: Job? = null
     }
 
     open class BookmarkItemHolder(itemView: View, adapter: BookmarkAdapter) : ArrayViewHolder<BookmarkItem>(itemView, adapter) {
         val title: TextView = itemView.findViewById(R.id.titleTextView)
-        val icon: ImageButton = itemView.findViewById(R.id.imageButton)
+        val icon: ImageView = itemView.findViewById(R.id.imageButton)
         val more: ImageButton = itemView.findViewById(R.id.dropdownBookmark)
 
         init {
             more.setOnClickListener {
-                adapter.onOverflowButtonClick(more, adapterPosition, item)
+                adapter.onOverflowButtonClick(more, bindingAdapterPosition, item)
             }
         }
 
         override fun setUp(item: BookmarkItem) {
             super.setUp(item)
-            title.text = item.title
+            val context = itemView.context
+            val name = item.title?.takeIf { it.isNotBlank() } ?: when (item) {
+                is BookmarkSiteItem -> Uri.parse(item.url).host?.takeIf { it.isNotBlank() }
+                    ?: item.url.ifBlank { context.getString(R.string.jian_bookmark_untitled) }
+                else -> context.getString(R.string.jian_bookmark_folder_untitled)
+            }
+            title.text = name
+            val menuLabel = context.getString(R.string.jian_bookmark_more_named, name)
+            more.contentDescription = menuLabel
+            more.tooltipText = menuLabel
         }
     }
 

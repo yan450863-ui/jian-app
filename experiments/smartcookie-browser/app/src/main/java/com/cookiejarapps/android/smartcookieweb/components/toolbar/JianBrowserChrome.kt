@@ -4,13 +4,31 @@ package com.cookiejarapps.android.smartcookieweb.components.toolbar
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.InsetDrawable
 import android.net.Uri
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.WindowManager
+import android.widget.AbsListView
+import android.widget.BaseAdapter
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.core.view.updatePaddingRelative
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -35,6 +53,7 @@ import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +73,7 @@ import mozilla.components.concept.toolbar.Toolbar
 import mozilla.components.feature.tabs.toolbar.TabCounterToolbarButton
 import mozilla.components.lib.state.ext.flowScoped
 import mozilla.components.support.base.feature.LifecycleAwareFeature
+import mozilla.components.browser.toolbar.R as BrowserToolbarResources
 import mozilla.components.ui.icons.R as Icons
 import mozilla.components.ui.tabcounter.R as TabCounterResources
 
@@ -71,13 +91,22 @@ class JianBrowserChrome(
     private val isHomePage: Boolean = false
 ) : LifecycleAwareFeature, DefaultLifecycleObserver {
     private var scope: CoroutineScope? = null
-    private var toolbox: androidx.appcompat.app.AlertDialog? = null
+    private var toolbox: OpenToolbox? = null
     private var mediaResults: androidx.appcompat.app.AlertDialog? = null
     private var webPlayback: androidx.appcompat.app.AlertDialog? = null
     private var historyLookup: Job? = null
+    private val addressBackground = toolbar.findViewById<View>(BrowserToolbarResources.id.mozac_browser_toolbar_background)
+    private val addressOrigin = toolbar.findViewById<View>(BrowserToolbarResources.id.mozac_browser_toolbar_origin_view)
+    private val defaultAddressPaddingEnd = addressOrigin?.paddingEnd ?: 0
+    private var appliedAddressInset = -1
+    private val addressLayoutListener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+        updateAddressSpacing(view.width)
+    }
     private val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
         .filterIsInstance<BrowserActivity>().firstOrNull()
     private val panel = JianToolPanel(context,
+        currentTools = { tools(store.state) },
+        isPrivate = { privateMode },
         onSettings = { interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Settings) },
         onExit = {
             generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
@@ -88,13 +117,19 @@ class JianBrowserChrome(
     private val translationMemory = activity?.let { ViewModelProvider(it)[JianTranslationMemory::class.java] }
         ?: JianTranslationMemory()
     private val translation = JianPageTranslation(toolbar, store, { context.components.engine }, translationMemory) { currentSession }
-    private val back = NavigationAction(R.drawable.jian_chrome_back,
-        R.string.jian_browser_back, { currentSession?.content?.canGoBack == true },
+    private fun canReturnToHomeSource(state: BrowserState) = isHomePage && activity?.canReturnToJianHomeSource(state) == true
+
+    private val back = NavigationAction(R.drawable.jian_chrome_chevron_back,
+        label = { if (canReturnToHomeSource(store.state)) R.string.jian_home_return_to_page else R.string.jian_browser_back },
+        enabled = { currentSession?.content?.canGoBack == true || canReturnToHomeSource(store.state) },
+        canHold = { currentSession?.content?.canGoBack == true },
+        holdLabel = R.string.jian_tab_history_back,
         hold = { showNavigationHistory(forward = false) }) {
         interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Back(false))
     }
-    private val forward = NavigationAction(R.drawable.jian_chrome_forward,
-        R.string.jian_browser_forward, { currentSession?.content?.canGoForward == true },
+    private val forward = NavigationAction(R.drawable.jian_chrome_chevron_forward,
+        { R.string.jian_browser_forward }, { currentSession?.content?.canGoForward == true },
+        holdLabel = R.string.jian_tab_history_forward,
         hold = { showNavigationHistory(forward = true) }) {
         interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Forward(false))
     }
@@ -105,30 +140,41 @@ class JianBrowserChrome(
         showMaskInPrivateMode = false
     ) {
         override fun createView(parent: ViewGroup): View = super.createView(parent).apply {
-            background = JianChromeStyle.background(context)
+            background = actionFeedback(context)
             minimumWidth = JianChromeStyle.dp(context, 48)
             minimumHeight = JianChromeStyle.dp(context, 48)
             stateListAnimator = null
             elevation = 0f
             val ink = context.getColor(R.color.jian_browser_ink)
             findViewById<ImageView>(TabCounterResources.id.counter_box)?.apply {
-                setImageDrawable(null)
-                setBackgroundResource(R.drawable.jian_chrome_tabs)
-                backgroundTintList = ColorStateList.valueOf(ink)
+                imageTintList = ColorStateList.valueOf(ink)
                 layoutParams = layoutParams.apply {
-                    width = JianChromeStyle.dp(context, 26)
+                    width = JianChromeStyle.dp(context, ACTION_ICON_SIZE)
                     height = width
                 }
             }
             findViewById<TextView>(TabCounterResources.id.counter_text)?.apply {
                 setTextColor(ink)
-                translationX = -1.35f * resources.displayMetrics.density
-                translationY = 1.35f * resources.displayMetrics.density
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                maxLines = 1
+                val frontPageInterior = JianChromeStyle.dp(context, 15)
+                layoutParams = (layoutParams as ViewGroup.MarginLayoutParams).apply {
+                    width = frontPageInterior
+                    height = frontPageInterior
+                    bottomMargin = 0
+                }
+                val minimumSize = JianChromeStyle.dp(context, 8)
+                val preferredSize = textSize.roundToInt().coerceAtLeast(minimumSize + 1)
+                setAutoSizeTextTypeUniformWithConfiguration(minimumSize, preferredSize, 1, TypedValue.COMPLEX_UNIT_PX)
+                val frontPageOffset = ACTION_ICON_SIZE / 24f * resources.displayMetrics.density
+                translationX = -frontPageOffset
+                translationY = frontPageOffset
             }
         }
     }
     private val menu = NavigationAction(R.drawable.jian_chrome_menu,
-        R.string.jian_browser_tools, { true }) { panel.showTools(tools(store.state)) }
+        { R.string.jian_browser_tools }, { true }) { panel.showTools(tools(store.state)) }
 
     init {
         toolbar.display.menuBuilder = null
@@ -139,12 +185,8 @@ class JianBrowserChrome(
         toolbar.addBrowserAction(menu)
         toolbar.elevation = 0f
         toolbar.setBackgroundColor(JianChromeStyle.color(context, R.color.jian_browser_surface))
-        val urlInset = JianChromeStyle.dp(context, 6)
-        toolbar.display.setUrlBackground(InsetDrawable(JianChromeStyle.shape(context,
-            JianChromeStyle.color(context, R.color.jian_browser_address), 26), urlInset, 0, urlInset, 0))
-        toolbar.findViewById<View>(mozilla.components.browser.toolbar.R.id.mozac_browser_toolbar_origin_view)?.apply {
-            updatePaddingRelative(end = maxOf(paddingEnd, urlInset * 2))
-        }
+        updateAddressSpacing(addressBackground?.takeIf { it.isLaidOut }?.width)
+        addressBackground?.addOnLayoutChangeListener(addressLayoutListener)
         val ink = JianChromeStyle.color(context, R.color.jian_browser_ink)
         val muted = JianChromeStyle.color(context, R.color.jian_browser_muted)
         toolbar.display.colors = toolbar.display.colors.copy(text = ink, title = ink, hint = muted,
@@ -162,13 +204,34 @@ class JianBrowserChrome(
             }
         }
         // AC's action containers already allocate 48dp; its nested site button defaults to 40dp.
-        toolbar.findViewById<View>(mozilla.components.browser.toolbar.R.id.mozac_browser_toolbar_site_info_indicator)?.apply {
-            layoutParams = layoutParams.apply {
+        toolbar.findViewById<View>(BrowserToolbarResources.id.mozac_browser_toolbar_site_info_indicator)?.apply {
+            layoutParams = (layoutParams as ConstraintLayout.LayoutParams).apply {
                 width = JianChromeStyle.dp(context, 48)
                 height = JianChromeStyle.dp(context, 48)
+                topMargin = JianChromeStyle.dp(context, 4)
             }
         }
         owner.lifecycle.addObserver(this)
+    }
+
+    private fun updateAddressSpacing(width: Int?) {
+        val fullInset = JianChromeStyle.dp(context, 8)
+        val horizontalInset = when {
+            width == null || width >= JianChromeStyle.dp(context, 144) -> fullInset
+            width >= JianChromeStyle.dp(context, 120) -> JianChromeStyle.dp(context, 4)
+            else -> 0
+        }
+        if (appliedAddressInset == horizontalInset) return
+        appliedAddressInset = horizontalInset
+
+        val verticalInset = JianChromeStyle.dp(context, 2)
+        val fill = context.getColor(R.color.jian_browser_address)
+        toolbar.display.setUrlBackground(InsetDrawable(JianChromeStyle.shape(context, fill, 18),
+            horizontalInset, verticalInset, horizontalInset, verticalInset))
+        val padding = horizontalInset + JianChromeStyle.dp(context, 4)
+        addressOrigin?.updatePaddingRelative(
+            end = if (horizontalInset == fullInset) maxOf(padding, defaultAddressPaddingEnd) else padding,
+        )
     }
 
     override fun start() {
@@ -182,13 +245,15 @@ class JianBrowserChrome(
                     tab?.translationsState, tab?.translationsState?.translationEngineState?.let(System::identityHashCode),
                     tab?.engineState?.engineSession, tab?.engineState?.crashed,
                     tab?.content?.history, tab?.content?.loadRequest,
-                    tab?.extensionState, state.extensions, tab?.content?.webAppManifest, tab?.content?.securityInfo)
+                    tab?.extensionState, state.extensions, tab?.content?.webAppManifest, tab?.content?.securityInfo,
+                    canReturnToHomeSource(state))
             }.distinctUntilChanged().collect {
                 if (!isHomePage && translationMemory.enabled && !translation.isAutoEnabled) scope?.let(translation::open)
                 translation.onSessionChanged(currentSession)
                 navigationHistory.invalidate()
                 toolbar.invalidateActions()
                 if (panel.isShowing) panel.updateTools(tools(store.state))
+                toolbox?.refresh?.invoke()
             }
         }
         if (!isHomePage && translationMemory.enabled) scope?.let(translation::open)
@@ -207,7 +272,7 @@ class JianBrowserChrome(
         historyLookup?.cancel()
         historyLookup = null
         navigationHistory.dismiss()
-        toolbox?.dismiss()
+        toolbox?.dialog?.dismiss()
         toolbox = null
         mediaResults?.dismiss()
         mediaResults = null
@@ -221,6 +286,7 @@ class JianBrowserChrome(
 
     override fun onDestroy(owner: LifecycleOwner) {
         stop()
+        addressBackground?.removeOnLayoutChangeListener(addressLayoutListener)
         toolbar.removeNavigationAction(back)
         toolbar.removeNavigationAction(forward)
         toolbar.removeBrowserAction(tabs)
@@ -238,61 +304,81 @@ class JianBrowserChrome(
     private fun tools(state: BrowserState): List<JianToolPanel.Tool> {
         val tab = state.findCustomTabOrSelectedTab(sessionId) as? TabSessionState
         val webpage = !isHomePage && tab != null && JianPageTranslation.isWebPage(tab.content.url)
-        val translated = tab?.translationsState?.isTranslated == true || translation.isAutoEnabled
-        val loading = webpage && tab?.content?.loading == true
+        val canTranslate = webpage && tab?.readerState?.active == false
+        val translated = canTranslate && tab?.translationsState?.isTranslated == true
+        val autoTranslating = canTranslate && translation.isAutoEnabled
         return listOf(
             item("bookmarks", R.string.jian_browser_bookmarks, R.drawable.jian_chrome_bookmark, ToolbarMenu.Item.Bookmarks),
             item("history", R.string.jian_browser_history, R.drawable.jian_chrome_history, ToolbarMenu.Item.History),
-            JianToolPanel.Tool("downloads", context.getString(R.string.jian_browser_downloads), R.drawable.jian_chrome_download) {
+            JianToolPanel.Tool("downloads", context.getString(
+                if (privateMode) R.string.jian_downloads_private else R.string.jian_browser_downloads),
+                R.drawable.jian_chrome_download) {
                 JianDownloadsActivity.open(context, privateMode)
             },
-            item("reload", if (loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
-                if (loading) R.drawable.jian_chrome_stop else R.drawable.jian_chrome_reload,
-                if (loading) ToolbarMenu.Item.Stop else ToolbarMenu.Item.Reload(false)).copy(enabled = webpage),
-            JianToolPanel.Tool("offline-library", context.getString(R.string.jian_offline_library),
-                R.drawable.jian_chrome_archive, enabled = !privateMode) {
-                if (!privateMode) context.startActivity(Intent(context, OfflineLibraryActivity::class.java))
-            },
-            JianToolPanel.Tool("translate", context.getString(R.string.jian_browser_translate),
+            item("home", R.string.jian_browser_home, R.drawable.ic_home, ToolbarMenu.Item.Home)
+                .copy(enabled = !isHomePage && sessionId == null),
+            JianToolPanel.Tool("translate", context.getString(
+                if (canTranslate) R.string.jian_browser_translate else R.string.jian_translation_target),
                 if (translated) R.drawable.jian_chrome_translate_active else R.drawable.jian_chrome_translate,
-                enabled = webpage && !loading && tab?.readerState?.active == false && tab.engineState.engineSession != null,
-                selected = translated, longAction = { scope?.let(translation::chooseSettings) }) {
-                scope?.let(translation::open)
+                enabled = sessionId == null,
+                selected = autoTranslating,
+                stateDescription = when {
+                    autoTranslating -> R.string.jian_translation_auto_active
+                    translated -> R.string.jian_translation_page_translated
+                    else -> null
+                },
+                longAction = { scope?.let(translation::chooseSettings) },
+                longActionLabel = R.string.jian_translation_target) {
+                scope?.let { if (canTranslate) translation.request(it) else translation.chooseSettings(it) }
             },
+            JianToolPanel.Tool("toolbox", context.getString(R.string.jian_browser_toolbox), R.drawable.jian_chrome_toolbox,
+                enabled = webpage) { showToolbox() },
             JianToolPanel.Tool("block-ads", context.getString(R.string.jian_block_ads), R.drawable.jian_chrome_shield,
-                enabled = webpage && !privateMode && tab?.readerState?.active == false,
-                selected = !privateMode && state.extensions[JianAddon.BlockAds.id]?.enabled == true) { openAdPanel() },
+                enabled = webpage && !privateMode && tab?.readerState?.active == false) { openAdPanel() },
             JianToolPanel.Tool("private", context.getString(R.string.jian_tabs_private_mode), R.drawable.jian_chrome_private,
                 enabled = activity != null && sessionId == null, selected = privateMode, toggle = true) {
                 activity?.toggleJianPrivateMode()
             },
-            JianToolPanel.Tool("toolbox", context.getString(R.string.jian_browser_toolbox), R.drawable.jian_chrome_toolbox,
-                enabled = webpage) { showToolbox() },
-            JianToolPanel.Tool("full-screen", context.getString(R.string.jian_fullscreen), R.drawable.jian_chrome_fullscreen,
-                enabled = webpage && activity != null && sessionId == null, page = 1) {
-                activity?.enterJianFullscreen()
-            },
-            JianToolPanel.Tool("rotate", context.getString(R.string.jian_rotate_screen), R.drawable.jian_chrome_rotate,
-                enabled = activity != null && sessionId == null, page = 1) { activity?.rotateJianScreen() },
-            JianToolPanel.Tool("font", context.getString(R.string.jian_web_text_size), R.drawable.jian_chrome_font, page = 1) {
-                SettingsActivity.open(context, SettingsActivity.Section.TextSize)
-            },
-            JianToolPanel.Tool("clean", context.getString(R.string.jian_cleanup), R.drawable.jian_chrome_clean, page = 1) {
-                SettingsActivity.open(context, SettingsActivity.Section.Cleanup)
+            JianToolPanel.Tool("offline-library", context.getString(R.string.jian_offline_library),
+                R.drawable.jian_chrome_archive, enabled = !privateMode, page = 1) {
+                if (!privateMode) context.startActivity(Intent(context, OfflineLibraryActivity::class.java))
             },
             JianToolPanel.Tool("scripts", context.getString(R.string.jian_scripts), R.drawable.jian_chrome_script,
                 enabled = !privateMode,
-                longAction = { JianScriptTools.open(context, JianAddon.Scripts) }, page = 1) {
+                longAction = { JianScriptTools.open(context, JianAddon.Scripts) },
+                longActionLabel = R.string.jian_scripts_settings, page = 1) {
                 val selected = currentSession
                 val extension = store.state.extensions[JianAddon.Scripts.id]?.takeIf { it.enabled }
                 val action = extension?.browserAction?.copyWithOverride(selected?.extensionState?.get(extension.id)?.browserAction)
                 if (!isHomePage && selected != null && action != null && action.enabled != false) action.onClick()
                 else JianScriptTools.open(context, JianAddon.Scripts)
             },
+            JianToolPanel.Tool("font", context.getString(R.string.jian_web_text_size), R.drawable.jian_chrome_font, page = 1) {
+                SettingsActivity.open(context, SettingsActivity.Section.TextSize)
+            },
+            JianToolPanel.Tool("full-screen", context.getString(R.string.jian_fullscreen), R.drawable.jian_chrome_fullscreen,
+                enabled = webpage && activity != null && sessionId == null, page = 1) {
+                activity?.enterJianFullscreen()
+            },
+            JianToolPanel.Tool("rotate", context.getString(R.string.jian_rotate_screen), R.drawable.jian_chrome_rotate,
+                enabled = activity != null && sessionId == null, page = 1) { activity?.rotateJianScreen() },
+            JianToolPanel.Tool("clean", context.getString(R.string.jian_cleanup), R.drawable.jian_chrome_clean, page = 1) {
+                SettingsActivity.open(context, SettingsActivity.Section.Cleanup)
+            },
         )
     }
 
-    private fun webpageTools(tab: TabSessionState): List<JianToolPanel.Tool> = buildList {
+    private fun webpageTools(
+        tab: TabSessionState,
+        canOpenInApp: Boolean,
+        supportsPinning: Boolean,
+    ): List<JianToolPanel.Tool> = buildList {
+        val loading = tab.content.loading
+        add(item("reload", if (loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
+            if (loading) R.drawable.jian_chrome_stop else R.drawable.jian_chrome_reload,
+            if (loading) ToolbarMenu.Item.Stop else ToolbarMenu.Item.Reload(false)))
+        add(item("site-information", R.string.jian_site_information, R.drawable.ic_baseline_info,
+            ToolbarMenu.Item.SiteInformation))
         if (MediaSniffer.canOpen(tab)) {
             add(JianToolPanel.Tool("web-playback", context.getString(R.string.jian_playback_title), Icons.drawable.mozac_ic_play_fill_24) {
                 scope?.let { active ->
@@ -327,7 +413,7 @@ class JianBrowserChrome(
             add(item("save-offline", R.string.jian_offline_save, R.drawable.jian_chrome_save,
                 ToolbarMenu.Item.SaveOffline(tab.id, tab.content.url)))
         }
-        if (JianWebsiteShortcut.canAdd(tab) && context.components.webAppUseCases.isPinningSupported()) {
+        if (supportsPinning && JianWebsiteShortcut.canAdd(tab)) {
             add(item("home", R.string.jian_browser_homescreen, R.drawable.jian_chrome_home_add,
                 ToolbarMenu.Item.AddToHomeScreen(tab.id, tab.content.url)))
             if (JianWebAppUrl.installable(tab) != null) {
@@ -335,9 +421,9 @@ class JianBrowserChrome(
                     ToolbarMenu.Item.InstallWebsite(tab.id, tab.content.url)))
             }
         }
-        add(item("pdf", R.string.jian_browser_pdf, R.drawable.jian_chrome_save, ToolbarMenu.Item.PDF))
+        add(item("pdf", R.string.jian_browser_pdf, R.drawable.ic_baseline_pdf, ToolbarMenu.Item.PDF))
         add(item("print", R.string.jian_browser_print, R.drawable.jian_chrome_print, ToolbarMenu.Item.Print))
-        if (context.components.appLinksUseCases.appLinkRedirect(tab.content.url).hasExternalApp()) {
+        if (canOpenInApp) {
             add(item("external", R.string.jian_browser_external, R.drawable.jian_chrome_external,
                 ToolbarMenu.Item.OpenInApp))
         }
@@ -346,39 +432,245 @@ class JianBrowserChrome(
     private fun showToolbox() {
         val tab = currentSession as? TabSessionState ?: return
         if (isHomePage || !JianPageTranslation.isWebPage(tab.content.url)) return
-        val actions = webpageTools(tab).filter { it.enabled }
-        val adapter = object : android.widget.ArrayAdapter<JianToolPanel.Tool>(context,
-            android.R.layout.simple_list_item_1, actions) {
+        toolbox?.dialog?.dismiss()
+        var externalAppAvailable = canOpenInApp(tab.content.url)
+        val supportsPinning = !tab.content.private && context.components.webAppUseCases.isPinningSupported()
+        fun livePage(): TabSessionState? = (currentSession as? TabSessionState)?.takeIf {
+            it.id == tab.id && it.content.url == tab.content.url && it.content.private == tab.content.private
+        }
+        fun buildRows(page: TabSessionState): List<ToolboxRow> {
+            val groups = webpageTools(page, externalAppAvailable, supportsPinning)
+                .filter { it.enabled }.groupBy { toolboxGroup(it.key) }
+            return ToolboxGroup.entries.flatMap { group ->
+                val items = groups[group].orEmpty()
+                if (items.isEmpty()) emptyList() else listOf(ToolboxRow(group)) + items.map { ToolboxRow(group, it) }
+            }
+        }
+        var rows = buildRows(tab)
+        val toolboxAdapter = object : BaseAdapter() {
+            override fun getCount() = rows.size
+            override fun getItem(position: Int) = rows[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun areAllItemsEnabled() = false
+            override fun isEnabled(position: Int) = rows[position].tool != null
+            override fun getViewTypeCount() = 2
+            override fun getItemViewType(position: Int) = if (isEnabled(position)) 1 else 0
+
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val label = super.getView(position, convertView, parent) as android.widget.TextView
-                val action = actions[position]
-                val icon = context.getDrawable(action.icon)?.mutate()?.apply {
-                    setTint(context.getColor(R.color.jian_browser_reading_ink))
+                val (group, tool) = getItem(position)
+                val rowContext = parent.context
+                val groupInk = rowContext.getColor(group.tone.ink)
+                val label = convertView as? TextView ?: TextView(rowContext).apply {
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    letterSpacing = 0f
+                    setPaddingRelative(JianChromeStyle.dp(rowContext, 20), JianChromeStyle.dp(rowContext, 6),
+                        JianChromeStyle.dp(rowContext, 20), JianChromeStyle.dp(rowContext, 6))
+                    if (tool == null) {
+                        ViewCompat.setAccessibilityHeading(this, true)
+                        textSize = 12f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        minHeight = JianChromeStyle.dp(rowContext, 32)
+                    } else {
+                        textSize = 15f
+                        minHeight = JianChromeStyle.dp(rowContext, 48)
+                        compoundDrawablePadding = JianChromeStyle.dp(rowContext, 12)
+                    }
                 }
-                label.text = action.label
-                label.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
-                label.compoundDrawablePadding = JianChromeStyle.dp(context, 14)
+                label.tag = getItem(position)
+                if (tool == null) {
+                    label.setText(group.title)
+                    label.setTextColor(groupInk)
+                } else {
+                    label.text = tool.label
+                    label.setTextColor(rowContext.getColor(R.color.jian_browser_ink))
+                    val size = JianChromeStyle.dp(rowContext, 24)
+                    val icon = rowContext.getDrawable(tool.icon)?.mutate()?.apply {
+                        setTint(groupInk)
+                        setBounds(0, 0, size, size)
+                    }
+                    label.setCompoundDrawablesRelative(icon, null, null, null)
+                }
                 return label
             }
         }
-        val dialog = MaterialAlertDialogBuilder(context).setTitle(R.string.jian_browser_toolbox).setAdapter(adapter) { _, index ->
-            val current = currentSession as? TabSessionState ?: return@setAdapter
-            if (current.id == tab.id && current.content.url == tab.content.url) {
-                webpageTools(current).firstOrNull { it.key == actions[index].key && it.enabled }?.action?.invoke()
+        val builder = MaterialAlertDialogBuilder(context)
+        val verticalInset = JianChromeStyle.dp(context, 8)
+        val dialog = builder.setBackgroundInsetTop(verticalInset).setBackgroundInsetBottom(verticalInset).create()
+        val content = object : LinearLayout(builder.context) {
+            var heightLimit = Int.MAX_VALUE
+                set(value) {
+                    if (field == value) return
+                    field = value
+                    requestLayout()
+                }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                if (heightLimit == Int.MAX_VALUE) {
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    return
+                }
+                val heightMode = MeasureSpec.getMode(heightMeasureSpec)
+                val height = if (heightMode == MeasureSpec.UNSPECIFIED) heightLimit
+                    else minOf(heightLimit, MeasureSpec.getSize(heightMeasureSpec))
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
             }
-        }.show()
-        toolbox = dialog
-        dialog.setOnDismissListener { if (toolbox === dialog) toolbox = null }
-        dialog.window?.apply {
-            val density = context.resources.displayMetrics.density
-            val width = minOf(context.resources.displayMetrics.widthPixels - (24 * density).toInt(), (308 * density).toInt())
-            setGravity(android.view.Gravity.END or android.view.Gravity.BOTTOM)
-            setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT)
-            attributes = attributes.apply {
-                x = (8 * density).toInt()
-                y = (52 * density).toInt()
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            ViewCompat.setAccessibilityPaneTitle(this, context.getString(R.string.jian_browser_toolbox))
+        }
+        val list = ListView(builder.context).apply {
+            adapter = toolboxAdapter
+            divider = null
+            isVerticalScrollBarEnabled = true
+        }
+        content.addView(toolboxTitle(builder.context, dialog::dismiss),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        dialog.setView(content)
+        if (tab.content.private) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        var touching = false
+        var scrolling = false
+
+        fun refresh() {
+            if (!dialog.isShowing) return
+            val page = livePage()
+            if (page == null) {
+                dialog.dismiss()
+                return
+            }
+            if (touching || scrolling) return
+            val next = buildRows(page)
+            if (rows.size == next.size && rows.indices.all { rows[it].matchesDisplay(next[it]) }) return
+            val firstPosition = list.firstVisiblePosition
+            val selectedPosition = list.selectedItemPosition
+            val top = list.getChildAt(0)?.top
+            val firstKey = rows.getOrNull(firstPosition)?.key
+            val selectedKey = rows.getOrNull(selectedPosition)?.key
+            rows = next
+            toolboxAdapter.notifyDataSetChanged()
+            val nextSelection = next.indexOfFirst { it.key == selectedKey }
+            val nextFirst = next.indexOfFirst { it.key == firstKey }
+            if (!list.isInTouchMode && nextSelection >= 0) {
+                list.setSelection(nextSelection)
+            } else if (nextFirst >= 0 && top != null) {
+                list.setSelectionFromTop(nextFirst, top - list.paddingTop)
             }
         }
+
+        val finishTouch = Runnable { touching = false; refresh() }
+        val viewport = toolbar.rootView
+        val visibleFrame = Rect()
+        fun updateToolboxSize() {
+            viewport.getWindowVisibleDisplayFrame(visibleFrame)
+            val width = minOf(visibleFrame.width().takeIf { it > 0 } ?: viewport.width,
+                viewport.width, JianChromeStyle.dp(context, 384))
+            val height = minOf(visibleFrame.height().takeIf { it > 0 } ?: viewport.height, viewport.height)
+            if (height > 0) {
+                val cap = maxOf((height * 0.75f).roundToInt(), JianChromeStyle.dp(context, 160)).coerceAtMost(height)
+                content.heightLimit = (cap - 2 * verticalInset).coerceAtLeast(1)
+            }
+            val window = dialog.window ?: return
+            if (width > 0 && window.attributes.width != width) {
+                window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
+            }
+        }
+        val viewportListener = ViewTreeObserver.OnGlobalLayoutListener { updateToolboxSize() }
+        toolbox = OpenToolbox(dialog, ::refresh)
+        dialog.setOnDismissListener {
+            viewport.viewTreeObserver.removeOnGlobalLayoutListener(viewportListener)
+            list.removeCallbacks(finishTouch)
+            if (toolbox?.dialog === dialog) toolbox = null
+        }
+        dialog.window?.setGravity(Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
+        updateToolboxSize()
+        list.apply {
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.removeCallbacks(finishTouch)
+                        touching = true
+                    }
+                    MotionEvent.ACTION_UP -> view.postOnAnimationDelayed(
+                        finishTouch, ViewConfiguration.getPressedStateDuration().toLong(),
+                    )
+                    MotionEvent.ACTION_CANCEL -> view.post(finishTouch)
+                }
+                false
+            }
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(view: AbsListView, state: Int) {
+                    scrolling = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+                    if (!scrolling) view.post { refresh() }
+                }
+
+                override fun onScroll(view: AbsListView, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) = Unit
+            })
+            setOnItemClickListener { _, view, _, _ ->
+                val shown = (view.tag as? ToolboxRow)?.tool ?: return@setOnItemClickListener
+                val current = livePage()
+                if (current == null) {
+                    dialog.dismiss()
+                    return@setOnItemClickListener
+                }
+                if (shown.key == "external") externalAppAvailable = canOpenInApp(current.content.url)
+                val action = webpageTools(current, externalAppAvailable, supportsPinning)
+                    .firstOrNull { it.key == shown.key && it.label == shown.label && it.enabled }
+                if (action != null) {
+                    dialog.dismiss()
+                    action.action()
+                } else {
+                    touching = false
+                    refresh()
+                    Toast.makeText(context, R.string.jian_toolbox_action_changed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        dialog.show()
+        viewport.viewTreeObserver.addOnGlobalLayoutListener(viewportListener)
+        updateToolboxSize()
+    }
+
+    private fun toolboxTitle(context: Context, onClose: () -> Unit) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        val touchSize = JianChromeStyle.dp(context, 48)
+        setPaddingRelative(JianChromeStyle.dp(context, 20), 0, JianChromeStyle.dp(context, 8), 0)
+        val title = TextView(context).apply {
+            setText(R.string.jian_browser_toolbox)
+            setTextColor(context.getColor(R.color.jian_browser_ink))
+            textSize = 18f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            ViewCompat.setAccessibilityHeading(this, true)
+        }
+        addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val close = JianChromeStyle.icon(context, Icons.drawable.mozac_ic_cross_24,
+            context.getString(R.string.jian_browser_close_tools), click = onClose)
+        addView(close, LinearLayout.LayoutParams(touchSize, touchSize))
+    }
+
+    private fun canOpenInApp(url: String) = context.components.appLinksUseCases.appLinkRedirect(url).hasExternalApp()
+
+    private fun toolboxGroup(key: String) = when (key) {
+        "web-playback", "media-sniffer" -> ToolboxGroup.Media
+        "save-bookmark", "quick-access", "save-offline", "pdf" -> ToolboxGroup.Save
+        "share", "home", "install-website", "external", "print" -> ToolboxGroup.Share
+        else -> ToolboxGroup.Page
+    }
+
+    private enum class ToolboxGroup(val title: Int, val tone: JianChromeStyle.Tone) {
+        Page(R.string.jian_toolbox_page, JianChromeStyle.Tone.Reading),
+        Media(R.string.jian_toolbox_media, JianChromeStyle.Tone.Download),
+        Save(R.string.jian_toolbox_save, JianChromeStyle.Tone.Library),
+        Share(R.string.jian_toolbox_share, JianChromeStyle.Tone.System),
+    }
+
+    private data class OpenToolbox(val dialog: AlertDialog, val refresh: () -> Unit)
+
+    private data class ToolboxRow(val group: ToolboxGroup, val tool: JianToolPanel.Tool? = null) {
+        val key get() = tool?.key ?: "group-${group.name}"
+
+        fun matchesDisplay(other: ToolboxRow) = key == other.key && tool?.label == other.tool?.label && tool?.icon == other.tool?.icon
     }
 
     private fun openAdPanel() {
@@ -396,7 +688,6 @@ class JianBrowserChrome(
             return
         }
         action.onClick()
-        android.widget.Toast.makeText(context, R.string.jian_mark_ad_picker, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun saveQuickAccess(tabId: String, url: String) {
@@ -453,22 +744,53 @@ class JianBrowserChrome(
         }
     }
 
-    private inner class NavigationAction(private val icon: Int, private val label: Int,
+    private fun actionFeedback(context: Context): InsetDrawable = InsetDrawable(
+        JianChromeStyle.background(context, radius = 14), JianChromeStyle.dp(context, 4),
+    )
+
+    private inner class NavigationAction(private val icon: Int, private val label: () -> Int,
         private val enabled: () -> Boolean,
+        private val canHold: () -> Boolean = enabled,
+        private val holdLabel: Int? = null,
         private val hold: (() -> Unit)? = null,
         private val click: () -> Unit) : Toolbar.Action {
         override fun createView(parent: ViewGroup): View = JianChromeStyle.icon(parent.context, icon,
-            parent.context.getString(label), iconSize = 26) { if (enabled()) click() }.also { view ->
-                hold?.let { onHold -> view.setOnLongClickListener {
-                    if (!enabled()) return@setOnLongClickListener false
-                    onHold()
-                    true
-                } }
+            parent.context.getString(label()), iconSize = ACTION_ICON_SIZE) { if (enabled()) click() }.also { view ->
+                view.background = actionFeedback(view.context)
+                hold?.let { onHold ->
+                    view.setOnLongClickListener {
+                        if (!enabled() || !canHold()) return@setOnLongClickListener false
+                        onHold()
+                        true
+                    }
+                    view.isLongClickable = false
+                }
                 bind(view)
             }
         override fun bind(view: View) {
             val value = enabled()
             if (view.isEnabled != value) view.isEnabled = value
+            val description = view.context.getString(label())
+            if (view.contentDescription != description) {
+                view.contentDescription = description
+                view.tooltipText = description
+            }
+            val longClickable = value && hold != null && canHold()
+            if (view.isLongClickable != longClickable) {
+                view.isLongClickable = longClickable
+                val action = AccessibilityActionCompat.ACTION_LONG_CLICK
+                if (longClickable && holdLabel != null) {
+                    ViewCompat.replaceAccessibilityAction(view, action, view.context.getString(holdLabel)) { host, _ ->
+                        host.performLongClick()
+                    }
+                } else {
+                    ViewCompat.removeAccessibilityAction(view, action.id)
+                }
+            }
         }
+    }
+
+    private companion object {
+        const val ACTION_ICON_SIZE = 28
     }
 }

@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="jian_history_search">搜索标题或网址</string>
+    <string name="jian_history_loading">正在读取历史记录</string>
+    <string name="jian_history_empty">暂无历史记录</string>
+    <string name="jian_history_no_results">没有匹配的历史记录</string>
+    <string name="jian_history_load_failed">暂时无法读取历史记录</string>
+    <string name="jian_history_retry">重试</string>
+    <string name="jian_history_remove_failed">未能删除这条记录，请重试</string>
+    <string name="jian_history_more">历史记录操作：%1$s</string>
+
     <style name="JianHistoryTheme" parent="Theme.Material3.Light">
         <item name="actionBarTheme">@style/JianHistoryBarTheme</item>
         <item name="android:statusBarColor">@color/jian_browser_surface</item>

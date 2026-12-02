@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="jian_browser_toolbox">工具箱</string>
+    <string name="jian_toolbox_page">网页</string>
+    <string name="jian_toolbox_media">媒体</string>
+    <string name="jian_toolbox_save">收藏与保存</string>
+    <string name="jian_toolbox_share">分享与打开</string>
+    <string name="jian_toolbox_action_changed">此操作已变化，请重新选择</string>
     <string name="jian_browser_quick_access">添加到快速访问</string>
     <string name="jian_browser_quick_access_saved">已添加到快速访问</string>
     <string name="jian_browser_quick_access_exists">此页已在快速访问中</string>
@@ -12,7 +17,7 @@
     <string name="jian_scripts">油猴</string>
     <string name="jian_scripts_settings">油猴管理</string>
     <string name="jian_block_ads">广告拦截</string>
-    <string name="jian_mark_ad_picker">在 uBlock Origin 面板里选择元素拾取器。</string>
+    <string name="jian_ad_popup_close">关闭广告拦截面板</string>
     <string name="jian_mark_ad_not_ready">广告拦截尚未安装或未启用。</string>
     <string name="jian_mark_ad_unavailable">暂时无法打开广告拦截面板，刷新网页后重试。</string>
     <string name="jian_addon_loading">处理中…</string>

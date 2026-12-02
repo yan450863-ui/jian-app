@@ -9,6 +9,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.cookiejarapps.android.smartcookieweb.R
+import com.google.android.material.card.MaterialCardView
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.tabstray.TabViewHolder
 import mozilla.components.browser.tabstray.TabsTrayStyling
@@ -31,6 +32,7 @@ class TabGridViewHolder(
     internal val closeView: AppCompatImageButton = itemView.findViewById(R.id.mozac_browser_tabstray_close)
 
     private val thumbnailView: TabThumbnailView = itemView.findViewById(R.id.mozac_browser_tabstray_thumbnail)
+    private val card: MaterialCardView = itemView.findViewById(R.id.jian_tab_grid_card)
 
     override var tab: TabSessionState? = null
 
@@ -52,6 +54,7 @@ class TabGridViewHolder(
         }
 
         titleView.text = title
+        closeView.labelForTab(title)
 
         itemView.setOnClickListener {
             delegate.onTabSelected(tab)
@@ -76,8 +79,11 @@ class TabGridViewHolder(
     internal var styling: TabsTrayStyling? = null
 
     override fun updateSelectedTabIndicator(showAsSelected: Boolean) {
+        val isPrivate = tab?.content?.private == true
         itemView.isSelected = showAsSelected
-        styleTabEntry(tabBackground, titleView, closeView, tab?.content?.private == true, showAsSelected)
+        styleTabEntry(tabBackground, titleView, closeView, isPrivate, showAsSelected)
+        card.strokeColor = card.context.getColor(if (showAsSelected) tabGroupInk(isPrivate) else R.color.jian_browser_menu_divider)
+        card.strokeWidth = (if (showAsSelected) 2 else 1).dpToPx(card.resources.displayMetrics)
     }
 
     companion object {

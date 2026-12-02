@@ -33,6 +33,7 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         val pieces: List<Candidate>,
         val blob: Boolean,
         val protected: Boolean,
+        val hasPlayback: Boolean,
     )
 
     data class Player(
@@ -94,7 +95,7 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
             Snapshot(
                 if (protected) emptyList() else parse(result.optJSONArray("media"), 20),
                 if (protected) emptyList() else parse(result.optJSONArray("pieces"), 8),
-                result.optBoolean("blob"), protected,
+                result.optBoolean("blob"), protected, result.optBoolean("hasPlayback"),
             )
         }
 

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_update_check">检查更新</string>
+    <string name="jian_update_checking">正在检查 GitHub…</string>
+    <string name="jian_update_latest">当前已是最新版本</string>
+    <string name="jian_update_no_feed">GitHub 尚未启用在线更新</string>
+    <string name="jian_update_no_abi">新版暂未提供适用于此设备的安装包</string>
+    <string name="jian_update_check_failed">暂时无法检查更新，请稍后重试</string>
+    <string name="jian_update_found">发现新版本 %1$s</string>
+    <string name="jian_update_size">下载大小：%1$s</string>
+    <string name="jian_update_download">下载更新</string>
+    <string name="jian_update_downloading">正在下载并校验更新…</string>
+    <string name="jian_update_download_failed">下载未完成，请检查网络或存储空间后重试</string>
+    <string name="jian_update_invalid_apk">更新包校验失败，未打开安装器</string>
+    <string name="jian_update_ready">%1$s 已校验</string>
+    <string name="jian_update_install">安装更新</string>
+    <string name="jian_update_allow_install">请允许简浏览器安装此更新</string>
+    <string name="jian_update_install_failed">无法打开系统安装器</string>
+</resources>

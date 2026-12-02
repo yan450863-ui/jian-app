@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/tab_tray_grid_item"
     android:layout_width="match_parent"
-    android:layout_height="128dp"
+    android:layout_height="@dimen/jian_tab_grid_row_height"
     android:foreground="?attr/selectableItemBackground"
     android:focusable="true"
     android:clipChildren="false"
@@ -12,6 +12,7 @@
     android:padding="8dp">
 
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/jian_tab_grid_card"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
@@ -35,11 +36,9 @@
                 android:minHeight="48dp"
                 android:gravity="center_vertical"
                 android:layout_alignParentTop="true"
-                android:ellipsize="none"
-                android:fadingEdgeLength="10dp"
+                android:ellipsize="end"
                 android:paddingHorizontal="7dp"
                 android:paddingVertical="5dp"
-                android:requiresFadingEdge="horizontal"
                 android:singleLine="true"
                 android:textColor="?android:attr/textColorPrimary"
                 android:textSize="14sp"
@@ -55,6 +54,7 @@
                 android:layout_height="48dp"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/close_tab"
+                android:focusable="true"
                 app:layout_constraintBottom_toTopOf="@+id/horizonatal_divider"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
@@ -90,7 +90,7 @@
                     android:id="@+id/mozac_browser_tabstray_thumbnail"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:contentDescription="@string/mozac_browser_tabstray_open_tab" />
+                    android:importantForAccessibility="no" />
 
             </androidx.cardview.widget.CardView>
 

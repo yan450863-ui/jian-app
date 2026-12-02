@@ -15,7 +15,7 @@
 
     <item
         android:id="@+id/addShortcut"
-        android:title="@string/add_shortcut" />
+        android:title="@string/jian_browser_quick_access" />
 
     <item
         android:id="@+id/editBookmark"
@@ -28,6 +28,14 @@
     <item
         android:id="@+id/moveBookmark"
         android:title="@string/move_bookmark" />
+
+    <item
+        android:id="@+id/bookmarkMoveUp"
+        android:title="@string/jian_bookmark_move_up" />
+
+    <item
+        android:id="@+id/bookmarkMoveDown"
+        android:title="@string/jian_bookmark_move_down" />
 
     <item
         android:id="@+id/deleteBookmark"

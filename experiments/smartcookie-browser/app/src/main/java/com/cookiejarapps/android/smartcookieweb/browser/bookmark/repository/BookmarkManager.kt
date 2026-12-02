@@ -90,13 +90,89 @@ class BookmarkManager private constructor(context: Context) : Serializable {
         if (isBookmarked(url)) return SavePageResult.ALREADY_SAVED
         val folder = get(preferredFolderId) as? BookmarkFolderItem ?: root
         val item = BookmarkSiteItem(title.ifBlank { url }, url, BookmarkUtils.getNewId())
-        folder.add(item)
-        if (save()) return SavePageResult.SAVED
-        folder.list.remove(item)
-        return SavePageResult.FAILED
+        return if (insertAndSave(folder, item, atTop = false)) SavePageResult.SAVED else SavePageResult.FAILED
     }
 
     internal enum class SavePageResult { SAVED, ALREADY_SAVED, FAILED }
+
+    internal fun insertAndSave(folder: BookmarkFolderItem, item: BookmarkItem, atTop: Boolean): Boolean {
+        if (!containsFolder(folder)) return false
+        val index = if (atTop) 0 else folder.list.size
+        folder.list.add(index, item)
+        if (save()) return true
+        folder.list.removeAt(index)
+        return false
+    }
+
+    internal fun editSiteAndSave(item: BookmarkSiteItem, title: String, url: String): Boolean {
+        if (siteIndex.none { it === item }) return false
+        val previousTitle = item.title
+        val previousUrl = item.url
+        item.title = title
+        item.url = url
+        if (save()) return true
+        item.title = previousTitle
+        item.url = previousUrl
+        return false
+    }
+
+    internal fun renameFolderAndSave(folder: BookmarkFolderItem, title: String): Boolean {
+        if (folder === root || !containsFolder(folder)) return false
+        val previousTitle = folder.title
+        folder.title = title
+        if (save()) return true
+        folder.title = previousTitle
+        return false
+    }
+
+    internal fun removeAndSave(folder: BookmarkFolderItem, item: BookmarkItem): Boolean {
+        if (!containsFolder(folder)) return false
+        val index = folder.list.indexOf(item)
+        if (index < 0) return false
+        folder.list.removeAt(index)
+        if (save()) return true
+        folder.list.add(index, item)
+        return false
+    }
+
+    internal fun moveAndSave(from: BookmarkFolderItem, to: BookmarkFolderItem, item: BookmarkItem): Boolean {
+        if (!containsFolder(from) || !containsFolder(to)) return false
+        val index = from.list.indexOf(item)
+        if (index < 0) return false
+        if (from === to) return true
+        if (generateSequence(to) { it.parent }.any { it === item }) return false
+        moveTo(from, to, index)
+        if (save()) return true
+        to.list.removeAt(to.list.lastIndex)
+        from.list.add(index, item)
+        if (item is BookmarkFolderItem) item.parent = from
+        return false
+    }
+
+    internal fun reorderAndSave(folder: BookmarkFolderItem, original: List<BookmarkItem>, reordered: List<BookmarkItem>): Boolean {
+        if (!containsFolder(folder) || folder.list != original) return false
+        if (reordered == original) return true
+        if (reordered.size != original.size ||
+            reordered.groupingBy { it }.eachCount() != original.groupingBy { it }.eachCount()
+        ) return false
+
+        folder.list.clear()
+        folder.list.addAll(reordered)
+        if (save()) return true
+        folder.list.clear()
+        folder.list.addAll(original)
+        return false
+    }
+
+    private fun containsFolder(folder: BookmarkFolderItem): Boolean {
+        var child = folder
+        while (child !== root) {
+            val parent = child.parent ?: return false
+            if (child !in parent.list) return false
+            child = parent
+        }
+        return true
+    }
 
     fun addFirst(folder: BookmarkFolderItem, item: BookmarkItem) {
         folder.list.add(0, item)

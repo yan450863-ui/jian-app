@@ -29,20 +29,8 @@ class SearchDialogInteractor(
         searchController.handleUrlTapped(url)
     }
 
-    override fun onSearchTermsTapped(searchTerms: String) {
-        searchController.handleSearchTermsTapped(searchTerms)
-    }
-
-    override fun onSearchShortcutEngineSelected(searchEngine: SearchEngine) {
-        searchController.handleSearchShortcutEngineSelected(searchEngine)
-    }
-
-    override fun onSearchShortcutsButtonClicked() {
-        searchController.handleSearchShortcutsButtonClicked()
-    }
-
-    override fun onClickSearchEngineSettings() {
-        searchController.handleClickSearchEngineSettings()
+    override fun onSearchTermsTapped(searchTerms: String, searchEngine: SearchEngine) {
+        searchController.handleSearchTermsTapped(searchTerms, searchEngine)
     }
 
     override fun onExistingSessionSelected(tabId: String) {

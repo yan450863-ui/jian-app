@@ -10,7 +10,10 @@ import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadService
 import com.cookiejarapps.android.smartcookieweb.browser.JianSiteMode
+import com.cookiejarapps.android.smartcookieweb.browser.SearchEngineList
+import com.cookiejarapps.android.smartcookieweb.browser.applicationSearchEngines
 import com.cookiejarapps.android.smartcookieweb.browser.forSessionSnapshot
+import com.cookiejarapps.android.smartcookieweb.browser.selectedSearchEngineId
 import com.cookiejarapps.android.smartcookieweb.browser.withCurrentPageSnapshots
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.JianRecentlyClosed
 import com.cookiejarapps.android.smartcookieweb.ext.components
@@ -29,6 +32,7 @@ import mozilla.components.browser.state.engine.middleware.TranslationsMiddleware
 import mozilla.components.browser.session.storage.SessionStorage
 import mozilla.components.browser.session.storage.AutoSave
 import mozilla.components.browser.state.state.BrowserState
+import mozilla.components.browser.state.state.SearchState
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.browser.storage.sync.PlacesHistoryStorage
 import mozilla.components.browser.thumbnails.ThumbnailsMiddleware
@@ -247,9 +251,18 @@ open class Components(private val applicationContext: Context) {
 
     val thumbnailStorage by lazy { ThumbnailStorage(applicationContext) }
 
+    internal val builtInSearchEngines by lazy { SearchEngineList().getEngines() }
+
     val store by lazy {
+        val searchPreferences = UserPreferences(applicationContext)
         BrowserStore(
-                initialState = BrowserState(desktopMode = siteMode.defaultDesktop),
+                initialState = BrowserState(
+                    desktopMode = siteMode.defaultDesktop,
+                    search = SearchState(
+                        applicationSearchEngines = searchPreferences.applicationSearchEngines(builtInSearchEngines),
+                        userSelectedSearchEngineId = searchPreferences.selectedSearchEngineId(builtInSearchEngines),
+                    ),
+                ),
                 middleware = listOf(
                         siteMode.middleware(applicationScope),
                         DownloadRecovery(applicationContext, applicationScope, downloadFileUtils),
@@ -267,6 +280,15 @@ open class Components(private val applicationContext: Context) {
                                 applicationScope = applicationScope
                         ),
                         SearchMiddleware(applicationContext),
+                        { _, next, action ->
+                            next(if (action is SearchAction.SetSearchEnginesAction) {
+                                action.copy(
+                                    customSearchEngines = emptyList(),
+                                    userSelectedSearchEngineId = searchPreferences.selectedSearchEngineId(builtInSearchEngines),
+                                    userSelectedSearchEngineName = null,
+                                )
+                            } else action)
+                        },
                         RecordingDevicesMiddleware(applicationContext, notificationsDelegate),
                         PromptMiddleware(),
                         LastAccessMiddleware(),

@@ -3,4 +3,9 @@
     <color name="jian_download_queue_active">#006E79</color>
     <color name="jian_download_queue_failed">#A23535</color>
     <color name="jian_download_queue_completed">#296541</color>
+    <string name="jian_download_queue_pending">待完成</string>
+    <string name="jian_download_queue_failed_group">失败</string>
+    <string name="jian_download_queue_finished">已结束</string>
+    <string name="jian_downloads_named_action">%1$s：%2$s</string>
+    <string name="jian_downloads_retry_requested">已请求重试</string>
 </resources>

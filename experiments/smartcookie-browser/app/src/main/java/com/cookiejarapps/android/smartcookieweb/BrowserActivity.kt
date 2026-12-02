@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.AttributeSet
 import android.view.View
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.IdRes
 import androidx.annotation.MainThread
@@ -13,13 +14,10 @@ import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.ActionBar
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
-import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.drawerlayout.widget.DrawerLayout
-import androidx.drawerlayout.widget.DrawerLayout.SimpleDrawerListener
 import androidx.fragment.app.FragmentManager
 import androidx.navigation.NavDirections
 import androidx.navigation.fragment.NavHostFragment
@@ -30,7 +28,6 @@ import com.cookiejarapps.android.smartcookieweb.addons.WebExtensionTabletPopupFr
 import com.cookiejarapps.android.smartcookieweb.browser.*
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui.BookmarkFragment
 import androidx.lifecycle.lifecycleScope
-import com.cookiejarapps.android.smartcookieweb.browser.applySelectedSearchEngine
 import com.cookiejarapps.android.smartcookieweb.browser.home.HomeFragmentDirections
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabsTrayFragment
 import com.cookiejarapps.android.smartcookieweb.databinding.ActivityMainBinding
@@ -38,6 +35,7 @@ import com.cookiejarapps.android.smartcookieweb.ext.alreadyOnDestination
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.ext.isAppInDarkTheme
 import com.cookiejarapps.android.smartcookieweb.ext.nav
+import com.cookiejarapps.android.smartcookieweb.history.HistoryActivity
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.search.SearchDialogFragmentDirections
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
@@ -52,9 +50,11 @@ import mozilla.components.browser.icons.IconRequest
 import mozilla.components.browser.state.action.ContentAction
 import mozilla.components.browser.state.search.SearchEngine
 import mozilla.components.browser.state.selector.selectedTab
+import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.SessionState
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.state.WebExtensionState
+import mozilla.components.browser.state.state.recover.RecoverableTab
 import mozilla.components.browser.state.state.selectedOrDefaultSearchEngine
 import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.EngineView
@@ -82,23 +82,55 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     lateinit var browsingModeManager: BrowsingModeManager
     lateinit private var currentTheme: BrowsingMode
     private var jianTabChangeInProgress = false
+    private var jianHomeReturn: HomeReturn? = null
 
     val isJianPrivateMode: Boolean
         get() = components.store.state.selectedTab?.content?.private ?: browsingModeManager.mode.isPrivate
 
     private val jianSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == SettingsActivity.RESULT_OPEN_BOOKMARKS && !isJianPrivateMode) {
-            openJianBookmarks()
-        }
+        if (!isJianPrivateMode) openJianPageResult(result)
     }
+    private val jianHistory = registerForActivityResult(ActivityResultContracts.StartActivityForResult(), ::openJianPageResult)
 
     internal fun openJianSettings(privateMode: Boolean = isJianPrivateMode) {
         jianSettings.launch(SettingsActivity.mainIntent(this, privateMode))
     }
 
+    internal fun openJianHistory() {
+        jianHistory.launch(HistoryActivity.openIntent(this))
+    }
+
+    private fun openJianPageResult(result: ActivityResult) {
+        if (result.resultCode != SettingsActivity.RESULT_OPEN_PAGE) return
+        val data = result.data ?: return
+        val url = data.getStringExtra(SettingsActivity.EXTRA_PAGE_URL)?.takeUnless { it.isBlank() } ?: return
+        val newTab = data.getBooleanExtra(SettingsActivity.EXTRA_PAGE_NEW_TAB, false)
+        val privateMode = if (newTab) data.getBooleanExtra(SettingsActivity.EXTRA_PAGE_PRIVATE, false) else isJianPrivateMode
+        openJianPage(url, newTab, privateMode)
+    }
+
     internal fun openJianBookmarks() {
-        val drawerId = if (UserPreferences(this).swapDrawers) R.id.left_drawer else R.id.right_drawer
-        binding.drawerLayout.openDrawer(findViewById<View>(drawerId))
+        openNavigationSheet(::BookmarkFragment)
+    }
+
+    internal fun openJianPage(url: String, newTab: Boolean, privateMode: Boolean = isJianPrivateMode) {
+        if (newTab || privateMode != isJianPrivateMode) {
+            val tabId = components.tabsUseCases.addTab(url, selectTab = false, private = privateMode)
+            showJianTab(tabId)
+        } else {
+            openToBrowserAndLoad(url, false, BrowserDirection.FromGlobal)
+        }
+    }
+
+    internal fun openJianTabs(privateGroup: Boolean = isJianPrivateMode) {
+        openNavigationSheet { TabsTrayFragment.create(privateGroup) }
+    }
+
+    private fun openNavigationSheet(create: () -> BrowserBottomSheet) {
+        val fragments = supportFragmentManager
+        if (!isFinishing && !fragments.isStateSaved && fragments.findFragmentByTag(NAVIGATION_SHEET) == null) {
+            create().showNow(fragments, NAVIGATION_SHEET)
+        }
     }
 
     private var isToolbarInflated = false
@@ -152,6 +184,13 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val oldPanels = supportFragmentManager.fragments.filterIsInstance<BrowserBottomSheet>().filter { it.id != 0 }
+        if (oldPanels.isNotEmpty()) {
+            supportFragmentManager.beginTransaction().apply {
+                oldPanels.forEach { remove(it) }
+            }.commitNow()
+        }
+
         components.publicSuffixList.prefetch()
 
         // Private tabs live only in the current process. On recreation, follow the live selection.
@@ -170,11 +209,6 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         }
 
         lastToolbarPosition = UserPreferences(this).toolbarPosition
-
-        // Differentiate between using search engine / adding to list - applySelectedSearchEngine
-        // removes all custom engines from the list as adding to the list isn't supported, only
-        // setting one as default. Shared with settings so no app restart is required on change.
-        applySelectedSearchEngine(lifecycleScope)
 
         if (isActivityColdStarted(intent, savedInstanceState) &&
             !externalSourceIntentProcessors.any { it.process(intent, navHost.navController, this.intent) }) {
@@ -197,39 +231,6 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
             WindowInsetsCompat.CONSUMED
             WindowInsetsCompat.CONSUMED
         }
-
-        val rightDrawer = if(UserPreferences(this).swapDrawers) TabsTrayFragment() else BookmarkFragment()
-        val leftDrawer = if(UserPreferences(this).swapDrawers) BookmarkFragment() else TabsTrayFragment()
-
-        supportFragmentManager.beginTransaction().apply {
-            replace(R.id.right_drawer, rightDrawer)
-            commit()
-        }
-
-        supportFragmentManager.beginTransaction().apply {
-            replace(R.id.left_drawer, leftDrawer)
-            commit()
-        }
-
-        binding.drawerLayout.addDrawerListener(object : SimpleDrawerListener() {
-            override fun onDrawerOpened(drawerView: View) {
-                (supportFragmentManager.findFragmentById(drawerView.id) as? BookmarkFragment)?.refreshRows()
-            }
-
-            override fun onDrawerClosed(drawerView: View) {
-                (supportFragmentManager.findFragmentById(drawerView.id) as? TabsTrayFragment)?.closeSearch()
-            }
-
-            override fun onDrawerStateChanged(newState: Int) {
-                if (newState == DrawerLayout.STATE_SETTLING && !binding.drawerLayout.isDrawerOpen(
-                        GravityCompat.START
-                    )
-                ) {
-                     val tabDrawer = if(UserPreferences(this@BrowserActivity).swapDrawers) rightDrawer else leftDrawer
-                    (tabDrawer as TabsTrayFragment).notifyBrowsingModeStateChanged()
-                }
-            }
-        })
 
         components.appRequestInterceptor.setNavController(navHost.navController)
 
@@ -295,17 +296,17 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     @MainThread
-    fun toggleJianPrivateMode() = changeJianTab {
+    fun toggleJianPrivateMode() {
+        if (jianTabChangeInProgress) return
         val privateMode = !isJianPrivateMode
         val recent = components.store.state.tabs.asReversed().asSequence()
             .filter { it.content.private == privateMode }
             .maxWithOrNull(compareBy<TabSessionState> { maxOf(it.lastAccess, it.lastVisibleAt) }
                 .thenBy { it.createdAt })
         if (recent != null) {
-            components.tabsUseCases.selectTab(recent.id)
-            recent.id
+            showJianTab(recent.id)
         } else {
-            addJianTab(privateMode)
+            openJianTabs(privateGroup = privateMode)
         }
     }
 
@@ -314,9 +315,43 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         addJianTab(privateMode)
     }
 
+    @MainThread
+    internal fun openJianHome() = changeJianTab(rememberHomeSource = true) {
+        val privateMode = isJianPrivateMode
+        val state = components.store.state
+        val home = state.tabs.lastOrNull {
+            it.content.url == "about:homepage" && it.content.private == privateMode &&
+                !it.content.canGoBack && !it.content.canGoForward
+        }
+        if (home != null) {
+            components.tabsUseCases.selectTab(home.id)
+            home.id
+        } else {
+            components.tabsUseCases.addTab("about:homepage", selectTab = true, startLoading = false, private = privateMode)
+        }
+    }
+
     internal fun showJianTab(tabId: String) = changeJianTab {
         components.tabsUseCases.selectTab(tabId)
         tabId
+    }
+
+    @MainThread
+    internal fun restoreJianTab(tab: RecoverableTab, onOpened: (Boolean) -> Unit) {
+        val app = components
+        val id = tab.state.id
+        if (tab.state.private || !app.recentlyClosed.contains(tab)) {
+            onOpened(false)
+            return
+        }
+        changeJianTab(onOpened = { opened ->
+            if (opened) app.recentlyClosed.remove(tab)
+            onOpened(opened)
+        }) {
+            if (app.store.state.tabs.none { it.id == id }) app.tabsUseCases.restore(listOf(tab))
+            app.tabsUseCases.selectTab(id)
+            id
+        }
     }
 
     private fun addJianTab(privateMode: Boolean): String {
@@ -334,11 +369,23 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         )
     }
 
-    private fun changeJianTab(requestTab: () -> String) {
-        if (jianTabChangeInProgress || isFinishing || supportFragmentManager.isStateSaved) return
+    private fun changeJianTab(
+        rememberHomeSource: Boolean = false,
+        onOpened: ((Boolean) -> Unit)? = null,
+        requestTab: () -> String,
+    ) {
+        if (jianTabChangeInProgress || isFinishing || supportFragmentManager.isStateSaved) {
+            onOpened?.invoke(false)
+            return
+        }
         jianTabChangeInProgress = true
+        jianHomeReturn = null
         lifecycleScope.launch {
             val store = components.store
+            val navigation = navHost.navController
+            val homeSource = if (rememberHomeSource && navigation.currentDestination?.id == R.id.browserFragment) {
+                store.state.selectedTab?.takeUnless { it.content.url == "about:homepage" }
+            } else null
             val selected = try {
                 val tabId = requestTab()
                 withTimeoutOrNull(5000) {
@@ -348,10 +395,15 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
             } finally {
                 jianTabChangeInProgress = false
             }
-            if (selected == null || isFinishing || supportFragmentManager.isStateSaved) return@launch
+            if (selected == null || isFinishing || supportFragmentManager.isStateSaved) {
+                onOpened?.invoke(false)
+                return@launch
+            }
 
-            val navigation = navHost.navController
             if (selected.content.url == "about:homepage") {
+                if (homeSource != null && homeSource.content.private == selected.content.private) {
+                    jianHomeReturn = HomeReturn(selected.id, homeSource.id)
+                }
                 if (!navigation.alreadyOnDestination(R.id.homeFragment)) {
                     navigation.navigate(HomeFragmentDirections.actionGlobalHome(focusOnAddressBar = false))
                 }
@@ -360,18 +412,38 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
             }
             val mode = BrowsingMode.fromBoolean(selected.content.private)
             if (mode != currentTheme || mode != browsingModeManager.mode) browsingModeManager.mode = mode
+            onOpened?.invoke(navigation.currentDestination?.id == R.id.browserFragment)
         }
     }
 
-    final override fun onBackPressed() {
-        for (id in intArrayOf(R.id.left_drawer, R.id.right_drawer)) {
-            val drawer = findViewById<View>(id) ?: continue
-            if (binding.drawerLayout.isDrawerVisible(drawer)) {
-                val tabs = supportFragmentManager.findFragmentById(id) as? TabsTrayFragment
-                if (tabs?.closeSearch() != true) binding.drawerLayout.closeDrawer(drawer)
-                return
-            }
+    internal fun canReturnToJianHomeSource(state: BrowserState): Boolean = jianHomeSource(state) != null
+
+    private fun jianHomeSource(state: BrowserState): TabSessionState? {
+        val home = state.selectedTab?.takeIf { it.content.url == "about:homepage" && !it.content.canGoBack }
+            ?: return null
+        val link = jianHomeReturn?.takeIf { it.homeTabId == home.id } ?: return null
+        return state.tabs.firstOrNull {
+            it.id == link.sourceTabId && it.content.private == home.content.private && it.content.url != "about:homepage"
         }
+    }
+
+    internal fun returnToJianHomeSource(): Boolean {
+        if (navHost.navController.currentDestination?.id != R.id.homeFragment) return false
+        if (jianTabChangeInProgress) return true
+        val source = jianHomeSource(components.store.state) ?: return false
+        showJianTab(source.id)
+        return true
+    }
+
+    private fun handleJianHomeBack(): Boolean {
+        if (navHost.navController.currentDestination?.id != R.id.homeFragment) return false
+        if (returnToJianHomeSource()) return true
+        val home = components.store.state.selectedTab ?: return false
+        return home.content.url == "about:homepage" && !home.content.canGoBack && moveTaskToBack(true)
+    }
+
+    final override fun onBackPressed() {
+        if (handleJianHomeBack()) return
         supportFragmentManager.primaryNavigationFragment?.childFragmentManager?.fragments?.forEach {
             if (it is UserInteractionHandler && it.onBackPressed()) {
                 return
@@ -490,6 +562,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     fun openToBrowser(from: BrowserDirection, customTabSessionId: String? = null) {
+        jianHomeReturn = null
         if (navHost.navController.alreadyOnDestination(R.id.browserFragment)) return
         @IdRes val fragmentId = if (from.fragmentId != 0) from.fragmentId else null
         val directions = getNavDirections(from, customTabSessionId)
@@ -547,7 +620,10 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         super.attachBaseContext(base)
     }
 
+    private data class HomeReturn(val homeTabId: String, val sourceTabId: String)
+
     companion object {
+        private const val NAVIGATION_SHEET = "jian_browser_navigation_sheet"
         const val OPEN_TO_BROWSER = "open_to_browser"
 
         internal fun showTabIntent(context: Context, tabId: String): Intent =

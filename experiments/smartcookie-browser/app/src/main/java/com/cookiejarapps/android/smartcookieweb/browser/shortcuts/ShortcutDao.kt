@@ -1,11 +1,12 @@
 package com.cookiejarapps.android.smartcookieweb.browser.shortcuts
 
 import androidx.room.*
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ShortcutDao {
-    @Query("SELECT * FROM shortcutentity")
-    fun getAll(): List<ShortcutEntity>
+    @Query("SELECT * FROM shortcutentity ORDER BY uid")
+    fun observeAll(): Flow<List<ShortcutEntity>>
 
     @Query("SELECT * FROM shortcutentity WHERE uid IN (:shortcutIds)")
     fun loadAllByIds(shortcutIds: IntArray): List<ShortcutEntity>
@@ -25,7 +26,7 @@ interface ShortcutDao {
     }
 
     @Update
-    fun update(item: ShortcutEntity)
+    fun update(item: ShortcutEntity): Int
 
     @Insert
     fun insertAll(vararg item: ShortcutEntity)

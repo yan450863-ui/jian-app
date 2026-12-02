@@ -1,13 +1,13 @@
 package com.cookiejarapps.android.smartcookieweb.search.awesomebar
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.appcompat.content.res.AppCompatResources.getDrawable
 import androidx.core.graphics.BlendModeColorFilterCompat.createBlendModeColorFilterCompat
 import androidx.core.graphics.BlendModeCompat.SRC_IN
 import androidx.core.graphics.drawable.toBitmap
 import com.cookiejarapps.android.smartcookieweb.BrowserActivity
 import com.cookiejarapps.android.smartcookieweb.R
-import com.cookiejarapps.android.smartcookieweb.browser.BrowsingMode
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.CustomBookmarksStorage
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
@@ -31,14 +31,14 @@ class AwesomeBarView(
     private val activity: BrowserActivity,
     val interactor: AwesomeBarInteractor,
     val view: AwesomeBarWrapper,
+    private val isPrivate: Boolean,
 ) {
     private val sessionProvider: SessionSuggestionProvider
     private val historyStorageProvider: HistoryStorageSuggestionProvider
     private val bookmarksStorageSuggestionProvider: BookmarksStorageSuggestionProvider
-    private val shortcutsEnginePickerProvider: ShortcutsSuggestionProvider
-    private val defaultSearchSuggestionProvider: SearchSuggestionProvider
-    private val defaultSearchActionProvider: SearchActionProvider
-    private val searchSuggestionProviderMap: MutableMap<SearchEngine, List<AwesomeBar.SuggestionProvider>>
+    private val engineForSpeculativeConnects = if (isPrivate) null else activity.components.engine
+    private val searchBitmap: Bitmap
+    private val searchSuggestionProviderMap = mutableMapOf<SearchEngineSource, List<AwesomeBar.SuggestionProvider>>()
     private val providersInUse = mutableSetOf<AwesomeBar.SuggestionProvider>()
 
     private val loadUrlUseCase = object : SessionUseCases.LoadUrlUseCase {
@@ -52,26 +52,6 @@ class AwesomeBarView(
         }
     }
 
-    private val searchUseCase = object : SearchUseCases.SearchUseCase {
-        override fun invoke(
-            searchTerms: String,
-            searchEngine: SearchEngine?,
-            parentSessionId: String?
-        ) {
-            interactor.onSearchTermsTapped(searchTerms)
-        }
-    }
-
-    private val shortcutSearchUseCase = object : SearchUseCases.SearchUseCase {
-        override fun invoke(
-            searchTerms: String,
-            searchEngine: SearchEngine?,
-            parentSessionId: String?
-        ) {
-            interactor.onSearchTermsTapped(searchTerms)
-        }
-    }
-
     private val selectTabUseCase = object : TabsUseCases.SelectTabUseCase {
         override fun invoke(tabId: String) {
             interactor.onExistingSessionSelected(tabId)
@@ -82,10 +62,6 @@ class AwesomeBarView(
         val components = activity.components
         val primaryTextColor = activity.getColorFromAttr(android.R.attr.textColorPrimary)
 
-        val engineForSpeculativeConnects = when (activity.browsingModeManager.mode) {
-            BrowsingMode.Normal -> components.engine
-            BrowsingMode.Private -> null
-        }
         sessionProvider =
             SessionSuggestionProvider(
                 store = components.store,
@@ -112,48 +88,15 @@ class AwesomeBarView(
                 engine = engineForSpeculativeConnects
             )
 
-        val searchBitmap = getDrawable(activity, R.drawable.ic_round_search)!!.apply {
+        searchBitmap = getDrawable(activity, R.drawable.ic_round_search)!!.apply {
             colorFilter = createBlendModeColorFilterCompat(primaryTextColor, SRC_IN)
         }.toBitmap()
-
-        defaultSearchSuggestionProvider =
-            SearchSuggestionProvider(
-                store = components.store,
-                searchUseCase = searchUseCase,
-                fetchClient = components.client,
-                mode = SearchSuggestionProvider.Mode.MULTIPLE_SUGGESTIONS,
-                icon = searchBitmap,
-                showDescription = false,
-                engine = engineForSpeculativeConnects,
-                filterExactMatch = true,
-                private = when (activity.browsingModeManager.mode) {
-                    BrowsingMode.Normal -> false
-                    BrowsingMode.Private -> true
-                }
-            )
-
-        defaultSearchActionProvider =
-            SearchActionProvider(
-                store = components.store,
-                searchUseCase = searchUseCase,
-                icon = searchBitmap,
-                showDescription = false
-            )
-
-        shortcutsEnginePickerProvider =
-            ShortcutsSuggestionProvider(
-                store = components.store,
-                context = activity,
-                selectShortcutEngine = interactor::onSearchShortcutEngineSelected
-            )
-
-        searchSuggestionProviderMap = HashMap()
     }
 
     fun update(context: Context, state: SearchFragmentState) {
         updateSuggestionProvidersVisibility(context, state)
 
-        if (state.query.isNotEmpty() && state.query == state.url && !state.showSearchShortcuts) {
+        if (state.query.isNotEmpty() && state.query == state.url) {
             return
         }
 
@@ -161,11 +104,6 @@ class AwesomeBarView(
     }
 
     private fun updateSuggestionProvidersVisibility(context: Context, state: SearchFragmentState) {
-        if (state.showSearchShortcuts) {
-            handleDisplayShortcutsProviders()
-            return
-        }
-
         val desired = getActiveProviders(context, state)
         for (provider in providersInUse - desired) {
             view.removeProviders(provider)
@@ -178,7 +116,7 @@ class AwesomeBarView(
     }
 
     private fun getActiveProviders(context: Context, state: SearchFragmentState): Set<AwesomeBar.SuggestionProvider> {
-        val privateSearch = activity.isPrivateSearch(state.tabId)
+        val privateSearch = isPrivate || activity.isPrivateSearch(state.tabId)
         val allowNetworkSuggestions = !privateSearch && state.showSearchSuggestions &&
             UserPreferences(context).searchSuggestionsEnabled
 
@@ -188,58 +126,42 @@ class AwesomeBarView(
                 if (state.showBookmarkSuggestions) add(bookmarksStorageSuggestionProvider)
                 add(sessionProvider)
             }
-            val searchProviders = when (val source = state.searchEngineSource) {
-                is SearchEngineSource.Default -> listOf(defaultSearchActionProvider, defaultSearchSuggestionProvider)
-                is SearchEngineSource.Shortcut -> getSuggestionProviderForEngine(source.searchEngine)
-                is SearchEngineSource.None -> emptyList()
-            }
-            for (provider in searchProviders) {
+            for (provider in getSearchProviders(state.searchEngineSource)) {
                 if (allowNetworkSuggestions || provider is SearchActionProvider) add(provider)
             }
         }
     }
 
-    private fun handleDisplayShortcutsProviders() {
-        view.removeAllProviders()
-        providersInUse.clear()
-        providersInUse.add(shortcutsEnginePickerProvider)
-        view.addProviders(shortcutsEnginePickerProvider)
-    }
-
-    private fun getSuggestionProviderForEngine(engine: SearchEngine): List<AwesomeBar.SuggestionProvider> {
-        return searchSuggestionProviderMap.getOrPut(engine) {
+    private fun getSearchProviders(source: SearchEngineSource): List<AwesomeBar.SuggestionProvider> {
+        val engine = source.searchEngine ?: return emptyList()
+        return searchSuggestionProviderMap.getOrPut(source) {
             val components = activity.components
-            val primaryTextColor = activity.getColorFromAttr(android.R.attr.textColorPrimary)
-
-            val searchBitmap = getDrawable(activity, R.drawable.ic_round_search)!!.apply {
-                colorFilter = createBlendModeColorFilterCompat(primaryTextColor, SRC_IN)
-            }.toBitmap()
-
-            val engineForSpeculativeConnects = when (activity.browsingModeManager.mode) {
-                BrowsingMode.Normal -> components.engine
-                BrowsingMode.Private -> null
+            val temporary = source is SearchEngineSource.Shortcut
+            val searchUseCase = object : SearchUseCases.SearchUseCase {
+                override fun invoke(searchTerms: String, searchEngine: SearchEngine?, parentSessionId: String?) {
+                    interactor.onSearchTermsTapped(searchTerms, engine)
+                }
             }
 
             listOf(
                 SearchActionProvider(
                     searchEngine = engine,
                     store = components.store,
-                    searchUseCase = shortcutSearchUseCase,
-                    icon = searchBitmap
+                    searchUseCase = searchUseCase,
+                    icon = searchBitmap,
+                    showDescription = temporary,
                 ),
                 SearchSuggestionProvider(
                     engine,
-                    shortcutSearchUseCase,
+                    searchUseCase,
                     components.client,
-                    limit = 3,
+                    limit = if (temporary) 3 else 15,
                     mode = SearchSuggestionProvider.Mode.MULTIPLE_SUGGESTIONS,
                     icon = searchBitmap,
                     engine = engineForSpeculativeConnects,
+                    showDescription = temporary,
                     filterExactMatch = true,
-                    private = when (activity.browsingModeManager.mode) {
-                        BrowsingMode.Normal -> false
-                        BrowsingMode.Private -> true
-                    }
+                    private = isPrivate,
                 )
             )
         }

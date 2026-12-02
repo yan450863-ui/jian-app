@@ -45,6 +45,7 @@ class TabListViewHolder(
         }
 
         titleView.text = title
+        closeView.labelForTab(title)
 
         itemView.setOnClickListener {
             delegate.onTabSelected(tab)
@@ -79,6 +80,12 @@ internal fun tabGroupFill(isPrivate: Boolean) =
 
 internal fun tabGroupInk(isPrivate: Boolean) =
     if (isPrivate) R.color.jian_browser_private_ink else R.color.jian_browser_system_ink
+
+internal fun AppCompatImageButton.labelForTab(title: String) {
+    val label = context.getString(R.string.jian_tabs_close_named, title)
+    contentDescription = label
+    tooltipText = label
+}
 
 internal fun styleTabEntry(background: View, title: TextView, close: AppCompatImageButton, isPrivate: Boolean, selected: Boolean) {
     val context = background.context

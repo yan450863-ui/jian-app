@@ -2,10 +2,15 @@
 <resources>
     <string name="jian_playback_title">网页播放</string>
     <string name="jian_playback_searching">正在查找播放器…</string>
-    <string name="jian_playback_empty">暂无可控制的播放器。请先在网页开始播放。</string>
-    <string name="jian_playback_changed">播放器已变化，请重新打开网页播放。</string>
-    <string name="jian_playback_unavailable">暂时无法连接播放器，请重试。</string>
+    <string name="jian_playback_empty">暂无可控制的播放器</string>
+    <string name="jian_playback_changed">播放器已变化</string>
+    <string name="jian_playback_page_changed">已离开原网页</string>
+    <string name="jian_playback_unavailable">暂时无法连接播放器</string>
     <string name="jian_playback_unsupported">当前播放器无法执行此操作。</string>
+    <string name="jian_playback_processing">正在执行…</string>
+    <string name="jian_playback_refresh">刷新状态</string>
+    <string name="jian_playback_retry">重试</string>
+    <string name="jian_playback_close">关闭</string>
     <string name="jian_playback_play">播放</string>
     <string name="jian_playback_pause">暂停</string>
     <string name="jian_playback_backward">−10 秒</string>

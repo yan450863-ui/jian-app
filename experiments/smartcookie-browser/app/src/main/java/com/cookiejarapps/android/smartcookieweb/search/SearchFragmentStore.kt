@@ -48,11 +48,7 @@ sealed class SearchEngineSource {
  * @property defaultEngine The current default search engine (or null if none is available yet)
  * @property showSearchSuggestions Whether or not to show search suggestions from the search engine in the AwesomeBar
  * @property showSearchSuggestionsHint Whether or not to show search suggestions in private hint panel
- * @property showSearchShortcuts Whether or not to show search shortcuts in the AwesomeBar
- * @property areShortcutsAvailable Whether or not there are >=2 search engines installed
- * so to know to present users with certain options or not.
- * @property showSearchShortcutsSetting Whether the setting for showing search shortcuts is enabled
- * or disabled.
+ * @property searchEngines Engines available in the search input picker.
  * @property showClipboardSuggestions Whether or not to show clipboard suggestion in the AwesomeBar
  * @property showHistorySuggestions Whether or not to show history suggestions in the AwesomeBar
  * @property showBookmarkSuggestions Whether or not to show the bookmark suggestion in the AwesomeBar
@@ -64,11 +60,10 @@ data class SearchFragmentState(
     val searchTerms: String,
     val searchEngineSource: SearchEngineSource,
     val defaultEngine: SearchEngine?,
+    val searchEngines: List<SearchEngine>,
+    val isPrivate: Boolean,
     val showSearchSuggestions: Boolean,
     val showSearchSuggestionsHint: Boolean,
-    val showSearchShortcuts: Boolean,
-    val areShortcutsAvailable: Boolean,
-    val showSearchShortcutsSetting: Boolean,
     val showClipboardSuggestions: Boolean,
     val showHistorySuggestions: Boolean,
     val showBookmarkSuggestions: Boolean,
@@ -85,10 +80,13 @@ internal fun BrowserActivity.isPrivateSearch(tabId: String?): Boolean {
 fun createInitialSearchFragmentState(
     components: Components,
     tabId: String?,
-    pastedText: String?
+    pastedText: String?,
+    isPrivate: Boolean,
 ): SearchFragmentState {
     val tab = tabId?.let { components.store.state.findTab(it) }
     val url = tab?.content?.url.orEmpty()
+    val search = components.store.state.search
+    val engine = search.selectedOrDefaultSearchEngine(isPrivate)
 
     val shouldShowSearchSuggestions = true
 
@@ -96,13 +94,12 @@ fun createInitialSearchFragmentState(
         query = url,
         url = url,
         searchTerms = tab?.content?.searchTerms.orEmpty(),
-        searchEngineSource = SearchEngineSource.None,
-        defaultEngine = null,
+        searchEngineSource = engine.asDefaultSource(),
+        defaultEngine = engine,
+        searchEngines = search.pickerEngines(),
+        isPrivate = isPrivate,
         showSearchSuggestions = shouldShowSearchSuggestions,
         showSearchSuggestionsHint = false,
-        showSearchShortcuts = false,
-        areShortcutsAvailable = false,
-        showSearchShortcutsSetting = true,
         showClipboardSuggestions = true,
         showHistorySuggestions = true,
         showBookmarkSuggestions = true,
@@ -117,8 +114,7 @@ fun createInitialSearchFragmentState(
  */
 sealed class SearchFragmentAction : Action {
     data class SetShowSearchSuggestions(val show: Boolean) : SearchFragmentAction()
-    data class SearchShortcutEngineSelected(val engine: SearchEngine) : SearchFragmentAction()
-    data class ShowSearchShortcutEnginePicker(val show: Boolean) : SearchFragmentAction()
+    data class SearchShortcutEngineSelected(val engineId: String) : SearchFragmentAction()
     data class AllowSearchSuggestionsInPrivateModePrompt(val show: Boolean) : SearchFragmentAction()
     data class UpdateQuery(val query: String) : SearchFragmentAction()
 
@@ -133,13 +129,15 @@ sealed class SearchFragmentAction : Action {
  */
 private fun searchStateReducer(state: SearchFragmentState, action: SearchFragmentAction): SearchFragmentState {
     return when (action) {
-        is SearchFragmentAction.SearchShortcutEngineSelected ->
-            state.copy(
-                searchEngineSource = SearchEngineSource.Shortcut(action.engine),
-                showSearchShortcuts = false
-            )
-        is SearchFragmentAction.ShowSearchShortcutEnginePicker ->
-            state.copy(showSearchShortcuts = action.show && state.areShortcutsAvailable)
+        is SearchFragmentAction.SearchShortcutEngineSelected -> {
+            val engine = state.searchEngines.firstOrNull { it.id == action.engineId } ?: return state
+            val source = if (engine.id == state.defaultEngine?.id) {
+                state.defaultEngine.asDefaultSource()
+            } else {
+                SearchEngineSource.Shortcut(engine)
+            }
+            state.copy(searchEngineSource = source)
+        }
         is SearchFragmentAction.UpdateQuery ->
             state.copy(query = action.query)
         is SearchFragmentAction.AllowSearchSuggestionsInPrivateModePrompt ->
@@ -147,19 +145,25 @@ private fun searchStateReducer(state: SearchFragmentState, action: SearchFragmen
         is SearchFragmentAction.SetShowSearchSuggestions ->
             state.copy(showSearchSuggestions = action.show)
         is SearchFragmentAction.UpdateSearchState -> {
+            val engines = action.search.pickerEngines()
+            val defaultEngine = action.search.selectedOrDefaultSearchEngine(state.isPrivate)
+            val previousShortcut = state.searchEngineSource as? SearchEngineSource.Shortcut
+            val shortcut = engines.firstOrNull { it.id == previousShortcut?.searchEngine?.id }
             state.copy(
-                defaultEngine = action.search.selectedOrDefaultSearchEngine,
-                areShortcutsAvailable = action.search.searchEngines.size > 1,
-                showSearchShortcuts = state.url.isEmpty() &&
-                    state.showSearchShortcutsSetting &&
-                    action.search.searchEngines.size > 1,
-                searchEngineSource = if (state.searchEngineSource !is SearchEngineSource.Shortcut) {
-                    action.search.selectedOrDefaultSearchEngine?.let { SearchEngineSource.Default(it) }
-                        ?: SearchEngineSource.None
+                defaultEngine = defaultEngine,
+                searchEngines = engines,
+                searchEngineSource = if (shortcut != null && shortcut.id != defaultEngine?.id) {
+                    SearchEngineSource.Shortcut(shortcut)
                 } else {
-                    state.searchEngineSource
+                    defaultEngine.asDefaultSource()
                 }
             )
         }
     }
 }
+
+private fun SearchState.pickerEngines(): List<SearchEngine> =
+    (applicationSearchEngines + searchEngines).distinctBy { it.id }
+
+private fun SearchEngine?.asDefaultSource(): SearchEngineSource =
+    this?.let { SearchEngineSource.Default(it) } ?: SearchEngineSource.None

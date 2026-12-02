@@ -13,7 +13,6 @@ import androidx.core.graphics.contains
 import androidx.core.graphics.toPoint
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
-import androidx.navigation.findNavController
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.FakeTab
 import com.cookiejarapps.android.smartcookieweb.browser.SwipeGestureListener
@@ -25,7 +24,6 @@ import mozilla.components.browser.state.selector.getNormalOrPrivateTabs
 import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.store.BrowserStore
-import mozilla.components.feature.tabs.TabsUseCases
 import mozilla.components.support.ktx.android.view.getRectWithViewLocation
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarPosition
 import kotlin.math.abs
@@ -39,7 +37,7 @@ class ToolbarGestureHandler(
     private val tabPreview: FakeTab,
     private val toolbarLayout: View,
     private val store: BrowserStore,
-    private val selectTabUseCase: TabsUseCases.SelectTabUseCase
+    private val selectTab: (String) -> Unit,
 ) : SwipeGestureListener {
 
     private enum class GestureDirection {
@@ -61,6 +59,7 @@ class ToolbarGestureHandler(
     private val minimumFlingVelocity = ViewConfiguration.get(activity).scaledMinimumFlingVelocity
 
     private var gestureDirection = GestureDirection.LEFT_TO_RIGHT
+    private var swipeStartTabId: String? = null
 
     override fun onSwipeStarted(start: PointF, next: PointF): Boolean {
         val dx = next.x - start.x
@@ -78,6 +77,7 @@ class ToolbarGestureHandler(
             abs(dx) > touchSlop &&
             abs(dy) < abs(dx)
         ) {
+            swipeStartTabId = store.state.selectedTabId
             preparePreview(getDestination())
             true
         } else {
@@ -131,9 +131,13 @@ class ToolbarGestureHandler(
         velocityX: Float,
         velocityY: Float
     ) {
+        val sourceTabId = swipeStartTabId
+        swipeStartTabId = null
         val destination = getDestination()
-        if (destination is Destination.Tab && isGestureComplete(velocityX)) {
-            animateToNextTab(destination.tab)
+        if (sourceTabId != null && store.state.selectedTabId == sourceTabId &&
+            destination is Destination.Tab && isGestureComplete(velocityX)
+        ) {
+            animateToNextTab(sourceTabId, destination.tab.id)
         } else {
             animateCanceledGesture(velocityX)
         }
@@ -214,7 +218,7 @@ class ToolbarGestureHandler(
         }
     }
 
-    private fun animateToNextTab(tab: TabSessionState) {
+    private fun animateToNextTab(sourceTabId: String, targetTabId: String) {
         val browserFinalXCoordinate: Float = when (gestureDirection) {
             GestureDirection.RIGHT_TO_LEFT -> -windowWidth.toFloat() - previewOffset
             GestureDirection.LEFT_TO_RIGHT -> windowWidth.toFloat() + previewOffset
@@ -224,14 +228,16 @@ class ToolbarGestureHandler(
             doOnEnd {
                 contentLayout.translationX = 0f
 
-                val currentTab = store.state.selectedTab ?: return@doOnEnd
-                if(currentTab.content.url == "about:homepage" && tab.content.url != "about:homepage") {
-                    activity.findNavController(R.id.container).navigate(R.id.browserFragment)
-                } else if(tab.content.url == "about:homepage" && currentTab.content.url != "about:homepage") {
-                    activity.findNavController(R.id.container).navigate(R.id.homeFragment)
+                val state = store.state
+                val source = state.selectedTab
+                if (!contentLayout.isAttachedToWindow || !contentLayout.hasWindowFocus() || source?.id != sourceTabId ||
+                    state.tabs.none { it.id == targetTabId && it.content.private == source.content.private }
+                ) {
+                    tabPreview.isVisible = false
+                    return@doOnEnd
                 }
 
-                selectTabUseCase(tab.id)
+                selectTab(targetTabId)
 
                 val shortAnimationDuration =
                     activity.resources.getInteger(android.R.integer.config_shortAnimTime)

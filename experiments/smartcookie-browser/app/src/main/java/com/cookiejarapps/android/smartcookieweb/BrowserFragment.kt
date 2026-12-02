@@ -32,15 +32,16 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler {
 
         val context = requireContext()
         val components = context.components
+        val browser = requireActivity() as BrowserActivity
 
         binding.gestureLayout.addGestureListener(
             ToolbarGestureHandler(
-                activity = requireActivity(),
+                activity = browser,
                 contentLayout = binding.browserLayout,
                 tabPreview = binding.tabPreview,
                 toolbarLayout = browserToolbarView.view,
                 store = components.store,
-                selectTabUseCase = components.tabsUseCases.selectTab
+                selectTab = browser::showJianTab,
             )
         )
 

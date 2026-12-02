@@ -1,16 +1,14 @@
 package com.cookiejarapps.android.smartcookieweb.search.toolbar
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import androidx.annotation.VisibleForTesting
+import androidx.core.view.updateLayoutParams
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import mozilla.components.browser.toolbar.BrowserToolbar
-import mozilla.components.browser.state.search.SearchEngine
-import mozilla.components.support.ktx.android.view.hideKeyboard
 import com.cookiejarapps.android.smartcookieweb.search.SearchFragmentState
 
 interface ToolbarInteractor {
@@ -33,14 +31,12 @@ class ToolbarView(
 
     @VisibleForTesting
     internal var isInitialized = false
-    private var displayedEngine: SearchEngine? = null
 
     init {
         view.apply {
             editMode()
 
             setOnUrlCommitListener {
-                hideKeyboard()
                 interactor.onUrlCommitted(it)
                 false
             }
@@ -58,6 +54,10 @@ class ToolbarView(
             edit.setUrlBackground(ColorDrawable(Color.TRANSPARENT))
             findViewById<View>(R.id.mozac_browser_toolbar_edit_url_view).importantForAccessibility =
                 View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            findViewById<View>(R.id.mozac_browser_toolbar_clear_view).updateLayoutParams {
+                width = JianChromeStyle.dp(context, 48)
+                height = width
+            }
 
             private = isPrivate
 
@@ -92,25 +92,6 @@ class ToolbarView(
 
             view.editMode()
             isInitialized = true
-        }
-
-        val searchEngine = searchState.searchEngineSource.searchEngine
-
-        if (searchEngine != null && searchEngine !== displayedEngine) {
-            val iconSize =
-                context.resources.getDimensionPixelSize(R.dimen.icon_width)
-
-            val scaledIcon = Bitmap.createScaledBitmap(
-                searchEngine.icon,
-                iconSize,
-                iconSize,
-                true
-            )
-
-            val icon = BitmapDrawable(context.resources, scaledIcon)
-
-            view.edit.setIcon(icon, searchEngine.name)
-            displayedEngine = searchEngine
         }
     }
 }

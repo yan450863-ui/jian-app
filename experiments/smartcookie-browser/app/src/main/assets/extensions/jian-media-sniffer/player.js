@@ -61,9 +61,10 @@
         target.media.srcObject !== target.stream) return {error: "changed"};
     const media = target.media;
     try {
-      if (message.command === "toggle") {
+      if (message.command === "play") {
         if (media.paused || media.ended) await media.play();
-        else media.pause();
+      } else if (message.command === "pause") {
+        if (!media.paused) media.pause();
       } else if (message.command === "rate" && [0.75, 1, 1.25, 1.5, 2].includes(message.value)) {
         media.playbackRate = message.value;
       } else if (message.command === "seek" && [-10, 10].includes(message.value)) {
