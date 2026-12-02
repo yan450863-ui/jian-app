@@ -10,7 +10,7 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 | --- | --- |
 | 简应用 1.5 / Jian App 1.5 | [手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-app-1.5.apk) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
-| 简浏览器 2.15 / Jian Browser 2.15 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.15/jian-browser-2.15-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.15/jian-browser-2.15-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.15) |
+| 简浏览器 2.18 / Jian Browser 2.18 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18) |
 
 ### 单独下载模块 / Individual modules
 
@@ -34,7 +34,11 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 2. Go to **Module Manager (模块管理器) → Import ZIP (导入 ZIP)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
 3. Install Jian Browser separately if needed. Cloud services handle sign-in, access codes, and permissions on their own pages. Downloads available only through a provider's official app cannot be handed off.
 
-[简应用 1.5 版本说明 / Jian App 1.5 release notes](RELEASE_NOTES.md) · [简应用 1.5 校验值 / Jian App 1.5 checksums](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/SHA256.txt) · [简浏览器 2.15 校验值 / Jian Browser 2.15 checksums](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.15/SHA256.txt)
+简浏览器从 2.18 开始可在「设置 → 关于 → 检查更新」获取新版。首次升级至 2.18 需手动安装。
+
+Starting with Jian Browser 2.18, use **Settings → About → Check for updates**. Install 2.18 manually once to enable this feature.
+
+[简应用 1.5 版本说明 / Jian App 1.5 release notes](RELEASE_NOTES.md) · [简应用 1.5 校验值 / Jian App 1.5 checksums](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/SHA256.txt) · [简浏览器 2.18 校验值 / Jian Browser 2.18 checksums](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/SHA256.txt)
 
 简浏览器源码和构建说明 / Jian Browser source and build instructions: [experiments/smartcookie-browser](experiments/smartcookie-browser/README.md).
 

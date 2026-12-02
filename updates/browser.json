@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "versionCode": 43,
+  "versionName": "2.18",
+  "assets": {
+    "x86_64": {
+      "size": 154096755,
+      "sha256": "c983a2f3d878d8bacc19696657a792b4a51e5d558a22f5401ef8139c79279835"
+    },
+    "arm64-v8a": {
+      "size": 146869021,
+      "sha256": "a67184fcdc2822dd86fa8a2e02468d7c1b05370b120c133c348495dfd89ecd02"
+    }
+  }
+}
