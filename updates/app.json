@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "versionCode": 35,
-  "versionName": "1.7",
-  "tag": "app-v1.7",
-  "notes": "新增 GitHub 在线更新、增量补丁和 ADB 无线授权。",
+  "versionCode": 36,
+  "versionName": "1.7.1",
+  "tag": "app-v1.7.1",
+  "notes": "优化 GitHub 在线更新的网络兼容性；增加了官方 API 备用入口。",
   "apk": {
-    "size": 14263832,
-    "sha256": "3877526a185a5c3d813813d5ce2d450d2a808682292cf013c835a3b87041956a"
+    "size": 14264084,
+    "sha256": "d5c2889daeacab23cde0f76750411568410c579209f8b8fbfdd69fc56702bf7b"
   },
   "patches": [
     {
-      "fromVersionCode": 34,
-      "baseSha256": "a6de2c53075de2c784a3a2adf742555668e89827f1d749516f305a5b46d45c0e",
-      "size": 9103288,
-      "sha256": "45be1680fcbed7fea1d95eca412e4f0571db5e3161c21b90040c0739d4991171"
+      "fromVersionCode": 35,
+      "baseSha256": "3877526a185a5c3d813813d5ce2d450d2a808682292cf013c835a3b87041956a",
+      "size": 702354,
+      "sha256": "4d6a8452d259bc5fd2abdd219a00cdb2e90a201b2246f61c3bcd83979371592a"
     }
   ]
 }
