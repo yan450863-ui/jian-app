@@ -57,6 +57,8 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         importButton = importAction("导入 ZIP", R.drawable.ic_m3_archive, false, this::pick);
         ToolUi.add(this, page, folderButton, 0);
         ToolUi.add(this, page, importButton, 8);
+        ToolUi.add(this, page, ToolUi.button(this, "我的模块", () ->
+                startActivity(new Intent(this, PersonalModulesActivity.class))), 8);
         ToolUi.add(this, page, ToolUi.subtitle(this, ModuleFolderScanner.SCOPE), 8);
         state = ToolUi.status(this, session.message);
         ToolUi.add(this, page, state, 12);

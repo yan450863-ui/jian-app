@@ -58,6 +58,8 @@ public final class JianSettingsActivity extends Activity {
         row(app, R.drawable.ic_ui_modules, "模块管理", null, JianV3.VIDEO_FILL, JianV3.VIDEO_INK,
                 () -> startActivity(new Intent(this, ModuleManagerActivity.class)));
         row(app, R.drawable.ic_ui_lock, "权限管理", null, JianV3.DOCUMENT_FILL, JianV3.DOCUMENT_INK, this::systemDetails);
+        row(app, R.drawable.ic_ui_link, "ADB 无线授权", null, JianV3.DOCUMENT_FILL, JianV3.DOCUMENT_INK,
+                () -> startActivity(new Intent(this, WirelessAdbActivity.class)));
         row(app, R.drawable.ic_m3_folder, "文件管理权限等级", null, JianV3.FILES_FILL, JianV3.FILES_INK,
                 () -> StorageLevels.choose(this));
 
@@ -78,6 +80,8 @@ public final class JianSettingsActivity extends Activity {
         }
 
         LinearLayout about = group(page, 16);
+        row(about, R.drawable.ic_ui_refresh, "应用更新", null, JianV3.DOWNLOAD_FILL, JianV3.DOWNLOAD_INK,
+                () -> startActivity(new Intent(this, AppUpdateActivity.class)));
         row(about, R.drawable.ic_ui_info, "关于简应用", "版本 " + version(), JianV3.DOCUMENT_FILL, JianV3.DOCUMENT_INK, this::about);
         setContentView(root);
     }

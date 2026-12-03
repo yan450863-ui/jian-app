@@ -2,6 +2,8 @@
  <permission android:name="cn.jianapp.permission.USE_CAPABILITIES" android:protectionLevel="signature" />
  <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
  <uses-permission android:name="android.permission.INTERNET" />
+ <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+ <queries><package android:name="moe.shizuku.privileged.api" /></queries>
  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
  <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -16,11 +18,18 @@
   <provider android:name="cn.jianapp.ecosystem.AutomationTaskProvider" android:authorities="${applicationId}.automation.tasks" android:exported="true" />
   <provider android:name="cn.jianapp.ecosystem.AutomationOutputProvider" android:authorities="${applicationId}.automation.outputs" android:exported="false" android:grantUriPermissions="true" />
   <provider android:name="cn.jianapp.ecosystem.TaskInputProvider" android:authorities="${applicationId}.ecosystem.inputs" android:exported="false" android:grantUriPermissions="true" />
+  <provider android:name="cn.jianapp.UpdateFileProvider" android:authorities="${applicationId}.updatefiles" android:exported="false" android:grantUriPermissions="true">
+   <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/jian_update_paths" />
+  </provider>
+  <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
   <activity android:name="cn.jianapp.HomeActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
   <activity android:name="cn.jianapp.FileManagerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
   <activity android:name="cn.jianapp.DeviceDirectoryActivity" android:exported="false" />
   <activity android:name="cn.jianapp.JianSettingsActivity" android:exported="false" />
+  <activity android:name="cn.jianapp.AppUpdateActivity" android:exported="false" android:configChanges="orientation|screenSize" />
+  <activity android:name="cn.jianapp.WirelessAdbActivity" android:exported="false" />
   <activity android:name="cn.jianapp.ModuleManagerActivity" android:exported="false" android:configChanges="orientation|screenSize" />
+  <activity android:name="cn.jianapp.PersonalModulesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
   <activity android:name="cn.jianapp.CloudShareActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
   <activity android:name="com.simpleplayer.app.PlayerActivity" android:exported="false" android:theme="@style/Theme.SimplePlayback" />
   <activity android:name="com.simpleplayer.app.MusicLibraryActivity" android:exported="false" android:theme="@style/Theme.SimplePlayback" />

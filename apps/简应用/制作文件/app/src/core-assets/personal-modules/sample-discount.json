@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "user.discount",
+  "name": "折扣计算器",
+  "description": "输入原价和减价百分比。减价 20% 时填写 20。",
+  "version": 1,
+  "fields": [
+    {"id": "price", "label": "原价", "type": "number"},
+    {"id": "discount", "label": "减价百分比", "type": "number"}
+  ],
+  "action": {"op": "percent_off"}
+}

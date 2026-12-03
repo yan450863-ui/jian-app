@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 apply from: rootProject.file('module-base.gradle')
 android {
- defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 33; versionName '1.5'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
+ defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 35; versionName '1.7'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
  sourceSets {
   main { java.srcDirs=['src/main/java']; assets.srcDirs=['src/host/assets','src/core-assets']; jniLibs.srcDirs=[];res.srcDirs=[] }
   debug { java.srcDir rootProject.file('../../../shared/android-ui/examples') }
@@ -14,6 +14,11 @@ dependencies { implementation project(':module-archive') }
 dependencies { implementation project(':module-apk') }
 dependencies { implementation project(':module-pdf') }
 dependencies { implementation project(':module-documents'); implementation project(':module-video'); implementation project(':module-bili') }
+dependencies {
+ implementation 'org.apache.commons:commons-compress:1.28.0'
+ implementation 'dev.rikka.shizuku:api:13.1.5'
+ implementation 'dev.rikka.shizuku:provider:13.1.5'
+}
 android.sourceSets.androidTest.java.srcDirs += [
     project(':module-archive').file('tests/device/cn'),
     project(':module-archive').file('tests/androidSafety/cn')
