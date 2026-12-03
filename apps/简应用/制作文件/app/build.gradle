@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 apply from: rootProject.file('module-base.gradle')
 android {
- defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 35; versionName '1.7'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
+ defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 36; versionName '1.7.1'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
  sourceSets {
   main { java.srcDirs=['src/main/java']; assets.srcDirs=['src/host/assets','src/core-assets']; jniLibs.srcDirs=[];res.srcDirs=[] }
   debug { java.srcDir rootProject.file('../../../shared/android-ui/examples') }

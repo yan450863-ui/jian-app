@@ -12,6 +12,7 @@ import java.util.Map;
 
 final class AppUpdateFeed {
     static final String URL = "https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/app.json";
+    static final String API_URL = "https://api.github.com/repos/yan450863-ui/jian-app/contents/updates/app.json?ref=main";
     private static final String RELEASE = "https://github.com/yan450863-ui/jian-app/releases/download/";
     static final long MAX_APK = 48L * 1024 * 1024;
 

@@ -8,7 +8,7 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 
 | 项目 / Item | 下载 / Download |
 | --- | --- |
-| 简应用 1.7 / Jian App 1.7 | [手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7/jian-app-1.7.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7) |
+| 简应用 1.7.1 / Jian App 1.7.1 | [手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.1/jian-app-1.7.1.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.1) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
 | 简浏览器 2.18 / Jian Browser 2.18 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18) |
 

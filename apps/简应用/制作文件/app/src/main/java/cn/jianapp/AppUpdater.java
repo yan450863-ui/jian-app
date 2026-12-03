@@ -35,7 +35,21 @@ final class AppUpdater {
     private AppUpdater() { }
 
     static AppUpdateFeed check() throws IOException {
-        HttpURLConnection connection = open(AppUpdateFeed.URL);
+        try {
+            return checkFeed(AppUpdateFeed.URL);
+        } catch (IOException first) {
+            if (Thread.currentThread().isInterrupted()) throw first;
+            try {
+                return checkFeed(AppUpdateFeed.API_URL);
+            } catch (IOException second) {
+                second.addSuppressed(first);
+                throw second;
+            }
+        }
+    }
+
+    private static AppUpdateFeed checkFeed(String address) throws IOException {
+        HttpURLConnection connection = open(address, true);
         try (InputStream in = body(connection); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             copy(in, out, MAX_FEED, null);
             return AppUpdateFeed.parse(new String(out.toByteArray(), StandardCharsets.UTF_8));
@@ -179,21 +193,31 @@ final class AppUpdater {
     }
 
     private static HttpURLConnection open(String address) throws IOException {
+        return open(address, false);
+    }
+
+    private static HttpURLConnection open(String address, boolean feed) throws IOException {
         URL url = new URL(address);
         for (int i = 0; i < 6; i++) {
             ApkDelta.checkInterrupted();
             String host = url.getHost();
+            boolean contentsApi = feed && url.toString().equals(AppUpdateFeed.API_URL);
             if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo() != null
                     || (url.getPort() != -1 && url.getPort() != 443)
                     || !(host.equals("github.com") || host.equals("raw.githubusercontent.com")
-                    || host.equals("release-assets.githubusercontent.com") || host.equals("objects.githubusercontent.com"))) {
+                    || host.equals("release-assets.githubusercontent.com") || host.equals("objects.githubusercontent.com")
+                    || contentsApi)) {
                 throw new IOException("更新地址不属于 GitHub 发布渠道。");
             }
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
             connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(25_000);
+            connection.setConnectTimeout(feed ? 4_000 : 10_000);
+            connection.setReadTimeout(feed ? 8_000 : 25_000);
             connection.setUseCaches(false);
+            if (contentsApi) {
+                connection.setRequestProperty("Accept", "application/vnd.github.raw+json");
+                connection.setRequestProperty("User-Agent", "JianApp-Update");
+            }
             try {
                 int status = connection.getResponseCode();
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
