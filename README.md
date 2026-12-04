@@ -10,7 +10,7 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 | --- | --- |
 | 简应用 1.7.4 / Jian App 1.7.4 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.4/jian-app-1.7.4.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.4) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.4/SHA256.txt) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
-| 简浏览器 2.20 / Jian Browser 2.20 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.20/jian-browser-2.20-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.20/jian-browser-2.20-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.20) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.20/SHA256.txt) |
+| 简浏览器 2.21 / Jian Browser 2.21 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/jian-browser-2.21-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/jian-browser-2.21-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/SHA256.txt) |
 
 ### 单独下载模块 / Individual modules
 
@@ -34,9 +34,9 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 2. Go to **Module Manager (模块管理器) → Import ZIP (导入 ZIP)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
 3. Install Jian Browser separately if needed. Cloud services handle sign-in, access codes, and permissions on their own pages. Downloads available only through a provider's official app cannot be handed off.
 
-简浏览器 2.20 沿用 SugarDot 2.7.0 的发行证书，可从同签名 2.19 覆盖升级，也可在「设置 → 关于 → 检查更新」查看新版。2.18 历史公开版和旧证书联调包不能原位升级；首次切换前请保留旧安装、备份能导出的数据。[简浏览器 2.18 历史发行](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)
+简浏览器 2.21 沿用 SugarDot 2.7.0 的发行证书，可从同签名 2.19 或 2.20 覆盖升级，也可在「设置 → 关于 → 检查更新」查看新版。2.18 历史公开版和旧证书联调包不能原位升级；首次切换前请保留旧安装、备份能导出的数据。[简浏览器 2.18 历史发行](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)
 
-Jian Browser 2.20 uses the SugarDot 2.7.0 release certificate and can upgrade a same-signed 2.19 build in place. Use **Settings → About → Check for updates** to check for a newer release. Older public and integration builds signed with other certificates cannot be upgraded in place. Keep the old installation and back up exportable data before migrating.
+Jian Browser 2.21 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19 or 2.20 builds in place. Use **Settings → About → Check for updates** to check for a newer release. Older public and integration builds signed with other certificates cannot be upgraded in place. Keep the old installation and back up exportable data before migrating.
 
 [简应用 1.5 版本说明 / Jian App 1.5 release notes](RELEASE_NOTES.md) · [简应用 1.5 校验值 / Jian App 1.5 checksums](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/SHA256.txt)
 
@@ -47,9 +47,9 @@ Jian Browser 2.20 uses the SugarDot 2.7.0 release certificate and can upgrade a 
 - [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [发行列表 / Releases](https://github.com/yan450863-ui/SugarDot/releases)：Android AI Agent，支持自选模型、项目文件与任务操作。An Android AI agent for your choice of model, project files, and tasks.
 - [简应用发行页 / Jian App releases](https://github.com/yan450863-ui/jian-app/releases?q=app-v)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
 
-简浏览器可独立使用，支持从媒体嗅探打开 M3U8 播放器，使用画中画并选择可用清晰度。多应用联通需要兼容版本、匹配签名和相应授权。SugarDot 可打开独立后台任务标签；未指定网址时创建空白页。读取已有普通标签需要用户选择，受控点击仍需确认。
+简浏览器可独立使用，支持从媒体嗅探打开 M3U8 播放器，使用画中画、选择可用清晰度和在可定位点播前后跳 10 秒。多应用联通需要兼容版本、匹配签名和相应授权。SugarDot 可打开独立后台任务标签；未指定网址时创建空白页。读取已有普通标签需要用户选择，受控点击仍需确认。
 
-Jian Browser works independently, including M3U8 playback from media detection, picture-in-picture, and quality selection when available. Direct integration requires compatible builds, matching signatures, and user authorization. SugarDot can open a separate background task tab, including a blank tab when no URL is supplied. Reading an existing normal tab requires explicit selection, and controlled clicks still require confirmation.
+Jian Browser works independently, with M3U8 playback from media detection, picture-in-picture, quality selection when available, and 10-second skips in seekable on-demand streams. Direct integration requires compatible builds, matching signatures, and user authorization. SugarDot can open a separate background task tab, including a blank tab when no URL is supplied. Reading an existing normal tab requires explicit selection, and controlled clicks still require confirmation.
 
 ### 简应用配套应用 / Jian App companion apps
 
