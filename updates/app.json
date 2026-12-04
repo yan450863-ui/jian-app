@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "versionCode": 38,
-  "versionName": "1.7.3",
-  "tag": "app-v1.7.3",
-  "notes": "文件管理器通过已授权的 Shizuku ADB 打开系统根目录。手机存储与授权目录支持移动普通文件。本次提供完整安装包。",
+  "versionCode": 39,
+  "versionName": "1.7.4",
+  "tag": "app-v1.7.4",
+  "notes": "本版使用 SugarDot 2.7.0 发行证书。已装同证书版本可直接更新。旧公开签名版及使用旧生态证书的联通包无法覆盖，请先查阅 GitHub 发行页的首次迁移说明。本次提供完整安装包。",
   "apk": {
-    "size": 14288332,
-    "sha256": "e4c4f0c54b809c441bf3f9546c9c700447552ec9d74c9b73fd1d0f19dadd6799"
+    "size": 14289120,
+    "sha256": "3510d3c0348693b2691da398e6f93bec0b78c6c268831f4bc6bff6cc348d5b91"
   },
   "patches": []
 }
