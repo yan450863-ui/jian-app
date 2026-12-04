@@ -23,6 +23,8 @@ public final class AutomationGatewayActivity extends Activity {
     private volatile boolean dispatching;
     private volatile boolean delivered;
     private Request prepared;
+    private boolean offerFullAccess;
+    private volatile boolean selectedFullAccess;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,13 +37,14 @@ public final class AutomationGatewayActivity extends Activity {
         submit(() -> {
             caller = AutomationCaller.verify(this);
             AutomationAccess access = new AutomationAccess(this);
+            if (!AutomationProtocol.STATUS.equals(call.method) && !admissionOpen()) return;
             if (Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(call.capabilityId) && !access.sameSignature(caller)) {
                 finishError("UNAUTHORIZED", "公开附件入口仅供同签名的生态应用使用"); return;
             }
             if (AutomationProtocol.LIST.equals(call.method)) {
                 if (access.allows(caller, AutomationProtocol.CATALOG_SCOPE)) listTools();
                 else consent("读取工具目录", "读取简应用当前模块及能力说明，不会读取文件内容。", () -> {
-                    submit(() -> { fresh(); access.grant(caller, AutomationProtocol.CATALOG_SCOPE); listTools(); });
+                    submit(() -> { fresh(); if (!admissionOpen()) return; access.grant(caller, AutomationProtocol.CATALOG_SCOPE); listTools(); });
                 });
             } else if (AutomationProtocol.AUTHORIZE.equals(call.method)) {
                 Capability capability = findCapability();
@@ -49,11 +52,14 @@ public final class AutomationGatewayActivity extends Activity {
                 boolean delegatedDownload = cn.jianapp.BuildConfig.ECOSYSTEM_INTEGRATION
                         && Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(call.capabilityId)
                         && PublicDownloadProvider.DOT.equals(caller.packageName);
+                if (access.allows(caller, call.capabilityId)) { finishAuthorization(access); return; }
+                offerFullAccess = delegatedDownload;
                 consent(capability.specification.title, capability.specification.description
                         + (delegatedDownload ? "\n\n授权后，每次在 SugarDot 确认下载，简应用才会在后台下载该公开附件。"
                                 : "\n\n授权后可查询或取消本应用发起的任务。每次执行仍须确认具体内容。"), () -> submit(() -> {
-                    fresh(); access.grant(caller, call.capabilityId);
-                    finishResult(AutomationCodec.envelope(call.requestId, "OK", "已授权，有效期24小时"), null, true);
+                    fresh(); if (!admissionOpen()) return;
+                    access.grant(caller, call.capabilityId, selectedFullAccess && delegatedDownload);
+                    finishAuthorization(access);
                 }));
             } else if (!access.allows(caller, call.capabilityId)) {
                 finishError("AUTHORIZATION_REQUIRED", "请先授权该能力");
@@ -67,6 +73,7 @@ public final class AutomationGatewayActivity extends Activity {
                 String name = resources.label(uri);
                 confirmBinding(name, role, () -> submit(() -> {
                     fresh();
+                    if (!admissionOpen()) return;
                     String reference = resources.bind(caller, call.capabilityId, uri, role);
                     Map<String, Object> body = AutomationCodec.envelope(call.requestId, "OK", "资源已绑定，仅供本次能力授权使用");
                     body.put("resource", Map.of("id", reference, "role", role, "name", name));
@@ -95,7 +102,8 @@ public final class AutomationGatewayActivity extends Activity {
                     ParameterSpec parameter = capability.specification.parameters.get(entry.getKey());
                     summary += "\n" + entry.getKey() + "：" + (parameter.sensitive ? "已提供（敏感值不显示）" : display(entry.getValue(), 255));
                 }
-                confirmCall(capability.specification.title, summary);
+                if (access.fullAccess(caller, call.capabilityId)) dispatch();
+                else confirmCall(capability.specification.title, summary);
             } else {
                 prepared = Request.task(call.requestId, AutomationProtocol.STATUS.equals(call.method)
                         ? Protocol.STATUS : Protocol.CANCEL, call.capabilityId, call.taskId);
@@ -107,6 +115,18 @@ public final class AutomationGatewayActivity extends Activity {
     private Capability findCapability() {
         Response result = CapabilityCenter.get(this).dispatchVerified(this, caller.taskOwner(), Request.get(call.requestId, call.capabilityId), true);
         return result.errorCode == ErrorCode.OK && !result.capabilities.isEmpty() ? result.capabilities.get(0) : null;
+    }
+
+    private boolean admissionOpen() {
+        if (cn.jianapp.MultiAppLinks.enabled(this)) return true;
+        finishError("LINK_DISABLED", "多应用联通已关闭，请在设置中开启"); return false;
+    }
+
+    private void finishAuthorization(AutomationAccess access) {
+        Map<String, Object> result = AutomationCodec.envelope(call.requestId, "OK", "授权在有效期内复用，可在管理授权中撤销");
+        result.put("expiresAt", access.expiresAt(caller, call.capabilityId));
+        result.put("requiresConfirmation", !access.fullAccess(caller, call.capabilityId));
+        finishResult(result, null, true);
     }
 
     private void listTools() throws Exception {
@@ -123,6 +143,7 @@ public final class AutomationGatewayActivity extends Activity {
     private void dispatch() throws Exception {
         fresh();
         if (isFinishing() || isDestroyed()) return;
+        if (!Protocol.STATUS.equals(prepared.method) && !admissionOpen()) return;
         if (!new AutomationAccess(this).allows(caller, call.capabilityId)) { finishError("AUTHORIZATION_REQUIRED", "授权已到期或撤销"); return; }
         if (prepared.resources != null) prepared = resolveRequest(findCapability()); // Recheck all references at admission.
         if (Protocol.START.equals(prepared.method) && !UriAccessPolicy.mayRead(this, caller.uriOwner(), prepared)) {
@@ -179,6 +200,14 @@ public final class AutomationGatewayActivity extends Activity {
             addText(page, caller.label + "\n" + caller.packageName, 16);
             addText(page, detail, 15);
             addText(page, "有效期24小时，可在“设置 → AI 与自动化”撤销。", 14);
+            if (offerFullAccess) {
+                android.widget.CheckBox full = new android.widget.CheckBox(this);
+                full.setText("完全访问：授权期内免逐次确认公开附件下载"); full.setTextColor(JianUi.TEXT);
+                full.setMinHeight(JianUi.dp(this, 48)); full.setMinimumHeight(JianUi.dp(this, 48));
+                full.setOnCheckedChangeListener((button, checked) -> selectedFullAccess = checked);
+                JianUi.add(this, page, full, 12);
+                addText(page, "仅允许同签名 SugarDot 使用这项能力；不授予文件、登录凭据或其他工具权限。默认仍每次确认。", 13);
+            }
             addAction(page, "允许24小时", () -> { busy("保存授权…"); approved.run(); });
             addAction(page, "拒绝", () -> finishError("DENIED", "用户未授权"));
         });

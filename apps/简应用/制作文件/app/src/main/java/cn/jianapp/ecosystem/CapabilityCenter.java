@@ -114,6 +114,9 @@ public final class CapabilityCenter {
             if (caller == null) return Response.error(0, null, ErrorCode.UNAUTHORIZED, "调用方未经验证");
             // Legacy IPC never accepts raw multi-resource URIs. Automation resolves owner-bound references first.
             boolean hostUi = caller.uid == Process.myUid() && application.getPackageName().equals(caller.packageName);
+            if (!hostUi && request != null && (Protocol.START.equals(request.method) || Protocol.CANCEL.equals(request.method))
+                    && !cn.jianapp.MultiAppLinks.enabled(application))
+                return Response.error(1, request.requestId, ErrorCode.CAPABILITY_UNAVAILABLE, "多应用联通已关闭");
             if (request != null && request.resources != null && !(hostUi ? UriAccessPolicy.mayUseResources(application, request.resources)
                     : resourceCaller != null && UriAccessPolicy.callerMayUseResources(application, resourceCaller, request.resources))) {
                 return Response.error(1, request.requestId, ErrorCode.URI_PERMISSION_DENIED, "文件或目标目录授权不可用");
@@ -278,6 +281,8 @@ public final class CapabilityCenter {
         try { request = CapabilityTools.startRequest(capability, id, args); }
         catch (IllegalArgumentException invalid) { return Response.error(1, id, ErrorCode.INVALID_INPUT, "公开附件参数无效"); }
         synchronized (transaction) {
+            if (!cn.jianapp.MultiAppLinks.enabled(application))
+                return Response.error(1, id, ErrorCode.CAPABILITY_UNAVAILABLE, "多应用联通已关闭");
             ensureStorage();
             CapabilityRegistry registry = new CapabilityRegistry();
             cn.jianapp.downloader.DownloadCapabilityHandler handler = new cn.jianapp.downloader.DownloadCapabilityHandler(application, true);

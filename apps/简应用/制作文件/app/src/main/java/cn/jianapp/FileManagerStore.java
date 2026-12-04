@@ -124,6 +124,33 @@ final class FileManagerStore {
 
     Location root(Uri tree) { return new Location(tree, Collections.singletonList(DocumentsContract.getTreeDocumentId(tree))); }
 
+    void edit(Listing source, Entry item, String value, boolean directory) throws IOException {
+        String name = PhoneFileActions.name(value);
+        Listing current = load(source.location, false, null);
+        if (!current.writable || !source.names.equals(current.names)) throw new IOException("目录或写入授权已改变。");
+        for (Entry entry : current.entries) if (nameKey(entry.name).equals(nameKey(name))
+                && (item == null || !item.id.equals(entry.id))) throw new IOException("已有同名项，未覆盖。");
+        try {
+            if (item == null) {
+                if (!current.directory.supports(Document.FLAG_DIR_SUPPORTS_CREATE)) throw new IOException("此目录不支持新建。");
+                Uri created = DocumentsContract.createDocument(resolver, source.location.uri(),
+                        directory ? Document.MIME_TYPE_DIR : "application/octet-stream", name);
+                String id = returnedId(created, source.location);
+                Entry added = children(source.location.tree, source.location.id(), null).get(id);
+                if (added == null || !name.equals(added.name)) throw new IOException("新建结果未确认，请刷新目录检查。");
+            } else {
+                Entry before = current.entries.stream().filter(e -> e.id.equals(item.id)).findFirst().orElse(null);
+                if (before == null || !item.sameSnapshot(before) || !before.supports(Document.FLAG_SUPPORTS_RENAME))
+                    throw new IOException("文件已改变或不支持重命名。");
+                Uri renamed = DocumentsContract.renameDocument(resolver, source.location.document(item.id), name);
+                String id = returnedId(renamed, source.location);
+                Entry after = children(source.location.tree, source.location.id(), null).get(id);
+                if (after == null || !name.equals(after.name)) throw new IOException("重命名结果未确认，请刷新目录检查。");
+            }
+        } catch (IOException failure) { throw failure; }
+        catch (Exception failure) { throw new IOException("操作结果未确认，请刷新目录检查。", failure); }
+    }
+
     Listing load(Location location, boolean fallback, CancellationSignal signal) throws IOException {
         if (!grant(location.tree, false)) throw new IOException("目录授权已失效，请重新选择文件夹。");
         if (location.ids.isEmpty() || !root(location.tree).id().equals(location.ids.get(0)))

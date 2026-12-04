@@ -61,6 +61,8 @@ public final class PublicDownloadProvider extends ContentProvider {
         if (uid != caller.uid || !access.sameSignature(caller)
                 || context.getPackageManager().checkPermission(Protocol.PERMISSION, DOT) != PackageManager.PERMISSION_GRANTED)
             return reply(call.requestId, "UNAUTHORIZED", "调用方身份无效");
+        if (!cn.jianapp.MultiAppLinks.enabled(context))
+            return reply(call.requestId, "LINK_DISABLED", "多应用联通已关闭");
         if (!access.allows(caller, call.capabilityId))
             return reply(call.requestId, "AUTHORIZATION_REQUIRED", "请先在简应用授权公开附件下载");
         Response result = CapabilityCenter.get(context).enqueueConfirmedDownload(caller, call.requestId, call.arguments);

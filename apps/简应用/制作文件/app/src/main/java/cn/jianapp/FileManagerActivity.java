@@ -18,6 +18,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Parcelable;
+import android.os.Environment;
+import android.os.StatFs;
 import android.text.Editable;
 import android.text.SpannableString;
 import android.text.TextUtils;
@@ -61,7 +63,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Two independent views of explicitly granted SAF directory trees. */
+/** Upper/lower directory panes for phone storage and explicitly granted SAF trees. */
 public final class FileManagerActivity extends Activity {
     private static final int PICK_ONE = 701, PICK_TWO = 702, PICK_TARGET = 703;
     private static final String OPEN_PHONE = "openPhone";
@@ -71,13 +73,15 @@ public final class FileManagerActivity extends Activity {
     private static final AtomicBoolean MUTATION_RUNNING = new AtomicBoolean();
     private final ExecutorService readers = Executors.newFixedThreadPool(2);
     private final ExecutorService writer = Executors.newSingleThreadExecutor();
-    private final DateFormat dateFormat = DateFormat.getDateInstance(DateFormat.MEDIUM);
+    private final DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
     private FileManagerStore store;
     private Context dialogContext;
     private SharedPreferences prefs;
     private Pane[] panes;
     private LinearLayout body;
     private View divider, searchButton, moreButton;
+    private View historyBack, historyForward, newButton, parentButton;
+    private TextView locationTitle, storageSummary;
     private int active;
     private boolean resumedOnce;
     private float lowerShare, expandedLowerShare = FileManagerStackLayout.DEFAULT_EXPANDED_SHARE;
@@ -86,7 +90,9 @@ public final class FileManagerActivity extends Activity {
     private FileManagerStore.Control operation;
 
     public static void open(Context context) {
-        StorageLevels.openSystem(context, StorageLevels.ADB);
+        Intent intent = new Intent(context, FileManagerActivity.class);
+        if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
     }
 
     static void openFolders(Activity activity) {
@@ -106,17 +112,18 @@ public final class FileManagerActivity extends Activity {
         lowerShare = FileManagerStackLayout.restoreShare(layoutVersion, prefs.getFloat("stacked_lower_share", 0));
         float expanded = FileManagerStackLayout.restoreShare(layoutVersion, prefs.getFloat("stacked_expanded_share", 0));
         if (expanded > 0) expandedLowerShare = expanded;
+        // Fresh entries show both phone-storage panes; recreation retains the workspace.
+        if (state == null) lowerShare = expandedLowerShare = 0.5f;
         active = lowerShare > 0 && prefs.getInt("active", 1) == 0 ? 0 : 1;
         build();
-        boolean startOnPhone = getIntent().getBooleanExtra(OPEN_PHONE, false) && StorageLevels.preferPhone(this);
+        boolean startOnPhone = state == null || getIntent().getBooleanExtra(OPEN_PHONE, false);
         getIntent().removeExtra(OPEN_PHONE);
         for (Pane pane : panes) {
             restore(pane);
-            if (PhoneDirectories.local(pane.location)) pane.location = StorageLevels.mode(this) == StorageLevels.FOLDER
-                    ? null : PhoneDirectories.inPhone(pane.location);
-            if (StorageLevels.preferPhone(this) && (pane.location == null || startOnPhone && pane.index == active)) {
+            if (PhoneDirectories.local(pane.location)) pane.location = PhoneDirectories.inPhone(pane.location);
+            if (startOnPhone || pane.location == null) {
                 pane.location = PhoneDirectories.phone();
-                if (startOnPhone && pane.index == active) pane.query = "";
+                pane.query = "";
             }
             if (pane.location != null) load(pane, pane.location, true, false);
             else showPane(pane);
@@ -140,21 +147,39 @@ public final class FileManagerActivity extends Activity {
         });
         LinearLayout top = row();
         top.addView(icon("back", "返回", this::onBackPressed), square());
-        TextView title = heading("文件管理器", 17);
-        title.setMaxLines(3); title.setEllipsize(TextUtils.TruncateAt.END);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        locationTitle = heading("/storage/emulated/0/", 17);
+        locationTitle.setSingleLine(true); locationTitle.setEllipsize(TextUtils.TruncateAt.START);
+        locationTitle.setMinimumHeight(dp(48)); locationTitle.setGravity(Gravity.CENTER_VERTICAL);
+        locationTitle.setOnClickListener(v -> pathClick(panes[active]));
+        top.addView(locationTitle, new LinearLayout.LayoutParams(0, -2, 1));
         searchButton = icon("search", "搜索当前目录", this::search);
         moreButton = icon("more", "目录菜单", () -> directoryMenu(moreButton, panes[active]));
         top.addView(searchButton, square()); top.addView(moreButton, square());
         root.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        storageSummary = label("", 12, JianV3.MUTED);
+        storageSummary.setPadding(dp(12), 0, dp(12), dp(4));
+        root.addView(storageSummary, new LinearLayout.LayoutParams(-1, -2));
 
         body = column(Color.TRANSPARENT); body.setPadding(dp(6), 0, dp(6), dp(4));
         panes = new Pane[]{new Pane(0), new Pane(1)};
         body.addView(panes[1].surface, new LinearLayout.LayoutParams(-1, 0, 1));
-        divider = divider(); body.addView(divider, new LinearLayout.LayoutParams(-1, dp(28)));
+        divider = divider(); body.addView(divider, new LinearLayout.LayoutParams(-1, dp(48)));
         body.addView(panes[0].surface, new LinearLayout.LayoutParams(-1, dp(48)));
         body.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (b - t != ob - ot) applyStack(); });
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout navigation = row();
+        historyBack = icon("back", "后退", () -> history(panes[active], -1));
+        historyForward = icon("back", "前进", () -> history(panes[active], 1));
+        historyForward.setRotation(180);
+        newButton = icon("add", "新建文件或文件夹", this::createMenu);
+        View switchPane = icon("rotate", "切换上下窗口", () -> {
+            if (active == 1 && !lowerContentVisible) expandLower(); else chooseActive(1 - active);
+        });
+        parentButton = icon("back", "上一级", () -> up(panes[active]));
+        parentButton.setRotation(90);
+        for (View action : new View[]{historyBack, historyForward, newButton, switchPane, parentButton})
+            navigation.addView(action, new LinearLayout.LayoutParams(0, dp(48), 1));
+        root.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
     }
 
@@ -170,7 +195,8 @@ public final class FileManagerActivity extends Activity {
         final Rows rows;
         final FileManagerSelection selection = new FileManagerSelection();
         final LinkedHashMap<Uri, Scroll> scrolls = new LinkedHashMap<>();
-        FileManagerStore.Location location, pendingLocation;
+        final List<FileManagerStore.Location> back = new ArrayList<>(), forward = new ArrayList<>();
+        FileManagerStore.Location location, pendingLocation, visited;
         FileManagerStore.Listing listing;
         CancellationSignal signal;
         String query = "", error;
@@ -232,6 +258,11 @@ public final class FileManagerActivity extends Activity {
             empty = column(Color.TRANSPARENT); empty.setGravity(Gravity.CENTER); empty.setPadding(dp(16), 0, dp(16), 0);
             emptyText = label("", 14, JianV3.MUTED); emptyText.setGravity(Gravity.CENTER); empty.addView(emptyText);
             systemFolder = ToolUi.button(FileManagerActivity.this,"在系统文件夹打开", () -> {
+                if (PhoneDirectories.local(location) && !IncomingSourceAccess.allFiles()) {
+                    chooseActive(index);
+                    StorageLevels.openPhone(FileManagerActivity.this);
+                    return;
+                }
                 if (location != null) PhoneDirectories.openSystem(FileManagerActivity.this, PhoneDirectories.local(location)
                         ? PhoneDirectories.hint(new java.io.File(location.id())) : location.uri());
             });
@@ -302,6 +333,10 @@ public final class FileManagerActivity extends Activity {
     }
 
     private void load(Pane pane, FileManagerStore.Location candidate, boolean fallback, boolean resetQuery) {
+        load(pane, candidate, fallback, resetQuery, 0);
+    }
+
+    private void load(Pane pane, FileManagerStore.Location candidate, boolean fallback, boolean resetQuery, int direction) {
         rememberScroll(pane);
         if (pane.signal != null) pane.signal.cancel();
         CancellationSignal signal = new CancellationSignal(); pane.signal = signal;
@@ -313,7 +348,7 @@ public final class FileManagerActivity extends Activity {
         readers.execute(() -> {
             FileManagerStore.Listing result = null;
             String failure = null;
-            try { result = PhoneDirectories.local(candidate) ? PhoneDirectories.list(candidate, signal) : store.load(candidate, fallback, signal); }
+            try { result = PhoneDirectories.local(candidate) ? PhoneDirectories.list(candidate, signal, fallback) : store.load(candidate, fallback, signal); }
             catch (Exception e) { failure = e instanceof java.io.IOException ? e.getMessage() : "无法访问目录，请检查授权。"; }
             FileManagerStore.Listing loaded = result; String message = failure;
             runOnUiThread(() -> {
@@ -323,6 +358,19 @@ public final class FileManagerActivity extends Activity {
                     pane.error = message == null ? "无法读取此目录。" : message;
                     pane.location = candidate; pane.listing = null; pane.selection.clear();
                 } else {
+                    FileManagerStore.Location previous = pane.visited;
+                    boolean changed = previous != null && !previous.sameScope(loaded.location);
+                    if (direction < 0) {
+                        if (!pane.back.isEmpty()) pane.back.remove(pane.back.size() - 1);
+                        if (changed) push(pane.forward, previous);
+                    } else if (direction > 0) {
+                        if (!pane.forward.isEmpty()) pane.forward.remove(pane.forward.size() - 1);
+                        if (changed) push(pane.back, previous);
+                    } else if (changed && (!fallback || resetQuery)) {
+                        push(pane.back, previous);
+                        pane.forward.clear();
+                    }
+                    pane.visited = loaded.location;
                     boolean same = pane.listing != null && pane.listing.location.sameScope(loaded.location);
                     pane.selection.reconcile(same, loaded.entries);
                     pane.location = loaded.location; pane.listing = loaded;
@@ -354,6 +402,8 @@ public final class FileManagerActivity extends Activity {
         boolean empty = pane.loading || pane.listing == null || entries.isEmpty();
         pane.empty.setVisibility(empty ? View.VISIBLE : View.GONE);
         pane.systemFolder.setVisibility(!pane.loading && pane.error != null && pane.location != null ? View.VISIBLE : View.GONE);
+        ((TextView) pane.systemFolder).setText(PhoneDirectories.local(pane.location) && !IncomingSourceAccess.allFiles()
+                ? "授权访问手机存储" : "在系统文件夹打开");
         pane.list.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
         pane.emptyText.setText(pane.loading ? "正在读取…" : pane.error != null ? pane.error
                 : pane.listing == null ? "未选择文件夹" : pane.query.isEmpty() ? "此文件夹为空" : "没有匹配项");
@@ -372,9 +422,44 @@ public final class FileManagerActivity extends Activity {
         applyStack();
     }
 
+    private static void push(List<FileManagerStore.Location> history, FileManagerStore.Location location) {
+        history.add(location);
+        if (history.size() > 64) history.remove(0);
+    }
+
+    private void history(Pane pane, int direction) {
+        List<FileManagerStore.Location> history = direction < 0 ? pane.back : pane.forward;
+        if (operation != null || pane.loading || history.isEmpty()) return;
+        load(pane, history.get(history.size() - 1), false, true, direction);
+    }
+
+    private void renderNavigation() {
+        if (historyBack == null || panes == null) return;
+        Pane pane = panes[active];
+        boolean idle = !pane.loading && operation == null;
+        enabled(historyBack, idle && !pane.back.isEmpty());
+        enabled(historyForward, idle && !pane.forward.isEmpty());
+        enabled(parentButton, idle && pane.location != null && pane.location.ids.size() > 1);
+        enabled(newButton, idle && pane.listing != null && (PhoneDirectories.local(pane.location)
+                ? IncomingSourceAccess.allFiles() : pane.listing.writable && pane.listing.directory.supports(FLAG_DIR_SUPPORTS_CREATE)));
+        locationTitle.setText(pane.path.getText());
+        locationTitle.setContentDescription("当前" + (active == 1 ? "上层" : "下层") + "路径：" + pane.path.getText());
+        if (pane.listing == null) { storageSummary.setText(pane.loading ? "正在读取…" : ""); return; }
+        long folders = pane.listing.entries.stream().filter(FileManagerStore.Entry::directory).count();
+        String summary = "文件夹 " + folders + " · 文件 " + (pane.listing.entries.size() - folders);
+        if (PhoneDirectories.local(pane.location)) try {
+            StatFs storage = new StatFs(Environment.getExternalStorageDirectory().getPath());
+            summary += " · 可用 " + Formatter.formatShortFileSize(this, storage.getAvailableBytes())
+                    + " / " + Formatter.formatShortFileSize(this, storage.getTotalBytes());
+        } catch (RuntimeException unavailable) { summary += " · 存储空间未知"; }
+        storageSummary.setText(summary);
+    }
+
+    private void enabled(View view, boolean enabled) { view.setEnabled(enabled); view.setAlpha(enabled ? 1 : 0.38f); }
+
     private FileManagerStackLayout.Bounds stackBounds() {
         int available = body.getHeight() - body.getPaddingTop() - body.getPaddingBottom();
-        return FileManagerStackLayout.measure(available, dp(28),
+        return FileManagerStackLayout.measure(available, dp(48),
                 Math.max(dp(48), panes[1].directory.getMeasuredHeight()),
                 Math.max(dp(48), panes[0].directory.getMeasuredHeight()), dp(56), lowerShare);
     }
@@ -507,7 +592,7 @@ public final class FileManagerActivity extends Activity {
         menu.getMenu().add(pane.index == 1 ? "上层目录" : "下层目录").setEnabled(false);
         menuItem(menu, "选择文件夹", () -> pick(pane.index == 0 ? PICK_ONE : PICK_TWO, pane.location));
         menuItem(menu, "手机存储", () -> { chooseActive(pane.index); StorageLevels.openPhone(this); });
-        menuItem(menu, "系统根目录 /", () -> open(this));
+        menuItem(menu, "系统根目录 /", () -> StorageLevels.openSystem(this, StorageLevels.ADB));
         menuItem(menu, "文件管理权限等级", () -> StorageLevels.choose(this));
         if (pane.location != null && !pane.loading) menuItem(menu, "刷新目录", () -> load(pane, pane.location, true, false));
         if (pane.listing != null && !pane.loading) {
@@ -525,6 +610,9 @@ public final class FileManagerActivity extends Activity {
         chooseActive(pane.index);
         if (pane.index == 0 && !lowerContentVisible) { expandLower(); return; }
         if (pane.loading) return;
+        if (PhoneDirectories.local(pane.location) && !IncomingSourceAccess.allFiles()) {
+            StorageLevels.openPhone(this); return;
+        }
         if (pane.error != null && pane.location != null) { load(pane, pane.location, false, true); return; }
         if (pane.listing == null) {
             int level = StorageLevels.mode(this);
@@ -813,6 +901,8 @@ public final class FileManagerActivity extends Activity {
         String side = pane.index == 1 ? "上层" : "下层";
         int level = StorageLevels.mode(this);
         String title = pane.listing == null ? (level == StorageLevels.PUBLIC ? "手机存储" : level >= StorageLevels.ROOT ? "系统根目录 /" : "选择文件夹") : path(pane.listing);
+        FileManagerStore.Location displayed = pane.pendingLocation != null ? pane.pendingLocation : pane.location;
+        if (PhoneDirectories.local(displayed)) title = FileManagerStore.label(displayed.id());
         if (pane.location != null && pane.error != null) title = PhoneDirectories.local(pane.location) ? FileManagerStore.label(pane.location.id()) : "目录无法读取";
         pane.path.setText(title);
         pane.path.setContentDescription(side + "目录：" + title
@@ -831,6 +921,7 @@ public final class FileManagerActivity extends Activity {
         pane.batch.setVisibility(selecting ? View.VISIBLE : View.GONE);
         pane.all.setEnabled(!pane.loading && pane.listing != null);
         pane.batch.setEnabled(!pane.loading && pane.listing != null);
+        if (current) renderNavigation();
     }
 
     private static final class PendingTransfer {
@@ -850,11 +941,25 @@ public final class FileManagerActivity extends Activity {
         if (items.isEmpty() || operation != null) return;
         PopupMenu menu = new PopupMenu(dialogContext, anchor);
         if (PhoneDirectories.local(source.location)) {
+            Pane otherPane = panes[1 - sourceIndex];
+            FileManagerStore.Listing other = otherPane.loading ? null : otherPane.listing;
+            if (IncomingSourceAccess.allFiles()) {
+                if (other != null && PhoneDirectories.local(other.location) && other.writable
+                        && !source.location.sameDirectory(other.location)) {
+                    menuItem(menu, "复制到另一窗口", () -> confirm(new PendingTransfer(source, items, FileManagerStore.Action.COPY, sourceIndex, batch), other));
+                    if (source.writable) menuItem(menu, "移动到另一窗口", () -> confirm(new PendingTransfer(source, items, FileManagerStore.Action.MOVE, sourceIndex, batch), other));
+                }
+                menuItem(menu, "复制到…", () -> choosePhoneTarget(new PendingTransfer(source, items, FileManagerStore.Action.COPY, sourceIndex, batch)));
+                if (source.writable) menuItem(menu, "移动到…", () -> choosePhoneTarget(new PendingTransfer(source, items, FileManagerStore.Action.MOVE, sourceIndex, batch)));
+                if (!batch && items.size() == 1 && source.writable)
+                    menuItem(menu, "重命名", () -> editName(source, items.get(0), false));
+                if (source.writable) menuItem(menu, "删除…", JianUi.ERROR,
+                        () -> confirm(new PendingTransfer(source, items, FileManagerStore.Action.DELETE, sourceIndex, batch), null));
+            }
             if (!batch && items.size() == 1) {
                 var item = items.get(0);
                 if ("application/octet-stream".equals(item.mime)) {
                     menuItem(menu, "文件操作", () -> openLocal(item, false));
-                    menuItem(menu, "移动到…", () -> openLocal(item, true));
                 }
                 menuItem(menu, "属性", () -> properties(source, item));
             }
@@ -866,7 +971,7 @@ public final class FileManagerActivity extends Activity {
         boolean copy = items.stream().allMatch(FileManagerStore.Entry::streamable);
         boolean move = source.writable && copy && items.stream().allMatch(item -> item.supports(FLAG_SUPPORTS_MOVE));
         if (other != null && !source.location.sameDirectory(other.location)) {
-            boolean canWrite = other.writable && other.directory.supports(FLAG_DIR_SUPPORTS_CREATE);
+            boolean canWrite = !PhoneDirectories.local(other.location) && other.writable && other.directory.supports(FLAG_DIR_SUPPORTS_CREATE);
             if (copy && canWrite) menuItem(menu, "复制到另一窗口", () -> confirm(new PendingTransfer(source, items, FileManagerStore.Action.COPY, sourceIndex, batch), other));
             if (move && canWrite && source.location.tree.getAuthority().equals(other.location.tree.getAuthority()))
                 menuItem(menu, "移动到另一窗口", () -> confirm(new PendingTransfer(source, items, FileManagerStore.Action.MOVE, sourceIndex, batch), other));
@@ -893,6 +998,7 @@ public final class FileManagerActivity extends Activity {
         }
         if (!batch) {
             FileManagerStore.Entry item = items.get(0);
+            if (source.writable && item.supports(FLAG_SUPPORTS_RENAME)) menuItem(menu, "重命名", () -> editName(source, item, false));
             String wordMime = wordMime(item);
             if (wordMime != null) menuItem(menu, "转 PDF", () -> ModuleRegistry.open(this, "pdf", source.location.document(item.id), wordMime));
             menuItem(menu, "属性", () -> properties(source, item));
@@ -935,6 +1041,149 @@ public final class FileManagerActivity extends Activity {
         pick(PICK_TARGET, null);
     }
 
+    private void choosePhoneTarget(PendingTransfer pending) {
+        java.io.File initial = new java.io.File(pending.source.location.id());
+        PhoneFileMove.chooseFolder(this, dialogContext, readers, initial, folder -> {
+            readers.execute(() -> {
+                try {
+                    FileManagerStore.Listing target = PhoneDirectories.list(PhoneDirectories.locationForPhone(folder), null);
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) confirm(pending, target); });
+                } catch (Exception failure) {
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) message("无法使用目标目录", "请检查目录和存储权限。", JianUi.ERROR); });
+                }
+            });
+        });
+    }
+
+    private void createMenu() {
+        Pane pane = panes[active];
+        if (pane.loading || pane.listing == null || operation != null) return;
+        FileManagerStore.Listing source = pane.listing;
+        PopupMenu menu = new PopupMenu(dialogContext, newButton);
+        menuItem(menu, "新建文件夹", () -> editName(source, null, true));
+        menuItem(menu, "新建文件", () -> editName(source, null, false));
+        menu.show();
+    }
+
+    private void editName(FileManagerStore.Listing source, FileManagerStore.Entry item, boolean directory) {
+        if (operation != null) return;
+        String title = item != null ? "重命名" : directory ? "新建文件夹" : "新建文件";
+        EditText field = ToolUi.input(this, directory ? "文件夹名称" : "名称");
+        field.setSingleLine(true);
+        if (item != null) { field.setText(item.name); field.selectAll(); }
+        FrameLayout form = new FrameLayout(dialogContext);
+        form.setPadding(dp(20), dp(8), dp(20), 0);
+        form.addView(field, new FrameLayout.LayoutParams(-1, -2));
+        AlertDialog entry = dialog().setTitle(title).setView(form).setNegativeButton("取消", null)
+                .setPositiveButton("确定", null).create();
+        entry.setOnShowListener(ignored -> entry.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name;
+            try { name = PhoneFileActions.name(field.getText().toString()); }
+            catch (java.io.IOException invalid) { field.setError(invalid.getMessage()); return; }
+            entry.dismiss();
+            FileManagerStore.Control control = new FileManagerStore.Control();
+            if (!MUTATION_RUNNING.compareAndSet(false, true)) { message("文件操作仍在进行", "请等待当前操作完成。"); return; }
+            operation = control; renderNavigation();
+            writer.execute(() -> {
+                String error = null;
+                try {
+                    control.commit();
+                    if (PhoneDirectories.local(source.location)) {
+                        PhoneFileActions files = phoneActions(control);
+                        if (item == null) files.create(java.nio.file.Paths.get(source.location.id()), name, directory);
+                        else { verifyPhoneItem(source, item); files.rename(java.nio.file.Paths.get(item.id), name); }
+                    } else store.edit(source, item, name, directory);
+                } catch (Exception failure) { error = failure instanceof java.io.IOException ? failure.getMessage() : "目录不可写或授权已改变。"; }
+                finally { control.endCommit(); MUTATION_RUNNING.set(false); }
+                String failure = error;
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    operation = null;
+                    for (Pane pane : panes) if (related(pane, source, item == null ? Collections.emptyList() : Collections.singletonList(item), null))
+                        load(pane, pane.location, true, false);
+                    renderNavigation();
+                    if (!isFinishing()) {
+                        if (failure == null) android.widget.Toast.makeText(this, title + "完成", android.widget.Toast.LENGTH_SHORT).show();
+                        else message(title + "失败", failure, JianUi.ERROR);
+                    }
+                });
+            });
+        }));
+        entry.show();
+    }
+
+    private PhoneFileActions phoneActions(FileManagerStore.Control control) throws java.io.IOException {
+        return new PhoneFileActions(Environment.getExternalStorageDirectory().toPath(), () -> {
+            control.check();
+            if (!IncomingSourceAccess.allFiles()) throw new java.io.IOException("手机存储授权已撤销。");
+        });
+    }
+
+    private boolean related(Pane pane, FileManagerStore.Listing source, List<FileManagerStore.Entry> items,
+            FileManagerStore.Listing target) {
+        if (pane.location == null) return false;
+        if (pane.location.sameDirectory(source.location) || target != null && pane.location.sameDirectory(target.location)) return true;
+        if (!pane.location.tree.getAuthority().equals(source.location.tree.getAuthority())) return false;
+        for (FileManagerStore.Entry item : items) if (item.directory() && pane.location.ids.contains(item.id)) return true;
+        return false;
+    }
+
+    private void verifyPhoneItem(FileManagerStore.Listing source, FileManagerStore.Entry item) throws java.io.IOException {
+        FileManagerStore.Listing now = PhoneDirectories.list(source.location, null);
+        FileManagerStore.Entry fresh = now.entries.stream().filter(e -> e.id.equals(item.id)).findFirst().orElse(null);
+        if (fresh == null || !item.sameSnapshot(fresh)) throw new java.io.IOException("来源已改变，请刷新后重新选择。");
+    }
+
+    private FileManagerStore.Result executePhone(PendingTransfer pending, FileManagerStore.Listing target,
+            FileManagerStore.Control control, FileManagerStore.Progress progress) {
+        int done = 0;
+        String verb = FileManagerStore.verb(pending.action);
+        try {
+            PhoneFileActions files = phoneActions(control);
+            if (pending.items.isEmpty() || pending.items.size() > FileManagerStore.SELECTION_LIMIT)
+                throw new java.io.IOException("无可操作的选中项。");
+            java.nio.file.Path folder = target == null ? null : files.require(java.nio.file.Paths.get(target.location.id()), true);
+            if (target != null && (!PhoneDirectories.local(target.location) || pending.source.location.sameDirectory(target.location)))
+                throw new java.io.IOException("请选择不同的手机存储目录。");
+            // Preflight the whole batch before committing the first destructive operation.
+            for (FileManagerStore.Entry item : pending.items) {
+                verifyPhoneItem(pending.source, item);
+                files.require(java.nio.file.Paths.get(item.id), false);
+                if (folder != null && java.nio.file.Files.exists(folder.resolve(item.name), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+                    throw new java.io.IOException("目标已有同名项：" + FileManagerStore.label(item.name));
+            }
+            long[] lastUpdate = {0};
+            for (FileManagerStore.Entry item : pending.items) {
+                control.check(); verifyPhoneItem(pending.source, item);
+                java.nio.file.Path path = java.nio.file.Paths.get(item.id);
+                int completed = done;
+                progress.update(done, pending.items.size(), 0, item.bytes);
+                if (pending.action == FileManagerStore.Action.COPY) {
+                    files.copy(path, folder, bytes -> {
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (now - lastUpdate[0] >= 150) {
+                            progress.update(completed, pending.items.size(), bytes, item.bytes); lastUpdate[0] = now;
+                        }
+                    });
+                } else {
+                    control.commit();
+                    try {
+                        if (pending.action == FileManagerStore.Action.MOVE) files.move(path, folder, item.name);
+                        else files.delete(path);
+                    } finally { control.endCommit(); }
+                }
+                done++;
+            }
+            return new FileManagerStore.Result(FileManagerStore.Outcome.SUCCESS, verb + "完成：" + done + " 项。");
+        } catch (Exception failure) {
+            boolean stopped = failure instanceof FileManagerStore.Stopped;
+            String reason = failure instanceof java.io.IOException ? failure.getMessage() : "读写失败或存储空间不足。";
+            return new FileManagerStore.Result(stopped ? FileManagerStore.Outcome.STOPPED : FileManagerStore.Outcome.ERROR,
+                    verb + "未全部完成（" + done + "/" + pending.items.size() + "）：" + (reason == null ? "已停止。" : reason)
+                    + (pending.action == FileManagerStore.Action.COPY ? "\n原文件保留；目标可能留下未完成项，请检查。" : "\n请刷新来源和目标查看实际结果。"));
+        }
+    }
+
     private void properties(FileManagerStore.Listing source, FileManagerStore.Entry item) {
         String meta = metadata(item);
         dialog().setTitle("属性").setMessage(FileManagerStore.label(item.name) + "\n\n所在目录：" + path(source)
@@ -956,7 +1205,8 @@ public final class FileManagerActivity extends Activity {
         String subject = pending.items.size() == 1 ? "「" + FileManagerStore.label(pending.items.get(0).name) + "」" : pending.items.size() + " 个已选项";
         String details = subject + (pending.sourceIndex == 1 ? "\n来源（上层）：" : "\n来源（下层）：") + path(pending.source);
         if (target != null) details += "\n目标：" + path(target)
-                + (action == FileManagerStore.Action.COPY ? "\n原文件会保留。遇到同名项时停止。" : "\n移动由文件提供方执行。遇到同名项时停止。");
+                + (action == FileManagerStore.Action.COPY ? "\n原文件会保留。遇到同名项时停止。"
+                : PhoneDirectories.local(pending.source.location) ? "\n移动后原位置不再保留。遇到同名项时停止。" : "\n移动由文件提供方执行。遇到同名项时停止。");
         else details += "\n\n删除不可撤销。删除文件夹也会删除其中的内容。";
         AlertDialog confirmation = dialog().setTitle(verb + "确认").setMessage(details).setNegativeButton("取消", null)
                 .setPositiveButton("确认" + verb, (d, w) -> execute(pending, target)).show();
@@ -969,6 +1219,7 @@ public final class FileManagerActivity extends Activity {
             message("文件操作仍在进行", "上一次操作还在等待文件提供方返回，请稍后刷新目录。", JianUi.WARNING); return;
         }
         FileManagerStore.Control control = new FileManagerStore.Control(); operation = control;
+        renderNavigation();
         String verb = FileManagerStore.verb(pending.action);
         LinearLayout content = column(Color.TRANSPARENT); content.setPadding(dp(24), dp(12), dp(24), dp(4));
         TextView description = label("正在核对目录与权限…", 14, JianUi.WARNING); content.addView(description);
@@ -985,7 +1236,7 @@ public final class FileManagerActivity extends Activity {
         });
         writer.execute(() -> {
             FileManagerStore.Result result;
-            try { result = store.execute(pending.action, pending.source, pending.items, target, control,
+            FileManagerStore.Progress updates =
                     (done, total, copied, bytes) -> runOnUiThread(() -> {
                         if (isDestroyed() || operation != control || !progress.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled()) return;
                         String transfer = bytes == -2 ? " · 正在校验目标" : copied > 0 ? " · " + Formatter.formatShortFileSize(this, copied) : "";
@@ -994,7 +1245,10 @@ public final class FileManagerActivity extends Activity {
                         boolean determined = bytes > 0 && pending.action == FileManagerStore.Action.COPY;
                         bar.setIndeterminate(!determined);
                         if (determined) bar.setProgress((int) Math.min(1000, copied * 1000.0 / bytes));
-                    })); }
+                    });
+            try { result = PhoneDirectories.local(pending.source.location)
+                    ? executePhone(pending, target, control, updates)
+                    : store.execute(pending.action, pending.source, pending.items, target, control, updates); }
             finally { MUTATION_RUNNING.set(false); }
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
@@ -1004,8 +1258,7 @@ public final class FileManagerActivity extends Activity {
                     sourcePane.selection.removeSubmitted(pending.items);
                     renderSelection(sourcePane);
                 }
-                for (Pane pane : panes) if (pane.location != null && (pane.location.sameDirectory(pending.source.location)
-                        || target != null && pane.location.sameDirectory(target.location))) load(pane, pane.location, true, false);
+                for (Pane pane : panes) if (related(pane, pending.source, pending.items, target)) load(pane, pane.location, true, false);
                 if (!isFinishing()) {
                     int color = result.outcome == FileManagerStore.Outcome.SUCCESS ? JianUi.SUCCESS
                             : result.outcome == FileManagerStore.Outcome.STOPPED ? JianUi.WARNING : JianUi.ERROR;
@@ -1020,13 +1273,13 @@ public final class FileManagerActivity extends Activity {
         Pane pane = panes[active];
         if (!pane.selection.isEmpty()) { clearSelection(pane); return; }
         if (!pane.query.isEmpty()) { updateQuery(pane, ""); return; }
+        if (!pane.back.isEmpty()) { history(pane, -1); return; }
         if (pane.error != null && pane.location != null && pane.location.ids.size() > 1) { up(pane); return; }
         super.onBackPressed();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (resumedOnce && operation == null && StorageLevels.mode(this) == StorageLevels.FOLDER) useFolderAccess();
         for (Pane pane : panes) renderPathBar(pane);
         if (resumedOnce && operation == null) for (Pane pane : panes) {
             if (pane.location == null && StorageLevels.preferPhone(this)) load(pane, PhoneDirectories.phone(), false, true);

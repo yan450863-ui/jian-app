@@ -17,6 +17,8 @@
   <activity android:name="cn.jianapp.ecosystem.CapabilityGatewayActivity" android:exported="true" android:permission="cn.jianapp.permission.USE_CAPABILITIES" android:excludeFromRecents="true" android:configChanges="orientation|screenSize" />
   <activity android:name="cn.jianapp.ecosystem.AutomationGatewayActivity" android:exported="true" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden" />
   <activity android:name="cn.jianapp.ecosystem.AutomationSettingsActivity" android:exported="false" />
+  <activity android:name="cn.jianapp.ecosystem.MultiAppSettingsActivity" android:exported="false" />
+  <provider android:name="cn.jianapp.ecosystem.MultiAppProvider" android:authorities="${applicationId}.multiapp" android:exported="true" />
   <provider android:name="cn.jianapp.ecosystem.AutomationTaskProvider" android:authorities="${applicationId}.automation.tasks" android:exported="true" />
   <provider android:name="cn.jianapp.ecosystem.PublicDownloadProvider" android:authorities="${applicationId}.automation.downloads" android:enabled="${jianBackgroundDownloads}" android:exported="true" android:permission="cn.jianapp.permission.USE_CAPABILITIES" />
   <provider android:name="cn.jianapp.ecosystem.AutomationOutputProvider" android:authorities="${applicationId}.automation.outputs" android:exported="false" android:grantUriPermissions="true" />

@@ -45,7 +45,16 @@ final class PhoneDirectories {
         return p.startsWith(base) && !p.equals(base) && !restrictedShared(p);
     }
     static FileManagerStore.Listing list(FileManagerStore.Location location, CancellationSignal cancel) throws IOException {
+        return list(location, cancel, false);
+    }
+    static FileManagerStore.Listing list(FileManagerStore.Location location, CancellationSignal cancel, boolean fallback) throws IOException {
         if (!IncomingSourceAccess.allFiles()) throw new IOException("请开启所有文件访问权限后再进入手机存储。");
+        // A directory deleted/moved from the other pane may no longer exist. On a refresh,
+        // return to the nearest existing ancestor, never treat EACCES as a missing directory.
+        while (fallback && location.ids.size() > 1 && Files.notExists(new File(location.id()).toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            if (cancel != null) cancel.throwIfCanceled();
+            location = new FileManagerStore.Location(location.tree, location.ids.subList(0, location.ids.size() - 1));
+        }
         Path primary = Environment.getExternalStorageDirectory().toPath();
         Path requested = new File(location.id()).toPath();
         if (!requested.normalize().startsWith(primary)) throw new IOException("此目录不在手机存储内。");
@@ -74,8 +83,10 @@ final class PhoneDirectories {
         } catch (AccessDeniedException | SecurityException denied) { throw new IOException("此目录没有读取权限。"); }
         // FUSE can return an empty/partial list for these two folders without reporting EACCES.
         if (restrictedShared(p) && entries.isEmpty()) throw new IOException("系统未提供此目录的可见内容。");
-        var directory = new FileManagerStore.Entry(dir.getPath(), dir.getPath(), Document.MIME_TYPE_DIR, 0, -1, -1);
-        return new FileManagerStore.Listing(location, List.of(dir.getPath()), directory, entries, false);
+        boolean writable = IncomingSourceAccess.allFiles() && dir.canWrite() && !restrictedShared(p);
+        var directory = new FileManagerStore.Entry(dir.getPath(), dir.getPath(), Document.MIME_TYPE_DIR,
+                writable ? Document.FLAG_DIR_SUPPORTS_CREATE : 0, -1, -1);
+        return new FileManagerStore.Listing(location, List.of(dir.getPath()), directory, entries, writable);
     }
     static Uri hint(File file) {
         Path p = file.toPath().toAbsolutePath().normalize(), base = Environment.getExternalStorageDirectory().toPath();

@@ -65,7 +65,8 @@ public final class JianSettingsActivity extends Activity {
 
         LinearLayout data = section(page, "数据与联动", JianV3.FILES_INK);
         row(data, R.drawable.ic_m3_archive, "缓存与存储", null, JianV3.FILES_FILL, JianV3.FILES_INK, this::storage);
-        row(data, R.drawable.ic_ui_link, "应用联动", null, JianV3.DOCUMENT_FILL, JianV3.DOCUMENT_INK, this::handoff);
+        row(data, R.drawable.ic_ui_link, "多应用联通", null, JianV3.DOCUMENT_FILL, JianV3.DOCUMENT_INK,
+                () -> startActivity(new Intent(this, cn.jianapp.ecosystem.MultiAppSettingsActivity.class)));
         row(data, R.drawable.ic_ui_lock, "AI 与自动化", null, JianV3.DOCUMENT_FILL, JianV3.DOCUMENT_INK,
                 () -> startActivity(new Intent(this, cn.jianapp.ecosystem.AutomationSettingsActivity.class)));
 
@@ -113,23 +114,6 @@ public final class JianSettingsActivity extends Activity {
                 .setMessage("设备可用空间：" + available + "\n下载位置由下载器管理。")
                 .setPositiveButton("下载器设置", (dialog, choice) -> downloadSettings())
                 .setNeutralButton("系统存储设置", (dialog, choice) -> systemDetails())
-                .show();
-    }
-
-    private void handoff() {
-        String state;
-        try {
-            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo("cn.jianbrowser.smartcookielab", PackageManager.MATCH_DISABLED_COMPONENTS);
-            state = info.applicationInfo.enabled ? "已安装 · " + info.versionName : "已停用";
-        } catch (PackageManager.NameNotFoundException e) { state = "未安装"; }
-        boolean receiving = false;
-        try {
-            var target = getPackageManager().getActivityInfo(new android.content.ComponentName(this, DownloadShareActivity.class), 0);
-            receiving = target.exported && target.enabled && target.applicationInfo.enabled;
-        } catch (PackageManager.NameNotFoundException ignored) { }
-        new MaterialAlertDialogBuilder(this).setTitle("应用联动")
-                .setMessage("简浏览器：" + state + "\n\n下载接收入口：" + (receiving ? "已启用" : "不可用"))
-                .setPositiveButton("打开系统应用设置", (dialog, choice) -> systemDetails())
                 .show();
     }
 

@@ -63,7 +63,7 @@ public final class ModuleCatalog {
         add(modules, builtIn("viewer", "文件查看", "查看文件与选择处理方式", "preview",
                 "cn.jianapp.FileWorkspaceActivity", Arrays.asList("file.view")));
         add(modules, builtIn("files", "文件管理器", "已授权目录与双窗文件管理", "folder",
-                "cn.jianapp.DeviceDirectoryActivity", Arrays.asList("files.open")));
+                "cn.jianapp.FileManagerActivity", Arrays.asList("files.open")));
         add(modules, builtIn("archive", "压缩与解压", "归档浏览、创建与提取", "package",
                 "cn.jianapp.ArchiveActivity", Arrays.asList("archive.create", "archive.extract")));
         add(modules, new Definition("converter", "视频转换", "后台媒体转换", "video",

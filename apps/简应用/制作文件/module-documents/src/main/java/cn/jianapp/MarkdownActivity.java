@@ -433,6 +433,7 @@ public final class MarkdownActivity extends Activity {
  private void menuAction(PopupMenu popup,String label,Runnable action){popup.getMenu().add(label).setOnMenuItemClickListener(item->{if(!busy)action.run();return true;});}
  private void sendSelectedTextToDot(){
   if(!ready||!foreground||selectingForModel||modelRequestId!=null)return;
+  if(!MultiAppLinks.enabled(this)){modelNotice("请先在设置中开启多应用联通。");return;}
   final String editorToken=token;
   selectingForModel=true;
   // Read the current range only; never fall back to a saved range or the whole draft.
@@ -450,7 +451,7 @@ public final class MarkdownActivity extends Activity {
    String text=(String)value;
    if(!EcosystemModelClient.validInput(text)){modelNotice("选中文字超过 8 KiB，请缩短后再试。");return;}
    UUID id=UUID.randomUUID();modelRequestId=id.toString();
-   try{EcosystemModelClient.launch(this,MODEL_RESULT,id,text);}
+   try{if(!MultiAppLinks.enabled(this)){modelRequestId=null;modelNotice("多应用联通已关闭。");return;}EcosystemModelClient.launch(this,MODEL_RESULT,id,text);}
    catch(RuntimeException failure){modelRequestId=null;modelNotice("SugarDot 暂不可用，请确认已安装同签名的版本。");}
   });
  }

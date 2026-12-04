@@ -47,6 +47,9 @@ final class AutomationAccess {
     }
 
     void grant(AutomationCaller caller, String scope) {
+        grant(caller, scope, false);
+    }
+    void grant(AutomationCaller caller, String scope, boolean fullAccess) {
         if (cn.jianapp.contract.Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(scope) && !sameSignature(caller)) throw new SecurityException();
         long now = System.currentTimeMillis();
         List<AutomationGrant> grants = list();
@@ -55,7 +58,38 @@ final class AutomationAccess {
         grants.add(new AutomationGrant(caller.packageName, caller.uid, caller.fingerprint, scope, now,
                 now + AutomationGrant.MAX_DURATION_MS));
         save(grants, epochKey(caller, scope));
+        String consentEpoch = preferences.getString(epochKey(caller, scope), "");
+        if (!preferences.edit().putString("full:" + caller.packageName + ":" + scope, fullAccess ? consentEpoch : "").commit())
+            throw new IllegalStateException("授权模式未保存");
         new AutomationResources(context).forget(caller.packageName, scope);
+    }
+
+    long expiresAt(AutomationCaller caller, String scope) {
+        if (!allows(caller, scope)) return 0;
+        long now = System.currentTimeMillis();
+        for (AutomationGrant grant : list()) if (grant.permits(caller.packageName, caller.uid, caller.fingerprint, scope, now)) return grant.expiresAt;
+        return 0;
+    }
+
+    boolean fullAccess(AutomationCaller caller, String scope) {
+        return cn.jianapp.contract.Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(scope)
+                && PublicDownloadProvider.DOT.equals(caller.packageName) && sameSignature(caller) && allows(caller, scope)
+                && !preferences.getString("epoch:" + caller.packageName + ":" + scope, "").isEmpty()
+                && preferences.getString("epoch:" + caller.packageName + ":" + scope, "").equals(
+                        preferences.getString("full:" + caller.packageName + ":" + scope, ""));
+    }
+
+    void setFullAccess(AutomationGrant grant, boolean enabled) {
+        try {
+            AutomationCaller caller = AutomationCaller.installed(context, grant.packageName);
+            if (!cn.jianapp.contract.Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(grant.capabilityId)
+                    || !PublicDownloadProvider.DOT.equals(caller.packageName) || !sameSignature(caller)
+                    || !grant.permits(caller.packageName, caller.uid, caller.fingerprint, grant.capabilityId, System.currentTimeMillis())
+                    || expiresAt(caller, grant.capabilityId) != grant.expiresAt) throw new SecurityException();
+            String epoch = epoch(caller, grant.capabilityId);
+            if (!preferences.edit().putString("full:" + caller.packageName + ":" + grant.capabilityId, enabled ? epoch : "").commit())
+                throw new IllegalStateException();
+        } catch (Exception failure) { throw new IllegalStateException("授权或应用身份已改变，请重新检查。", failure); }
     }
 
     boolean sameSignature(AutomationCaller caller) {
@@ -68,12 +102,13 @@ final class AutomationAccess {
         grants.removeIf(item -> item.packageName.equals(grant.packageName) && item.capabilityId.equals(grant.capabilityId)
                 && item.signerDigest.equals(grant.signerDigest));
         save(grants);
+        preferences.edit().remove("full:" + grant.packageName + ":" + grant.capabilityId).commit();
         new AutomationResources(context).forget(grant.packageName, grant.capabilityId);
     }
 
     void clear() {
         SharedPreferences.Editor editor = preferences.edit().putString("grants", "[]");
-        for (String key : preferences.getAll().keySet()) if (key.startsWith("epoch:")) editor.remove(key);
+        for (String key : preferences.getAll().keySet()) if (key.startsWith("epoch:") || key.startsWith("full:")) editor.remove(key);
         if (!editor.commit()) throw new IllegalStateException("授权撤销未保存");
         new AutomationResources(context).clearReferences();
     }
