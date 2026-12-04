@@ -89,6 +89,12 @@ internal class OfflineLibrary(context: Context) : SQLiteOpenHelper(context, "jia
         }
     }
 
+    suspend fun findIdByUrl(url: String): Long? = withContext(readingIo) {
+        readableDatabase.rawQuery("SELECT id FROM article WHERE url = ?", arrayOf(url)).use { rows ->
+            if (rows.moveToFirst()) rows.getLong(0) else null
+        }
+    }
+
     suspend fun savePosition(id: Long, revision: Long, position: Int) = withContext(readingIo) {
         val update = ContentValues().apply { put("reading_position", position) }
         writableDatabase.update("article", update, ARTICLE_REVISION_MATCH, arrayOf(id.toString(), revision.toString()))

@@ -5,12 +5,14 @@ import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
@@ -173,11 +175,22 @@ class TabsTrayFragment : BrowserBottomSheet() {
             resetSearchScroll = binding.tabSearchRow.isVisible
             tabsAdapter.search(it?.toString().orEmpty(), getString(R.string.homepage_title))
         }
-        binding.tabSearchInput.setOnEditorActionListener { _, action, _ ->
-            if (action != EditorInfo.IME_ACTION_DONE) false else {
-                hideSearchKeyboard()
-                true
+        binding.tabSearchInput.setOnEditorActionListener { _, action, event ->
+            if (event == null) {
+                if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            } else {
+                if ((event.keyCode != KeyEvent.KEYCODE_ENTER && event.keyCode != KeyEvent.KEYCODE_NUMPAD_ENTER) ||
+                    !event.hasNoModifiers()) return@setOnEditorActionListener false
+                if (event.action != KeyEvent.ACTION_UP || event.isCanceled) return@setOnEditorActionListener true
             }
+            val ui = _binding ?: return@setOnEditorActionListener false
+            if (!ui.tabSearchRow.isVisible) return@setOnEditorActionListener false
+            if (BaseInputConnection.getComposingSpanStart(ui.tabSearchInput.editableText) < 0) {
+                val result = tabsAdapter.confirmedSingleSearchResult(components.store.state.tabs)
+                if (result != null && openTabFromTray(result)) return@setOnEditorActionListener true
+            }
+            hideSearchKeyboard()
+            true
         }
         binding.tabSearchClear.setOnClickListener {
             binding.tabSearchInput.requestFocus()
@@ -199,6 +212,11 @@ class TabsTrayFragment : BrowserBottomSheet() {
         showTabGroup(privateGroup)
         val owner = viewLifecycleOwner
         val store = components.store
+        val suspendedTabs = components.tabSleepStatus.ids
+        tabsAdapter.setSuspendedTabs(suspendedTabs.value)
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) { suspendedTabs.collect(tabsAdapter::setSuspendedTabs) }
+        }
         if (BuildConfig.JIAN_ECOSYSTEM) {
             val taskTab = components.ecosystemPageRead.taskTab
             tabsAdapter.setTaskTab(taskTab.value)
@@ -496,10 +514,14 @@ class TabsTrayFragment : BrowserBottomSheet() {
     private fun removeTabsDialog() {
         if (tabActionDialog?.isShowing == true) return
         val activeGroup = configuration
-        val state = components.store.state
+        val app = components
+        val state = app.store.state
         val tabs = state.tabs.filter { it.filterFromConfig(activeGroup) }
         if (tabs.isEmpty()) return
-        val ids = tabs.map { it.id }
+        val task = activeTaskTabId()
+        val keepOpen = app.tabKeepAlive.ids
+        val selection = TabCloseSelection(tabs, privateGroup, task, keepOpen)
+        fun retainedCount(keepId: String? = null) = tabs.count { it.id != keepId && (it.id == task || it.id in keepOpen) }
         val selected = tabs.firstOrNull { it.id == state.selectedTabId }
         val commands = buildList<Pair<Int, () -> Unit>> {
             if (selected != null) {
@@ -510,35 +532,39 @@ class TabsTrayFragment : BrowserBottomSheet() {
                         showCloseTargetsChanged()
                     }
                 })
-                if (tabs.size > 1) add(R.string.jian_tabs_close_others to {
-                    confirmCloseTabs(activeGroup, ids.filterNot { it == selected.id }, selected.id)
+                if (selection.bulkIds(selected.id).isNotEmpty()) add(R.string.jian_tabs_close_others to {
+                    confirmCloseTabs(activeGroup, selection, retainedCount(selected.id), selected.id)
                 })
             }
-            if (tabs.size > 1 || selected == null) {
-                add(R.string.jian_tabs_close_group to { confirmCloseTabs(activeGroup, ids) })
+            if ((tabs.size > 1 || selected == null) && selection.candidates.isNotEmpty()) {
+                add(R.string.jian_tabs_close_group to { confirmCloseTabs(activeGroup, selection, retainedCount()) })
             }
         }
-        showTabActionDialog(MaterialAlertDialogBuilder(requireContext())
+        val builder = MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.jian_tabs_close)
-            .setItems(commands.map { getText(it.first) }.toTypedArray()) { _, index ->
-                commands[index].second()
-            }
-            .setNegativeButton(android.R.string.cancel, null))
+            .setNegativeButton(android.R.string.cancel, null)
+        if (commands.isEmpty()) builder.setMessage(R.string.jian_tabs_close_none)
+        else builder.setItems(commands.map { getText(it.first) }.toTypedArray()) { _, index -> commands[index].second() }
+        showTabActionDialog(builder)
     }
+
+    private fun activeTaskTabId(): String? =
+        if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.taskTab.value else null
 
     private fun selectTabsToClose() {
         val ui = _binding ?: return
         if (tabActionDialog?.isShowing == true) return
         val group = configuration
         val app = components
-        fun taskTabId() = if (BuildConfig.JIAN_ECOSYSTEM) app.ecosystemPageRead.taskTab.value else null
-        val selection = TabCloseSelection(app.store.state.tabs, privateGroup, taskTabId())
+        val selection = TabCloseSelection(app.store.state.tabs, privateGroup, activeTaskTabId())
         if (selection.candidates.isEmpty()) return
         val sites = tabSiteLabels(selection.candidates)
+        val keepAliveAtSelection = app.tabKeepAlive.ids
         val labels = selection.candidates.map { tab ->
             val title = if (tab.content.url == "about:homepage") getString(R.string.homepage_title)
             else tab.content.title.ifBlank { tab.content.url }
-            sites[tab.id]?.let { getString(R.string.jian_tabs_title_with_site, title, it) } ?: title
+            val named = sites[tab.id]?.let { getString(R.string.jian_tabs_title_with_site, title, it) } ?: title
+            if (tab.id in keepAliveAtSelection) getString(R.string.jian_tabs_marked_keep_alive, named) else named
         }.toTypedArray()
         val selectedIds = mutableSetOf<String>()
         val dialog = showTabActionDialog(MaterialAlertDialogBuilder(ui.root.context)
@@ -554,15 +580,19 @@ class TabsTrayFragment : BrowserBottomSheet() {
             isEnabled = false
             setOnClickListener {
                 val liveTabs = app.store.state.tabs
-                val ids = selection.resolve(selectedIds, liveTabs, taskTabId())
+                val ids = selection.resolve(selectedIds, liveTabs, activeTaskTabId())
                 if (_binding !== ui || configuration != group || ids == null) {
                     dialog.dismiss()
                     if (_binding === ui) showCloseTargetsChanged()
                     return@setOnClickListener
                 }
-                showCloseConfirmation(group, R.string.jian_tabs_close_selected, ids.size) {
-                    val confirmed = selection.resolve(selectedIds, app.store.state.tabs, taskTabId())
-                    if (_binding === ui && configuration == group && confirmed == ids) {
+                val marked = ids.filter(app.tabKeepAlive.ids::contains)
+                val notice = if (marked.isNotEmpty()) getString(R.string.jian_tabs_close_marked_count, marked.size) else null
+                showCloseConfirmation(group, R.string.jian_tabs_close_selected, ids.size, notice) {
+                    val confirmed = selection.resolve(selectedIds, app.store.state.tabs, activeTaskTabId())
+                    if (_binding === ui && configuration == group && confirmed == ids &&
+                        ids.filter(app.tabKeepAlive.ids::contains) == marked
+                    ) {
                         closeTabs(ids, offerUndo = ids.size == 1)
                     } else if (_binding === ui) {
                         showCloseTargetsChanged()
@@ -572,14 +602,15 @@ class TabsTrayFragment : BrowserBottomSheet() {
         }
     }
 
-    private fun confirmCloseTabs(group: Configuration, ids: List<String>, keepId: String? = null) {
-        val targets = ids.toSet()
+    private fun confirmCloseTabs(group: Configuration, selection: TabCloseSelection, retainedCount: Int, keepId: String? = null) {
+        val targets = selection.bulkIds(keepId)
+        val notice = if (retainedCount > 0) getString(R.string.jian_tabs_close_retained_count, retainedCount) else null
         val title = if (keepId == null) R.string.jian_tabs_close_group else R.string.jian_tabs_close_others
-        showCloseConfirmation(group, title, ids.size) {
-            val state = components.store.state
-            val currentTargets = state.tabs.asSequence().filter { it.filterFromConfig(group) && it.id != keepId }
-                .map { it.id }.toSet()
-            if (configuration == group && (keepId == null || state.selectedTabId == keepId) && currentTargets == targets) {
+        showCloseConfirmation(group, title, targets.size, notice) {
+            val app = components
+            val state = app.store.state
+            val ids = selection.resolveBulk(state.tabs, activeTaskTabId(), app.tabKeepAlive.ids, keepId)
+            if (configuration == group && (keepId == null || state.selectedTabId == keepId) && ids != null) {
                 closeTabs(ids)
             } else {
                 showCloseTargetsChanged()
@@ -587,11 +618,12 @@ class TabsTrayFragment : BrowserBottomSheet() {
         }
     }
 
-    private fun showCloseConfirmation(group: Configuration, title: Int, size: Int, close: () -> Unit) {
+    private fun showCloseConfirmation(group: Configuration, title: Int, size: Int, notice: String?, close: () -> Unit) {
         val isPrivate = group.browserTabType == BrowserTabType.PRIVATE
         val groupName = getString(if (isPrivate) R.string.jian_tabs_private else R.string.jian_tabs_normal)
         val count = getString(R.string.jian_tabs_close_count, size, groupName)
-        val message = if (isPrivate) "$count\n${getString(R.string.jian_tabs_close_private_warning)}" else count
+        val message = listOfNotNull(count, notice, getString(R.string.jian_tabs_close_private_warning).takeIf { isPrivate })
+            .joinToString("\n")
         showTabActionDialog(MaterialAlertDialogBuilder(requireContext())
             .setTitle(title)
             .setMessage(message)
@@ -783,6 +815,14 @@ class TabsTrayFragment : BrowserBottomSheet() {
         return false
     }
 
+    private fun openTabFromTray(tab: TabSessionState): Boolean {
+        if (!canActOnTab(tab)) return false
+        val browser = requireActivity() as BrowserActivity
+        closeTabsTray()
+        browser.showJianTab(tab.id)
+        return true
+    }
+
     private fun createTabsTray(): TabListAdapter {
         val thumbnailLoader = ThumbnailLoader(components.thumbnailStorage)
         val preferences = UserPreferences(requireContext())
@@ -792,10 +832,7 @@ class TabsTrayFragment : BrowserBottomSheet() {
             showGrid = preferences.showTabsInGrid,
             delegate = object : TabsTray.Delegate {
                 override fun onTabSelected(tab: TabSessionState, source: String?) {
-                    if (!canActOnTab(tab)) return
-                    val browser = requireActivity() as BrowserActivity
-                    closeTabsTray()
-                    browser.showJianTab(tab.id)
+                    openTabFromTray(tab)
                 }
 
                 override fun onTabClosed(tab: TabSessionState, source: String?) {

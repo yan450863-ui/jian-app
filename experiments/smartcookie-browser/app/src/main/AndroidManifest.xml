@@ -52,6 +52,10 @@
         android:excludeFromRecents="true"
         android:permission="${applicationId}.permission.BROWSER_BRIDGE" />
 
+    <provider android:name=".ecosystem.MultiAppStatusProvider"
+        android:authorities="${applicationId}.multiapp"
+        android:enabled="${jianBrowserBridgeEnabled}" android:exported="true" />
+
     <provider
         android:name=".updates.UpdateFileProvider"
         android:authorities="${applicationId}.updatefiles"
@@ -88,6 +92,12 @@
 
     <activity android:name=".offline.OfflineLibraryActivity"
         android:exported="false" android:windowSoftInputMode="adjustResize" />
+
+    <activity android:name=".media.HlsPlaybackActivity"
+        android:exported="false"
+        android:resizeableActivity="true"
+        android:supportsPictureInPicture="true"
+        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
 
     <activity
         android:name=".addons.JianScriptToolsActivity"

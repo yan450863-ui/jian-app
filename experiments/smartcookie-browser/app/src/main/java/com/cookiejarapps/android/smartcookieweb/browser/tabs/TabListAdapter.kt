@@ -27,6 +27,7 @@ internal class TabListAdapter(
     private var tabs: List<TabSessionState> = emptyList()
     private var selectedTabId: String? = null
     private var taskTabId: String? = null
+    private var suspendedTabIds: Set<String> = emptySet()
     private var query = TabSearchQuery("")
     private var homeTitle = ""
     private var privateGroup = false
@@ -49,17 +50,23 @@ internal class TabListAdapter(
         render()
     }
 
+    fun setSuspendedTabs(ids: Set<String>) {
+        if (suspendedTabIds == ids) return
+        suspendedTabIds = ids
+        render()
+    }
+
     fun search(text: String, localizedHomeTitle: String) {
         query = TabSearchQuery(text)
         homeTitle = localizedHomeTitle
         render(reportUnchanged = true)
     }
 
-    fun matchesCurrentFilter(tab: TabSessionState): Boolean {
-        if (tab.content.private != privateGroup) return false
-        val title = if (tab.content.url == "about:homepage") homeTitle else tab.content.title
-        return query.matches(title, tab.content.url)
-    }
+    fun matchesCurrentFilter(tab: TabSessionState): Boolean =
+        tab.content.private == privateGroup && query.matches(tab, homeTitle)
+
+    fun confirmedSingleSearchResult(liveTabs: List<TabSessionState>): TabSessionState? =
+        query.confirmedSingleResult(currentList.singleOrNull()?.tab, liveTabs, privateGroup, homeTitle)
 
     fun setGridMode(enabled: Boolean) {
         if (showsGrid == enabled) return
@@ -77,7 +84,7 @@ internal class TabListAdapter(
     override fun onBindViewHolder(holder: TabViewHolder, position: Int) {
         val row = getItem(position)
         holder.bind(row.tab, row.selected, styling, delegate)
-        holder.itemView.bindTabSite(row.site, row.task)
+        holder.itemView.bindTabDetail(row.site, row.task, row.suspended)
         holder.itemView.bindTabActions(row.tab)
     }
 
@@ -134,7 +141,9 @@ internal class TabListAdapter(
     private fun render(reportUnchanged: Boolean = false) {
         val visible = tabs.filter(::matchesCurrentFilter)
         val sites = tabSiteLabels(visible)
-        val rows = visible.map { tab -> Row(tab, tab.id == selectedTabId, sites[tab.id], tab.id == taskTabId) }
+        val rows = visible.map { tab ->
+            Row(tab, tab.id == selectedTabId, sites[tab.id], tab.id == taskTabId, !tab.content.private && tab.id in suspendedTabIds)
+        }
         val previous = submittedRows
         if (previous != null && previous.size == rows.size && rows.indices.all { index ->
                 DiffCallback.areItemsTheSame(previous[index], rows[index]) &&
@@ -148,7 +157,7 @@ internal class TabListAdapter(
         submitList(rows) { onVisibleCountChanged(rows.size) }
     }
 
-    data class Row(val tab: TabSessionState, val selected: Boolean, val site: String?, val task: Boolean)
+    data class Row(val tab: TabSessionState, val selected: Boolean, val site: String?, val task: Boolean, val suspended: Boolean)
 
     private object SelectionChanged
     private object ActionsChanged
@@ -166,7 +175,7 @@ internal class TabListAdapter(
             val old = oldItem.tab.content
             val new = newItem.tab.content
             return old.title == new.title && old.url == new.url && old.icon === new.icon && oldItem.site == newItem.site &&
-                oldItem.task == newItem.task && oldItem.tab.contextId == newItem.tab.contextId
+                oldItem.task == newItem.task && oldItem.suspended == newItem.suspended && oldItem.tab.contextId == newItem.tab.contextId
         }
     }
 }

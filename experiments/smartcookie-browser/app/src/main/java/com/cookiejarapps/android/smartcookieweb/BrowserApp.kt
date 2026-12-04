@@ -52,7 +52,7 @@ class BrowserApp : Application() {
         if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.start(components.engine, components.store)
         val preferences = UserPreferences(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(
-            BackgroundTabSleep(components.store, components.applicationScope, components.tabKeepAlive,
+            BackgroundTabSleep(components.store, components.applicationScope, components.tabKeepAlive, components.tabSleepStatus,
                 { if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.taskTab.value else null }) {
                 preferences.backgroundTabSleep
             },

@@ -28,10 +28,11 @@ const audio = 'https://fixture.invalid/short.mp3';
 const playing = {src: audio, audio: true, playing: true, duration: 15};
 let sequence = 0;
 
-function request(url, mime) {
+function request(url, mime, filename) {
+  const responseHeaders = [{name: 'Content-Type', value: mime}];
+  if (filename) responseHeaders.push({name: 'Content-Disposition', value: `inline; filename="${filename}"`});
   const event = {tabId: 1, frameId: 0, documentUrl: page, requestId: String(++sequence),
-    url, method: 'GET', statusCode: 200, type: 'xmlhttprequest',
-    responseHeaders: [{name: 'Content-Type', value: mime}]};
+    url, method: 'GET', statusCode: 200, type: 'xmlhttprequest', responseHeaders};
   hooks.get('onBeforeRequest')(event);
   hooks.get('onResponseStarted')(event);
 }
@@ -46,7 +47,7 @@ function populate() {
   }
 }
 
-const snapshot = (samples = []) => hooks.get('onMessage')({kind: 'snapshot', page, samples}, sender);
+const snapshot = (samples = [], focusUrl) => hooks.get('onMessage')({kind: 'snapshot', page, samples, focusUrl}, sender);
 const playback = (kind, fields = {}) => hooks.get('onMessage')({kind, page, ...fields}, sender);
 
 (async () => {
@@ -58,6 +59,87 @@ const playback = (kind, fields = {}) => hooks.get('onMessage')({kind, page, ...f
   assert.equal(full.media[0].playing, true);
   assert.equal((await snapshot()).media.some(item => item.url === audio), false);
   console.log('PASS: active audio survives the current snapshot without growing the persistent pool');
+
+  populate();
+  const selectedUrl = 'https://fixture.invalid/media?episode=2';
+  const pausedVideo = {src: `${selectedUrl}#t=5`, ready: true, playing: false, duration: 15};
+  const anotherVideo = {src: 'https://fixture.invalid/media?episode=1', ready: true, playing: true};
+  request(selectedUrl, 'video/mp4');
+  assert.equal((await snapshot([pausedVideo])).media.some(item => item.url === selectedUrl), false);
+  assert.equal(JSON.stringify((await snapshot([anotherVideo, pausedVideo], selectedUrl)).media),
+    JSON.stringify([{url: selectedUrl, kind: 'Video', playing: false}]));
+  assert.equal((await snapshot([anotherVideo], selectedUrl)).media.length, 0);
+  assert.equal((await snapshot([{...pausedVideo, ready: false}], selectedUrl)).media.length, 0);
+  assert.equal((await snapshot([{...pausedVideo, audio: true}], selectedUrl)).media.length, 0);
+  assert.equal(await snapshot([pausedVideo], 'blob:https://fixture.invalid/media'), null);
+  console.log('PASS: the selected paused video bypasses ranking but must still be loaded at the exact URL');
+
+  populate();
+  const frameUrl = 'https://player.invalid/embed';
+  const frameSource = {...pausedVideo, mime: 'application/vnd.apple.mpegurl'};
+  currentFrames = [{frameId: 2, url: frameUrl}];
+  sendToFrame = (tabId, frameId, message) => {
+    assert.equal(tabId, 1);
+    assert.equal(frameId, 2);
+    assert.equal(message.focusUrl, selectedUrl);
+    return {url: frameUrl, samples: [frameSource]};
+  };
+  request(selectedUrl, 'text/plain');
+  assert.equal((await snapshot([], selectedUrl)).media[0].kind, 'HLS');
+  request(selectedUrl, 'text/html');
+  assert.equal((await snapshot([], selectedUrl)).media.length, 0);
+  sendToFrame = () => ({url: frameUrl, samples: [{src: anotherVideo.src, encrypted: true}]});
+  const protectedFocus = await snapshot([pausedVideo], selectedUrl);
+  assert.equal(protectedFocus.protected, true);
+  assert.equal(protectedFocus.media.length, 0);
+  currentFrames = [];
+  sendToFrame = () => undefined;
+  console.log('PASS: an exact HLS source in an embedded frame still respects response type and page protection');
+
+  populate();
+  const extensionless = 'https://fixture.invalid/manifest?token=sample';
+  const activeHls = {src: extensionless, playing: true, ready: true, mime: 'application/vnd.apple.mpegurl'};
+  request(extensionless, 'application/octet-stream');
+  assert.equal((await snapshot([activeHls])).media[0].kind, 'HLS');
+  assert.equal((await snapshot([activeHls])).media[0].url, extensionless);
+  request(extensionless, 'video/mp4');
+  assert.equal((await snapshot([activeHls])).media[0].kind, 'Video');
+  request(extensionless, 'application/json');
+  assert.equal((await snapshot([activeHls])).media.some(item => item.url === extensionless), false);
+  const notLoaded = {...activeHls, ready: false};
+  assert.equal((await snapshot([{...notLoaded, src: `${extensionless}-unready`}])).media[0].kind, 'Video');
+  console.log('PASS: a loaded extensionless HLS hint fills in generic MIME but never overrides a definitive response');
+
+  populate();
+  request(extensionless, 'text/plain; charset=utf-8');
+  assert.equal((await snapshot([activeHls])).media[0].kind, 'HLS');
+  assert.equal((await snapshot([activeHls])).media[0].url, extensionless);
+  const pausedPlain = (await snapshot([{...activeHls, playing: false, duration: 60}])).media.find(item => item.url === extensionless);
+  assert.equal(pausedPlain?.kind, 'HLS');
+  assert.equal(pausedPlain.playing, false);
+  assert.equal((await snapshot([notLoaded])).media.some(item => item.url === extensionless), false);
+  assert.equal((await snapshot([{...activeHls, mime: ''}])).media.some(item => item.url === extensionless), false);
+  assert.equal((await snapshot()).media.some(item => item.url === extensionless), false);
+  request(extensionless, 'text/plain', 'clip.mp4');
+  assert.equal((await snapshot([activeHls])).media.some(item => item.url === extensionless), false);
+  console.log('PASS: a plain-text URL is listed only while an exactly matching loaded HLS source is sampled');
+
+  populate();
+  beforeFrames = () => request(extensionless, 'text/plain');
+  assert.equal((await snapshot([activeHls])).media[0].kind, 'HLS');
+  beforeFrames = () => request(extensionless, 'text/html');
+  assert.equal((await snapshot([activeHls])).media.some(item => item.url === extensionless), false);
+  beforeFrames = () => request(extensionless, 'video/mp4');
+  assert.equal((await snapshot([activeHls])).media[0].kind, 'Video');
+  console.log('PASS: a response received while scanning takes precedence over the sampled hint');
+
+  populate();
+  request(extensionless, 'application/json');
+  for (let index = 0; index < 130; index++) {
+    request(`https://fixture.invalid/late-${index}.m3u8`, 'application/vnd.apple.mpegurl');
+  }
+  assert.equal((await snapshot([activeHls])).media.some(item => item.url === extensionless), false);
+  console.log('PASS: bursts of media responses do not evict a known non-media response');
 
   populate();
   beforeFrames = () => request(audio, 'application/json');

@@ -24,6 +24,7 @@ class BrowserReadConsentActivity : AppCompatActivity() {
         setResult(RESULT_CANCELED, Intent().putExtra("status", "CANCELLED"))
         val uid = peerUid() ?: return reject("PERMISSION")
         if (intent.action != "cn.jian.ecosystem.CALL") return reject("NOT_SUPPORTED")
+        if (!MultiAppAccess.enabled(this)) return reject("DISABLED")
         val capability = intent.getStringExtra("capability")
         if (capability == CLICK_CAPABILITY) return showClick(uid)
         if (capability != READ_CAPABILITY && capability != CONTROL_CAPABILITY) return reject("NOT_SUPPORTED")
@@ -46,6 +47,7 @@ class BrowserReadConsentActivity : AppCompatActivity() {
                 val displayed = tabs[index]
                 val current = app.store.state.tabs.firstOrNull { it.id == displayed.id }
                 if (peerUid() != uid) return@setItems reject("PERMISSION")
+                if (!MultiAppAccess.enabled(this)) return@setItems reject("DISABLED")
                 if (current == null || current.content.url != displayed.content.url ||
                     current.engineState.engineSession !== displayed.engineState.engineSession) return@setItems reject("BUSY")
                 val token = if (control) app.ecosystemPageRead.issueControl(uid, current, app.store) else app.ecosystemPageRead.issue(uid, current)
@@ -73,6 +75,7 @@ class BrowserReadConsentActivity : AppCompatActivity() {
             .setNegativeButton(R.string.jian_ecosystem_stop, null)
             .setPositiveButton(R.string.jian_ecosystem_click_confirm) { _, _ ->
                 if (peerUid() != uid) return@setPositiveButton reject("PERMISSION")
+                if (!MultiAppAccess.enabled(this)) return@setPositiveButton reject("DISABLED")
                 clickConsent = null
                 setResult(RESULT_CANCELED, Intent().putExtra("status", "UNKNOWN"))
                 lifecycleScope.launch {

@@ -44,5 +44,13 @@ internal class PageReadGrants<Document : AutoCloseable>(private val now: () -> L
 
     fun expire(token: String) { entries.remove(token)?.document?.close() }
 
+    fun hasUnexpired(uid: Int): Boolean = entries.values.any { it.uid == uid && now() < it.deadline }
+
+    fun clear(): Boolean {
+        if (entries.isEmpty()) return false
+        entries.keys.toList().forEach(::expire)
+        return true
+    }
+
     companion object { const val TTL_MS = 60_000L }
 }

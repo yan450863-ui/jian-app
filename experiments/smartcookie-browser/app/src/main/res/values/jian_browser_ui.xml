@@ -52,6 +52,10 @@
     <string name="jian_tabs_close_selected">关闭所选标签</string>
     <string name="jian_tabs_review_close">继续</string>
     <string name="jian_tabs_close_count">将关闭 %1$d 个%2$s。</string>
+    <string name="jian_tabs_close_none">没有可批量关闭的标签。</string>
+    <string name="jian_tabs_close_retained_count">保留 %1$d 个保活或任务标签。</string>
+    <string name="jian_tabs_close_marked_count">所选标签中有 %1$d 个已设保活。</string>
+    <string name="jian_tabs_marked_keep_alive">%1$s（保活）</string>
     <string name="jian_tabs_close_private_warning">无痕标签关闭后无法恢复。</string>
     <string name="jian_tabs_close_targets_changed">标签已变化，请重新选择。</string>
     <string name="jian_tabs_normal">普通标签</string>
@@ -78,6 +82,9 @@
     <string name="jian_tabs_keep_alive_save_failed">暂时无法保存标签，下次启动时可能丢失保活选择</string>
     <string name="jian_background_tab_sleep">后台标签休眠</string>
     <string name="jian_background_tab_sleep_summary">节省内存；回到休眠标签时，网页可能重新加载</string>
+    <string name="jian_tabs_suspended">已休眠</string>
+    <string name="jian_tabs_suspended_site">已休眠 · %1$s</string>
+    <string name="jian_tabs_suspended_description">%1$s，打开时可能重新加载</string>
     <string name="jian_browser_private_tabs">隐私标签，共 %1$d 个</string>
     <string name="jian_browser_previous_page">上一页</string>
     <string name="jian_browser_more_tools">更多</string>
@@ -306,6 +313,7 @@
     <string name="jian_offline_saving">正在提取正文…</string>
     <string name="jian_offline_saved">已保存到离线网页</string>
     <string name="jian_offline_read_now">立即阅读</string>
+    <string name="jian_offline_read_copy">阅读离线副本</string>
     <string name="jian_offline_open_original">打开原网页</string>
     <string name="jian_offline_save_failed">暂时无法保存，请重新加载网页后重试</string>
     <string name="jian_offline_no_article">未找到可保存的正文</string>

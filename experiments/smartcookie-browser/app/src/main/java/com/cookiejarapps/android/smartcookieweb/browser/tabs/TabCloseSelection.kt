@@ -6,8 +6,9 @@ internal class TabCloseSelection(
     tabs: List<TabSessionState>,
     private val privateGroup: Boolean,
     taskTabId: String?,
+    keepOpenIds: Set<String> = emptySet(),
 ) {
-    val candidates = tabs.filter { it.content.private == privateGroup && it.id != taskTabId }
+    val candidates = tabs.filter { it.content.private == privateGroup && it.id != taskTabId && it.id !in keepOpenIds }
 
     fun resolve(selectedIds: Set<String>, liveTabs: List<TabSessionState>, taskTabId: String?): List<String>? {
         if (selectedIds.isEmpty()) return null
@@ -21,6 +22,17 @@ internal class TabCloseSelection(
             }
             live.id
         }
+    }
+
+    fun bulkIds(keepId: String?): Set<String> = candidates.mapNotNullTo(mutableSetOf()) { tab ->
+        tab.id.takeUnless { it == keepId }
+    }
+
+    fun resolveBulk(liveTabs: List<TabSessionState>, taskTabId: String?, keepOpenIds: Set<String>, keepId: String?): List<String>? {
+        val ids = bulkIds(keepId)
+        val live = TabCloseSelection(liveTabs, privateGroup, taskTabId, keepOpenIds)
+        if (live.bulkIds(keepId) != ids) return null
+        return resolve(ids, liveTabs, taskTabId)
     }
 }
 

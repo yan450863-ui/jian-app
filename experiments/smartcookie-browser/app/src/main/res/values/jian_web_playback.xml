@@ -13,6 +13,10 @@
     <string name="jian_playback_close">关闭</string>
     <string name="jian_playback_play">播放</string>
     <string name="jian_playback_pause">暂停</string>
+    <string name="jian_playback_mute">静音</string>
+    <string name="jian_playback_unmute">取消静音</string>
+    <string name="jian_playback_muted">已静音</string>
+    <string name="jian_playback_not_muted">未静音</string>
     <string name="jian_playback_backward">−10 秒</string>
     <string name="jian_playback_forward">+10 秒</string>
     <string name="jian_playback_backward_description">后退 10 秒</string>
@@ -22,6 +26,9 @@
     <string name="jian_playback_rate_value">%1$s×</string>
     <string name="jian_playback_position">%1$s / %2$s</string>
     <string name="jian_playback_timeline">播放进度</string>
+    <string name="jian_playback_go_live">回到直播</string>
+    <string name="jian_playback_live_at_edge">已到直播位置</string>
+    <string name="jian_playback_live_behind">落后直播 %1$s</string>
     <string name="jian_playback_choose_player">选择播放器</string>
     <string name="jian_playback_switch_player">切换播放器 · %1$s</string>
     <string name="jian_playback_video_target">视频 %1$d</string>

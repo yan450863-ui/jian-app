@@ -1,9 +1,12 @@
 package com.cookiejarapps.android.smartcookieweb.ecosystem
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import mozilla.components.browser.state.action.TabListAction
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.createTab
 import mozilla.components.browser.state.store.BrowserStore
+import mozilla.components.feature.tabs.TabsUseCases
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,6 +38,51 @@ class PageReadPolicyTest {
         now += PageReadGrants.TTL_MS
         assertNull(grants.take(400, id))
         assertTrue(document.closed)
+    }
+
+    @Test fun authorizationStatusDoesNotConsumeOrCloseGrants() {
+        val grants = PageReadGrants<Document> { 0L }
+        val document = Document()
+        val id = grants.issue(400, document)
+        assertFalse(grants.hasUnexpired(401))
+        assertTrue(grants.hasUnexpired(400))
+        assertFalse(document.closed)
+        assertSame(document, grants.take(400, id))
+        assertFalse(grants.hasUnexpired(400))
+        val second = Document()
+        grants.issue(400, second)
+        assertTrue(grants.clear())
+        assertTrue(second.closed)
+        assertFalse(grants.hasUnexpired(400))
+    }
+
+    @Test fun onlyMissingAddressCanOpenABlankTask() {
+        assertEquals(BLANK_TASK_URL, backgroundTaskUrl(null))
+        assertEquals(BLANK_TASK_URL, backgroundTaskUrl(""))
+        assertEquals("https://example.test/news", backgroundTaskUrl("https://example.test/news"))
+        listOf(BLANK_TASK_URL, "about:homepage", "http://example.test/", "https://user@example.test/", " ")
+            .forEach { assertNull(backgroundTaskUrl(it)) }
+    }
+
+    @Test fun blankTaskOnEmptyStoreKeepsHomeSelectedAndReturnsNoActionTargets() = runBlocking {
+        val reader = EcosystemPageRead(this)
+        val store = BrowserStore(BrowserState(restoreComplete = true), listOf(reader.protectTaskTab))
+        val tabs = TabsUseCases(store, Dispatchers.Unconfined, Dispatchers.Unconfined)
+        val (status, session) = reader.openBackground(400, null, store, tabs)
+        assertEquals("LOADING", status)
+        val taskId = requireNotNull(reader.temporaryTabId)
+        val token = requireNotNull(session)
+        assertEquals("about:homepage", store.state.tabs.single { it.id == store.state.selectedTabId }.content.url)
+        assertTrue(store.state.tabs.single { it.id == taskId }.isBackgroundTaskTab())
+        val snapshot = reader.snapshot(400, token, store)
+        assertEquals("OK", snapshot.status)
+        assertEquals("", snapshot.text)
+        assertEquals("jian_browser_open", snapshot.nextAction)
+        assertTrue(snapshot.targets.isEmpty())
+        assertEquals("PERMISSION", reader.snapshot(401, token, store).status)
+        assertEquals("PERMISSION", reader.scroll(400, token, 200, store))
+        assertEquals("OK", reader.revoke(400, token))
+        assertEquals("about:homepage", store.state.tabs.single().content.url)
     }
 
     @Test fun documentAndPortMustMatchTheApprovedUrl() {

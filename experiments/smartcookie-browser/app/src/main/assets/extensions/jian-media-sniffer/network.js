@@ -31,7 +31,8 @@
     const url = pageKey(value);
     pages.delete(tabId);
     if (!url || tabId < 0) return null;
-    const page = {url, pending: new Map(), media: new Map(), pieces: new Map(), rejected: new Map(), blob: false, protected: false};
+    const page = {url, pending: new Map(), media: new Map(), pieces: new Map(), responseHints: new Map(),
+      rejected: new Map(), blob: false, protected: false};
     boundedSet(pages, tabId, page, 32);
     return page;
   }
@@ -54,8 +55,12 @@
     return (plain?.[1] ?? plain?.[2] ?? "").trim().toLowerCase();
   }
 
+  function isHlsMime(mime) {
+    return typeof mime === "string" && /^(?:application|audio|video)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/.test(mime);
+  }
+
   function classify(path, mime, name) {
-    if (/^(?:application|audio|video)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl)$/.test(mime)) return "HLS";
+    if (isHlsMime(mime)) return "HLS";
     if (mime === "application/dash+xml") return "DASH";
     if (/^(?:video|audio|application)\/(?:mp2t|iso\.segment)$/.test(mime)) return "Segment";
     const byName = extensionKind(name);
@@ -90,7 +95,7 @@
     }
   }
 
-  function add(page, value, response = null, player = null) {
+  function add(page, value, response = null, player = null, {fromSnapshot = false, keepPaused = false} = {}) {
     if (page.protected) return;
     const url = httpUrl(value);
     if (!url) return;
@@ -101,19 +106,38 @@
     const name = response?.name || "";
     const previous = page.media.get(key) || page.pieces.get(key);
     const inPlayer = Boolean(player && (player.playing || player.duration > 0 || player.ready));
+    const declaredHls = player?.ready === true && isHlsMime(player.mime);
+    const hint = page.responseHints.get(key);
+    const rejected = page.rejected.get(key);
+    const plainHls = fromSnapshot && rejected === "text/plain" && declaredHls && !extensionKind(path);
     let kind = classify(path, mime, name);
+    let authority = response ? (genericTypes.has(mime) || mime.startsWith("text/") ? 2 : 3) : 1;
     if (response) {
-      if (!kind && !genericTypes.has(mime)) {
-        boundedSet(page.rejected, key, true, 128);
+      if (!kind) {
+        if (genericTypes.has(mime)) return;
+        boundedSet(page.rejected, key, mime === "text/plain" && !extensionKind(name) ? "text/plain" : true, 128);
+        page.responseHints.delete(key);
         page.media.delete(key);
         page.pieces.delete(key);
         return;
       }
-      if (kind) page.rejected.delete(key);
-    } else if (page.rejected.has(key)) return;
-    if (!kind && inPlayer) kind = player.audio ? "Audio" : "Video";
+      if (hint?.kind && hint.authority > authority) {
+        kind = hint.kind;
+        authority = hint.authority;
+      }
+      boundedSet(page.responseHints, key, {kind, authority}, 128);
+      page.rejected.delete(key);
+    } else {
+      if (rejected && !plainHls) return;
+      if (hint?.kind) {
+        kind = hint.kind;
+        authority = hint.authority;
+      }
+    }
+    if (!kind && inPlayer) {
+      kind = declaredHls ? "HLS" : player.audio ? "Audio" : "Video";
+    }
     if (!kind) return;
-    const authority = response ? (genericTypes.has(mime) || mime.startsWith("text/") ? 2 : 3) : 1;
     if (previous && previous.authority > authority) kind = previous.originalKind;
     const originalKind = kind;
     const playerConfirmed = inPlayer || previous?.playerConfirmed || false;
@@ -128,6 +152,7 @@
       (duration >= 60 ? 12 : 0) - (advert ? 55 : 0);
     const directory = isManifest(kind) ? new URL(".", url).href : "";
     const candidate = {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, advert, score};
+    if (plainHls) return candidate;
     putCandidate(page, candidate);
     if (directory) {
       for (const item of page.media.values()) {
@@ -136,7 +161,7 @@
         }
       }
     }
-    return inPlayer && player.playing ? candidate : undefined;
+    return inPlayer && (player.playing || keepPaused) ? candidate : undefined;
   }
 
   browser.webNavigation.onBeforeNavigate.addListener(event => {
@@ -171,16 +196,18 @@
   }, filter, ["responseHeaders"]);
   browser.webRequest.onErrorOccurred.addListener(event => pages.get(event.tabId)?.pending.delete(event.requestId), filter);
 
-  function note(page, sample) {
+  function note(page, sample, options) {
     if (!sample || typeof sample.src !== "string") return;
     if (sample.encrypted) {
       page.protected = true;
       page.media.clear();
       page.pieces.clear();
+      page.responseHints.clear();
+      page.rejected.clear();
     } else if (sample.src.startsWith("blob:")) {
       page.blob = true;
     } else {
-      return add(page, sample.src, null, sample);
+      return add(page, sample.src, null, sample, options);
     }
   }
 
@@ -208,15 +235,16 @@
     return candidates.length ? {players: candidates.slice(0, 8)} : {error: "empty"};
   }
 
-  async function snapshot(tabId, page, samples) {
-    const playing = new Map();
+  async function snapshot(tabId, page, samples, focusUrl) {
+    const playing = new Set();
+    const sampled = [];
     let hasPlayback = false;
     function record(items) {
       if (!Array.isArray(items)) return;
       for (const sample of items.slice(0, 24)) {
         if (sample?.playing === true) hasPlayback = true;
-        const active = note(page, sample);
-        if (active) playing.set(active.url, active);
+        if (sample?.encrypted) note(page, sample);
+        else sampled.push(sample);
       }
     }
     record(samples);
@@ -228,7 +256,7 @@
         if (!open || pages.get(tabId) !== page) return;
         await Promise.all(frames.map(async ({frameId, url}) => {
           try {
-            const reply = await browser.tabs.sendMessage(tabId, {kind: "queryMediaSamples"}, {frameId});
+            const reply = await browser.tabs.sendMessage(tabId, {kind: "queryMediaSamples", focusUrl}, {frameId});
             if (open && pages.get(tabId) === page && pageKey(reply?.url) === pageKey(url)) record(reply.samples);
           } catch (_) {}
         }));
@@ -238,16 +266,34 @@
       clearTimeout(timer);
     }
     if (pages.get(tabId) !== page) return null;
-    const candidates = new Map(page.media);
+    const playerMedia = new Map();
     if (!page.protected) {
-      for (const [url, item] of playing) {
-        if (!item.advert && item.kind !== "Segment" && !candidates.has(url) &&
-            !page.pieces.has(url) && !page.rejected.has(url)) candidates.set(url, item);
+      for (const sample of sampled) {
+        if (focusUrl) {
+          if (sample?.ready !== true || sample.audio) continue;
+          const url = httpUrl(sample.src);
+          if (!url) continue;
+          url.hash = "";
+          if (url.href !== focusUrl) continue;
+        }
+        const item = note(page, sample, {fromSnapshot: true, keepPaused: Boolean(focusUrl)});
+        if (!item) continue;
+        playerMedia.set(item.url, item);
+        if (sample.playing) playing.add(item.url);
       }
+    }
+    const serialize = ({url, kind}) => ({url, kind, playing: playing.has(url)});
+    if (focusUrl) {
+      const match = playerMedia.get(focusUrl);
+      return {media: match && ["Video", "HLS"].includes(match.kind) ? [serialize(match)] : [], pieces: [],
+        blob: page.blob, protected: page.protected, hasPlayback};
+    }
+    const candidates = new Map(page.media);
+    for (const [url, item] of playerMedia) {
+      if (!item.advert && item.kind !== "Segment" && !candidates.has(url) && !page.pieces.has(url)) candidates.set(url, item);
     }
     const activeMedia = item => Number(!item.advert && playing.has(item.url));
     const recentScore = item => item.score + (playing.has(item.url) ? 40 : 0);
-    const serialize = ({url, kind}) => ({url, kind, playing: playing.has(url)});
     const media = [...candidates.values()].sort((first, second) =>
       activeMedia(second) - activeMedia(first) || recentScore(second) - recentScore(first));
     const pieces = [...page.pieces.values()].reverse().slice(0, 8);
@@ -281,6 +327,10 @@
     if (top && message.kind === "queryPlayback") return queryPlayback(sender.tab.id, page);
     if (top && message.kind === "controlPlayback") return controlPlayback(sender.tab.id, page, message);
     if (message.kind !== "snapshot" || !top) return undefined;
-    return snapshot(sender.tab.id, page, message.samples);
+    if (message.focusUrl == null) return snapshot(sender.tab.id, page, message.samples);
+    const focus = httpUrl(message.focusUrl);
+    if (!focus) return null;
+    focus.hash = "";
+    return snapshot(sender.tab.id, page, message.samples, focus.href);
   });
 })();

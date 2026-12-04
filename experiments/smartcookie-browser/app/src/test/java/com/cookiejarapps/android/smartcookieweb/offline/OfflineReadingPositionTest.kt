@@ -30,4 +30,15 @@ class OfflineReadingPositionTest {
         assertEquals(99, offlineReadingPercent(9999))
         assertEquals(100, offlineReadingPercent(10_000))
     }
+
+    @Test fun recreatedReaderUsesTheCurrentPositionEvenBeforeTheDatabaseWriteCompletes() {
+        assertEquals(6250, offlineReadingRestorePosition(20, 1730, OfflineReadingCheckpoint(20, 6250)))
+        assertEquals(0, offlineReadingRestorePosition(20, 1730, OfflineReadingCheckpoint(20, 0)))
+    }
+
+    @Test fun recreatedReaderRejectsAReplacedArticleOrAnInvalidCheckpoint() {
+        assertEquals(1730, offlineReadingRestorePosition(21, 1730, OfflineReadingCheckpoint(20, 6250)))
+        assertEquals(1730, offlineReadingRestorePosition(21, 1730, OfflineReadingCheckpoint(21, 10_001)))
+        assertEquals(1730, offlineReadingRestorePosition(21, 1730, null))
+    }
 }

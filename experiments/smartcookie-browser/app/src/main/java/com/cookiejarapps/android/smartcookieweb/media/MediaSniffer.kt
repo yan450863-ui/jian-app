@@ -47,6 +47,8 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         val video: Boolean,
         val quality: Int?,
         val qualities: List<Int>,
+        val muted: Boolean?,
+        val liveLag: Double?,
     ) {
         fun sameTarget(other: Player?) = other?.id == id && other.frameId == frameId
     }
@@ -95,8 +97,8 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         if (attached.add(session)) extension.registerContentMessageHandler(session, PORT, messages)
     }
 
-    suspend fun snapshot(tab: TabSessionState, current: () -> TabSessionState?): Snapshot? =
-        request(tab, current, JSONObject().put("action", "snapshot"))?.let { result ->
+    suspend fun snapshot(tab: TabSessionState, current: () -> TabSessionState?, focusUrl: String? = null): Snapshot? =
+        request(tab, current, JSONObject().put("action", "snapshot").put("focusUrl", focusUrl))?.let { result ->
             val protected = result.optBoolean("protected")
             Snapshot(
                 if (protected) emptyList() else parse(result.optJSONArray("media"), 20),
@@ -161,7 +163,8 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         return Player(frameId, id, value.optBoolean("playing"), rate, value.optBoolean("seekable"),
             value.optDouble("position").takeIf { it.isFinite() && it >= 0 },
             value.optDouble("duration").takeIf { it.isFinite() && it > 0 }, value.optBoolean("video"),
-            value.optInt("quality").takeIf { it in 144..4320 }, qualities)
+            value.optInt("quality").takeIf { it in 144..4320 }, qualities, value.opt("muted") as? Boolean,
+            value.optDouble("liveLag").takeIf { it.isFinite() && it >= 0 })
     }
 
     private suspend fun request(tab: TabSessionState, current: () -> TabSessionState?, message: JSONObject): JSONObject? {

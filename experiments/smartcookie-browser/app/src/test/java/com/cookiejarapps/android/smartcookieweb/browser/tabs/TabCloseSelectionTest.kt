@@ -66,4 +66,15 @@ class TabCloseSelectionTest {
         assertNull(selection.resolve(ids, listOf(first, tab("second", true)), null))
         assertNull(selection.resolve(ids, tabs, "second"))
     }
+
+    @Test fun groupCloseRetainsCurrentManualAndTaskTabs() {
+        val tabs = listOf(tab("current"), tab("other"), tab("kept"), tab("task"), tab("private", true))
+        val keepOpen = setOf("kept")
+        val selection = TabCloseSelection(tabs, false, "task", keepOpen)
+        assertEquals(listOf("other"), selection.resolveBulk(tabs, "task", keepOpen, "current"))
+        assertEquals(listOf("current", "other"), selection.resolveBulk(tabs, "task", keepOpen, null))
+        assertNull(selection.resolveBulk(tabs, "task", keepOpen + "other", "current"))
+        assertNull(selection.resolveBulk(tabs, null, keepOpen, "current"))
+        assertNull(selection.resolveBulk(tabs + tab("new"), "task", keepOpen, "current"))
+    }
 }

@@ -60,6 +60,10 @@
 
     <androidx.preference.PreferenceCategory android:title="@string/jian_header_application">
         <androidx.preference.Preference
+            android:key="header_multi_app"
+            android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.MultiAppSettingsFragment"
+            android:title="@string/jian_multi_app_title" />
+        <androidx.preference.Preference
             android:key="header_advanced"
             android:fragment="com.cookiejarapps.android.smartcookieweb.settings.fragment.AdvancedSettingsFragment"
             android:title="@string/settings_advanced"

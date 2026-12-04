@@ -16,11 +16,29 @@
   let qualitySwitch;
 
   function sample(media) {
+    const ready = media.readyState > 0 && !media.error && Boolean(media.currentSrc);
     return {src: (media.currentSrc || media.src || "").slice(0, 4097),
       audio: media.localName === "audio", playing: !media.paused && !media.ended,
-      ready: media.readyState > 0 && !media.error && Boolean(media.currentSrc),
+      ready, mime: ready ? declaredSourceMime(media) : "",
       duration: Number.isFinite(media.duration) && media.duration > 0 ? Math.min(media.duration, 86400) : 0,
       encrypted: encryptedMedia.has(media) || Boolean(media.mediaKeys)};
+  }
+
+  function declaredSourceMime(media) {
+    if (media.srcObject || media.hasAttribute("src")) return "";
+    const current = publicMediaUrl(media.currentSrc);
+    if (!current) return "";
+    const sources = media.children;
+    let mime = null;
+    for (let index = 0; index < Math.min(sources.length, 24); index++) {
+      const source = sources[index];
+      if (source.localName === "source" && publicMediaUrl(source.src)?.href === current.href) {
+        const declared = (source.type || "").slice(0, 128).split(";", 1)[0].trim().toLowerCase();
+        if (mime !== null && mime !== declared) return "";
+        mime = declared;
+      }
+    }
+    return mime || "";
   }
 
   function report(event) {
@@ -37,10 +55,23 @@
   }
 
   function state(media, id) {
+    const livePosition = findLivePosition(media);
     return {id, playing: !media.paused && !media.ended, video: media.localName === "video",
-      playedAt: played.get(media) || 0, rate: media.playbackRate, seekable: media.seekable.length > 0,
+      playedAt: played.get(media) || 0, rate: media.playbackRate, muted: media.muted, seekable: media.seekable.length > 0,
       position: media.currentTime, duration: Number.isFinite(media.duration) ? media.duration : null,
+      liveLag: livePosition === null ? null : Math.max(0, livePosition - media.currentTime),
       quality: media.videoHeight, qualities: [...qualitySources(media).keys()].sort((first, second) => second - first)};
+  }
+
+  function findLivePosition(media) {
+    if (media.duration !== Infinity || !Number.isFinite(media.currentTime) || media.currentTime < 0) return null;
+    const timeline = media.seekable;
+    if (!timeline.length) return null;
+    const newest = timeline.length - 1;
+    const start = timeline.start(newest);
+    const end = timeline.end(newest);
+    return Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start
+      ? Math.max(start, end - 0.5) : null;
   }
 
   function publicMediaUrl(value) {
@@ -208,6 +239,12 @@
         if (media.paused || media.ended) await media.play();
       } else if (message.command === "pause") {
         if (!media.paused) media.pause();
+      } else if (message.command === "mute" || message.command === "unmute") {
+        media.muted = message.command === "mute";
+      } else if (message.command === "goLive") {
+        const livePosition = findLivePosition(media);
+        if (livePosition === null) return {error: "unsupported", player: state(media, target.id)};
+        if (media.currentTime < livePosition) media.currentTime = livePosition;
       } else if (message.command === "rate" && [0.75, 1, 1.25, 1.5, 2].includes(message.value)) {
         media.playbackRate = message.value;
       } else if (message.command === "seek" || message.command === "seekFraction") {
@@ -258,7 +295,7 @@
     }
   }
 
-  function mediaSamples() {
+  function mediaSamples(focusUrl) {
     const playing = [];
     const ready = [];
     const other = [];
@@ -266,6 +303,13 @@
       for (const media of root.querySelectorAll("video, audio")) {
         const current = sample(media);
         if (current.encrypted) return [current];
+        if (focusUrl) {
+          if (!current.ready || current.audio || media.srcObject) continue;
+          const actual = publicMediaUrl(current.src);
+          if (!actual) continue;
+          actual.hash = "";
+          if (actual.href !== focusUrl) continue;
+        }
         if (!current.src && !current.playing) continue;
         const bucket = current.playing ? playing : current.ready ? ready : other;
         if (bucket.length < 24) bucket.push(current);
@@ -275,7 +319,7 @@
   }
 
   browser.runtime.onMessage.addListener(message => {
-    if (message?.kind === "queryMediaSamples") return Promise.resolve({url: location.href, samples: mediaSamples()});
+    if (message?.kind === "queryMediaSamples") return Promise.resolve({url: location.href, samples: mediaSamples(message.focusUrl)});
     if (message?.kind === "queryPlayers") return Promise.resolve(findPlayers());
     if (message?.kind === "controlPlayer") return controlPlayer(message);
     return undefined;
@@ -317,9 +361,9 @@
           typeof message.id !== "string" || message.url !== location.href) return;
       retries = 0;
       const url = location.href;
-      const samples = message.action === "snapshot" ? mediaSamples() : [];
+      const samples = message.action === "snapshot" ? mediaSamples(message.focusUrl) : [];
       try {
-        const result = await browser.runtime.sendMessage({kind: message.action, page: url, samples,
+        const result = await browser.runtime.sendMessage({kind: message.action, page: url, samples, focusUrl: message.focusUrl,
           frameId: message.frameId, playerId: message.playerId, command: message.command, value: message.value});
         if (port === target && url === location.href) target.postMessage({id: message.id, url, result: result || null});
       } catch (_) {}

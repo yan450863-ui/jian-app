@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 internal object WebPlaybackDialog {
     private val rates = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
     private const val TIMELINE_STEPS = 10_000
+    private const val LIVE_EDGE_TOLERANCE_SECONDS = 3.0
 
     fun show(context: Context, scope: CoroutineScope, media: MediaSniffer, tab: TabSessionState, pages: Flow<TabSessionState?>,
         current: () -> TabSessionState?): AlertDialog {
@@ -96,11 +97,22 @@ internal object WebPlaybackDialog {
             isAllCaps = false
             isVisible = false
         }
+        val goLive = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(R.string.jian_playback_go_live)
+            minimumHeight = minimum
+            isAllCaps = false
+            isVisible = false
+        }
+        val mute = JianChromeStyle.icon(context, Icons.drawable.mozac_ic_audio_24,
+            context.getString(R.string.jian_playback_mute), JianChromeStyle.Tone.Reading) {}.apply { isVisible = false }
         val download = JianChromeStyle.icon(context, R.drawable.jian_chrome_download,
             context.getString(R.string.jian_playback_download), JianChromeStyle.Tone.Download) {}.apply { isVisible = false }
         val tools = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(speed, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(mute, LinearLayout.LayoutParams(minimum, minimum).apply {
+                marginStart = JianChromeStyle.dp(context, 8)
+            })
             addView(download, LinearLayout.LayoutParams(minimum, minimum).apply {
                 marginStart = JianChromeStyle.dp(context, 8)
             })
@@ -113,6 +125,7 @@ internal object WebPlaybackDialog {
             addView(position, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(timeline, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(controls, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(goLive, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(tools, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(quality, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
@@ -156,8 +169,16 @@ internal object WebPlaybackDialog {
         fun showTimeline(updated: MediaSniffer.Player?) {
             val duration = updated?.duration
             val seconds = updated?.position
-            position.isVisible = seconds != null
-            if (seconds != null) showTime(seconds, duration)
+            val liveLag = updated?.liveLag?.takeIf { duration == null }
+            position.isVisible = seconds != null || liveLag != null
+            goLive.isVisible = liveLag != null
+            goLive.isEnabled = liveLag != null && liveLag > LIVE_EDGE_TOLERANCE_SECONDS
+            if (liveLag != null) {
+                val label = if (goLive.isEnabled) {
+                    context.getString(R.string.jian_playback_live_behind, DateUtils.formatElapsedTime(liveLag.toLong()))
+                } else context.getString(R.string.jian_playback_live_at_edge)
+                if (position.text != label) position.text = label
+            } else if (seconds != null) showTime(seconds, duration)
             timeline.isVisible = updated?.seekable == true && duration != null && seconds != null
             if (timeline.isVisible && duration != null && seconds != null) {
                 timeline.progress = ((seconds / duration).coerceIn(0.0, 1.0) * TIMELINE_STEPS).roundToInt()
@@ -178,6 +199,20 @@ internal object WebPlaybackDialog {
             showTimeline(updated)
             controls.isVisible = updated != null
             tools.isVisible = updated != null
+            val muted = updated?.muted
+            mute.isVisible = muted != null
+            if (muted != null) {
+                mute.isEnabled = true
+                val label = context.getString(if (muted) R.string.jian_playback_unmute else R.string.jian_playback_mute)
+                if (mute.contentDescription != label || ViewCompat.getStateDescription(mute) == null) {
+                    mute.setImageResource(if (muted) Icons.drawable.mozac_ic_audio_muted_24 else Icons.drawable.mozac_ic_audio_24)
+                    mute.contentDescription = label
+                    mute.tooltipText = label
+                    ViewCompat.setStateDescription(mute, context.getString(
+                        if (muted) R.string.jian_playback_muted else R.string.jian_playback_not_muted,
+                    ))
+                }
+            }
             download.isVisible = updated?.video == true
             quality.isVisible = updated?.video == true && updated.qualities.size > 1
             if (quality.isVisible) {
@@ -245,7 +280,7 @@ internal object WebPlaybackDialog {
             })
             status.isVisible = true
             revision++
-            listOf(backward, forward, toggle, speed, timeline, selector, quality, download).forEach { it.isEnabled = false }
+            listOf(backward, forward, toggle, speed, timeline, selector, quality, goLive, mute, download).forEach { it.isEnabled = false }
             refresh.isEnabled = false
             work = scope.launch {
                 val choices = if (command == null) media.playbackChoices(tab, ::currentPage) else null
@@ -308,6 +343,8 @@ internal object WebPlaybackDialog {
         backward.setOnClickListener { request("seek", -10.0) }
         forward.setOnClickListener { request("seek", 10.0) }
         toggle.setOnClickListener { player?.let { request(if (it.playing) "pause" else "play") } }
+        goLive.setOnClickListener { request("goLive") }
+        mute.setOnClickListener { player?.muted?.let { request(if (it) "unmute" else "mute") } }
         refresh.setOnClickListener { request() }
         download.setOnClickListener { if (chooser?.isShowing != true) request("downloadSource") }
         quality.setOnClickListener {

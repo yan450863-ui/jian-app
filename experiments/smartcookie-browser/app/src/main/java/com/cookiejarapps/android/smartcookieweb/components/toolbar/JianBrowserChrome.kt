@@ -45,6 +45,7 @@ import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutEntity
 import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadsActivity
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineCapture
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineLibraryActivity
+import com.cookiejarapps.android.smartcookieweb.offline.offlineCopySource
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.media.MediaSniffer
 import com.cookiejarapps.android.smartcookieweb.media.MediaSnifferDialog
@@ -373,6 +374,7 @@ class JianBrowserChrome(
         tab: TabSessionState,
         canOpenInApp: Boolean,
         supportsPinning: Boolean,
+        savedCopy: OfflineCopyLink?,
     ): List<JianToolPanel.Tool> = buildList {
         val loading = tab.content.loading
         add(item("reload", if (loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
@@ -411,6 +413,10 @@ class JianBrowserChrome(
             add(item("reader", if (tab.readerState.active) R.string.jian_browser_exit_reader else R.string.jian_browser_reader,
                 R.drawable.jian_chrome_reader, ToolbarMenu.Item.ReaderMode(tab.id)))
         }
+        if (!privateMode && savedCopy != null && tab.offlineCopySource() == savedCopy.url) {
+            add(JianToolPanel.Tool("read-offline-copy", context.getString(R.string.jian_offline_read_copy),
+                R.drawable.jian_chrome_archive) { openOfflineCopy(tab, savedCopy) })
+        }
         if (!privateMode && OfflineCapture.canSave(tab)) {
             add(item("save-offline", R.string.jian_offline_save, R.drawable.jian_chrome_save,
                 ToolbarMenu.Item.SaveOffline(tab.id, tab.content.url)))
@@ -437,11 +443,12 @@ class JianBrowserChrome(
         toolbox?.dialog?.dismiss()
         var externalAppAvailable = canOpenInApp(tab.content.url)
         val supportsPinning = !tab.content.private && context.components.webAppUseCases.isPinningSupported()
+        var savedCopy: OfflineCopyLink? = null
         fun livePage(): TabSessionState? = (currentSession as? TabSessionState)?.takeIf {
             it.id == tab.id && it.content.url == tab.content.url && it.content.private == tab.content.private
         }
         fun buildRows(page: TabSessionState): List<ToolboxRow> {
-            val groups = webpageTools(page, externalAppAvailable, supportsPinning)
+            val groups = webpageTools(page, externalAppAvailable, supportsPinning, savedCopy)
                 .filter { it.enabled }.groupBy { toolboxGroup(it.key) }
             return ToolboxGroup.entries.flatMap { group ->
                 val items = groups[group].orEmpty()
@@ -578,7 +585,9 @@ class JianBrowserChrome(
         }
         val viewportListener = ViewTreeObserver.OnGlobalLayoutListener { updateToolboxSize() }
         toolbox = OpenToolbox(dialog, ::refresh)
+        var copyLookup: Job? = null
         dialog.setOnDismissListener {
+            copyLookup?.cancel()
             viewport.viewTreeObserver.removeOnGlobalLayoutListener(viewportListener)
             list.removeCallbacks(finishTouch)
             if (toolbox?.dialog === dialog) toolbox = null
@@ -615,7 +624,7 @@ class JianBrowserChrome(
                     return@setOnItemClickListener
                 }
                 if (shown.key == "external") externalAppAvailable = canOpenInApp(current.content.url)
-                val action = webpageTools(current, externalAppAvailable, supportsPinning)
+                val action = webpageTools(current, externalAppAvailable, supportsPinning, savedCopy)
                     .firstOrNull { it.key == shown.key && it.label == shown.label && it.enabled }
                 if (action != null) {
                     dialog.dismiss()
@@ -630,6 +639,37 @@ class JianBrowserChrome(
         dialog.show()
         viewport.viewTreeObserver.addOnGlobalLayoutListener(viewportListener)
         updateToolboxSize()
+        if (!privateMode) tab.offlineCopySource()?.let { url ->
+            copyLookup = scope?.launch {
+                val id = findOfflineCopy(url) ?: return@launch
+                if (livePage()?.offlineCopySource() == url) {
+                    savedCopy = OfflineCopyLink(url, id)
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private data class OfflineCopyLink(val url: String, val id: Long)
+
+    private suspend fun findOfflineCopy(url: String): Long? = try {
+        context.components.offlineLibrary.findIdByUrl(url)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: android.database.sqlite.SQLiteException) {
+        null
+    }
+
+    private fun openOfflineCopy(page: TabSessionState, copy: OfflineCopyLink) {
+        scope?.launch {
+            val id = findOfflineCopy(copy.url)
+            val live = currentSession as? TabSessionState ?: return@launch
+            if (privateMode || live.id != page.id || live.offlineCopySource() != copy.url ||
+                live.content.loadRequest != page.content.loadRequest ||
+                live.engineState.engineSession !== page.engineState.engineSession) return@launch
+            if (id != null && id == copy.id) context.startActivity(OfflineLibraryActivity.readIntent(context, id))
+            else Toast.makeText(context, R.string.jian_offline_open_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun toolboxTitle(context: Context, onClose: () -> Unit) = LinearLayout(context).apply {

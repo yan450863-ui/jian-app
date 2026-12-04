@@ -6,12 +6,13 @@ const vm = require('node:vm');
 class Media {
   constructor(src = '', paused = true) {
     Object.assign(this, {currentSrc: src, localName: 'video', paused, readyState: src ? 1 : 0,
-      isConnected: true, playbackRate: 1, currentTime: 0, duration: 60, seekable: {length: 0}, children: []});
+      isConnected: true, playbackRate: 1, currentTime: 0, duration: 60, seekable: {length: 0}, children: [], muted: false, volume: 0.4});
     this.listeners = new Map();
   }
 
   addEventListener(type, listener) { this.listeners.set(type, listener); }
   getRootNode() { return this.root; }
+  hasAttribute(name) { return name === 'src' && Object.hasOwn(this, 'src'); }
   removeEventListener(type, listener) {
     if (this.listeners.get(type) === listener) this.listeners.delete(type);
   }
@@ -66,7 +67,7 @@ vm.runInNewContext(fs.readFileSync(asset, 'utf8'), {
   crypto: {getRandomValues: values => values}, location: {href: `${origin}/watch`}, HTMLMediaElement: Media,
 });
 
-const snapshot = () => onMessage({kind: 'queryMediaSamples'});
+const snapshot = focusUrl => onMessage({kind: 'queryMediaSamples', focusUrl});
 const queryPlayers = () => onMessage({kind: 'queryPlayers'});
 const queryPlayer = async () => (await queryPlayers())[0];
 const control = (player, command, value) => onMessage({kind: 'controlPlayer', playerId: player.id, command, value});
@@ -80,11 +81,47 @@ const control = (player, command, value) => onMessage({kind: 'controlPlayer', pl
   assert(!first.samples.some(sample => sample.src === ''));
   console.log('PASS: public nested players outrank idle media without growing the result cap');
 
+  const laterVideo = ordinaryMedia.at(-1);
+  const laterUrl = laterVideo.currentSrc;
+  laterVideo.currentSrc = `${laterUrl}#t=20`;
+  const focused = (await snapshot(laterUrl)).samples;
+  assert.equal(focused.length, 1);
+  assert.equal(focused[0].src, laterVideo.currentSrc);
+  assert.equal(focused[0].playing, false);
+  assert.equal((await snapshot(`${laterUrl}?variant=other`)).samples.length, 0);
+  laterVideo.currentSrc = laterUrl;
+  console.log('PASS: exact sampling finds a loaded paused source beyond the normal per-frame cap');
+
+  const previousSource = playing.currentSrc;
+  const hls = `${origin}/manifest?token=sample`;
+  playing.currentSrc = hls;
+  playing.children = [
+    {localName: 'source', src: `${origin}/manifest?token=other`, type: 'video/mp4'},
+    {localName: 'source', src: hls, type: 'Application/Vnd.Apple.Mpegurl; charset=utf-8'},
+  ];
+  assert.equal((await snapshot()).samples[0].mime, 'application/vnd.apple.mpegurl');
+  playing.children.push({localName: 'source', src: hls, type: 'video/mp4'});
+  assert.equal((await snapshot()).samples[0].mime, '');
+  playing.children.pop();
+  playing.currentSrc = `${origin}/manifest?token=replacement`;
+  assert.equal((await snapshot()).samples[0].mime, '');
+  playing.currentSrc = hls;
+  playing.src = hls;
+  assert.equal((await snapshot()).samples[0].mime, '');
+  delete playing.src;
+  playing.readyState = 0;
+  assert.equal((await snapshot()).samples[0].mime, '');
+  playing.readyState = 1;
+  playing.currentSrc = previousSource;
+  playing.children = [];
+  console.log('PASS: MIME is sampled only for the exact, loaded child source and does not follow source changes');
+
   const encrypted = new Media(`${origin}/encrypted.mp4`, false);
   const encryptedRoot = root([encrypted]);
   document.elements.push({shadowRoot: encryptedRoot});
   encrypted.mediaKeys = {};
   assert.equal((await snapshot()).samples[0].encrypted, true);
+  assert.equal((await snapshot(laterUrl)).samples[0].encrypted, true);
   encrypted.mediaKeys = null;
   const listener = encryptedRoot.listeners.get('encrypted');
   listener({isTrusted: false, type: 'encrypted', target: encrypted});
@@ -128,6 +165,18 @@ const control = (player, command, value) => onMessage({kind: 'controlPlayer', pl
   assert.equal((await queryPlayers())[1].id, second.id);
   console.log('PASS: same-frame choices keep distinct controls and stable IDs across refresh');
 
+  assert.equal(original.muted, false);
+  assert.equal((await control(original, 'mute')).player.muted, true);
+  assert.equal((await control(original, 'mute')).player.muted, true);
+  assert.equal(target.volume, 0.4);
+  assert.equal(target.paused, true);
+  assert.equal(ordinaryMedia[1].muted, false);
+  assert.equal((await control(original, 'unmute')).player.muted, false);
+  target.muted = true;
+  assert.equal((await control(original, 'status')).player.muted, true);
+  assert.equal((await control(second, 'status')).player.muted, false);
+  console.log('PASS: explicit mute and unmute are per-player and follow page changes without changing volume');
+
   target.emit('emptied', false);
   assert.equal((await control(original, 'status')).player.id, original.id);
   target.emit('emptied');
@@ -141,6 +190,8 @@ const control = (player, command, value) => onMessage({kind: 'controlPlayer', pl
   target.currentSrc = `${origin}/replacement.mp4`;
   assert.equal((await control(reloaded, 'rate', 2)).error, 'changed');
   assert.equal(target.playbackRate, 1.25);
+  assert.equal((await control(reloaded, 'unmute')).error, 'changed');
+  assert.equal(target.muted, true);
   console.log('PASS: same-URL reload and changed source invalidate the old playback controls');
 
   const low = target.currentSrc;
@@ -190,6 +241,38 @@ const control = (player, command, value) => onMessage({kind: 'controlPlayer', pl
   assert.equal(target.currentTime, 2);
   assert.equal((await control(newQuality, 'qualityStatus')).error, 'qualityFailed');
   console.log('PASS: late media events cannot restore controls or seek after a failed switch');
+
+  const livePlayer = await queryPlayer();
+  const ranges = [[0, 5], [10, 30]];
+  target.seekable = {length: ranges.length, start: index => ranges[index][0], end: index => ranges[index][1]};
+  target.currentTime = 14;
+  assert.equal((await control(livePlayer, 'status')).player.liveLag, null);
+  assert.equal((await control(livePlayer, 'goLive')).error, 'unsupported');
+  assert.equal(target.currentTime, 14);
+
+  target.duration = Infinity;
+  assert.equal((await control(livePlayer, 'status')).player.liveLag, 15.5);
+  ranges[1][1] = 36;
+  assert.equal((await control(livePlayer, 'goLive')).player.liveLag, 0);
+  assert.equal(target.currentTime, 35.5);
+  assert.equal(target.paused, true);
+  assert.equal(target.muted, true);
+  assert.equal(ordinaryMedia[1].currentTime, 0);
+  target.currentTime = 35.75;
+  assert.equal((await control(livePlayer, 'goLive')).player.liveLag, 0);
+  assert.equal(target.currentTime, 35.75);
+  console.log('PASS: return to live uses the latest seekable range without rewinding or resuming playback');
+
+  target.seekable = {length: 0};
+  assert.equal((await control(livePlayer, 'status')).player.liveLag, null);
+  assert.equal((await control(livePlayer, 'goLive')).error, 'unsupported');
+  target.seekable = {length: 1, start: () => 10, end: () => Infinity};
+  assert.equal((await control(livePlayer, 'goLive')).error, 'unsupported');
+  assert.equal((await control(newQuality, 'goLive')).error, 'changed');
+  assert.equal(target.currentTime, 35.75);
+  target.duration = 60;
+  target.seekable = {length: 0};
+  console.log('PASS: return to live rejects missing ranges, invalid ranges and stale player IDs');
 
   const beforeLeaving = await queryPlayer();
   let resolvePlay;

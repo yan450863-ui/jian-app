@@ -11,12 +11,14 @@ import android.os.Build
 import android.widget.Toast
 import com.cookiejarapps.android.smartcookieweb.BuildConfig
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.ecosystem.JIAN_APP_PACKAGE
+import com.cookiejarapps.android.smartcookieweb.ecosystem.MultiAppAccess
 import java.net.URI
 import java.net.URISyntaxException
 import java.security.MessageDigest
 
 internal object JianDownloadHandoff {
-    private const val HOST = "cn.jianapp.offline"
+    private const val HOST = JIAN_APP_PACKAGE
     private val target by lazy { ComponentName(HOST, "cn.jianapp.DownloadShareActivity") }
     private val hostCertificate = "4E60EAF9EB73A1AED7AD56E9CC407DE7916C2DC527722C39B66C1314F24ADEAA"
         .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -30,8 +32,10 @@ internal object JianDownloadHandoff {
         return url.substringBefore('#')
     }
 
+    fun hasHlsExtension(uri: Uri): Boolean = uri.path?.endsWith(".m3u8", ignoreCase = true) == true
+
     @Suppress("DEPRECATION")
-    fun isAvailable(context: Context): Boolean = try {
+    fun hasCompatiblePeer(context: Context): Boolean = try {
         val pm = context.packageManager
         val signed = if (BuildConfig.JIAN_ECOSYSTEM) {
             pm.checkSignatures(context.packageName, HOST) == PackageManager.SIGNATURE_MATCH
@@ -49,6 +53,8 @@ internal object JianDownloadHandoff {
     } catch (_: SecurityException) {
         false
     }
+
+    fun isAvailable(context: Context): Boolean = MultiAppAccess.enabled(context) && hasCompatiblePeer(context)
 
     fun launch(context: Context, link: String, privateMode: Boolean): Boolean {
         val url = publicUrl(link, privateMode) ?: return false

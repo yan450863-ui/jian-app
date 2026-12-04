@@ -1,0 +1,988 @@
+package com.cookiejarapps.android.smartcookieweb.media
+
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Bundle
+import android.text.Layout
+import android.text.format.DateUtils
+import android.util.Rational
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceView
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatSeekBar
+import androidx.appcompat.widget.PopupMenu
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
+import androidx.media3.ui.SubtitleView
+import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
+import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadHandoff
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.text.NumberFormat
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import mozilla.components.ui.icons.R as Icons
+
+@androidx.annotation.OptIn(UnstableApi::class)
+internal class HlsPlaybackActivity : AppCompatActivity() {
+    private lateinit var source: String
+    private lateinit var stage: FrameLayout
+    private lateinit var surface: SurfaceView
+    private lateinit var subtitles: SubtitleView
+    private lateinit var status: TextView
+    private lateinit var controls: LinearLayout
+    private lateinit var timelineRow: LinearLayout
+    private lateinit var timeline: AppCompatSeekBar
+    private lateinit var elapsed: TextView
+    private lateinit var liveRow: LinearLayout
+    private lateinit var liveStatus: TextView
+    private lateinit var goLive: MaterialButton
+    private lateinit var quality: MaterialButton
+    private lateinit var download: View
+    private lateinit var more: View
+    private lateinit var toggle: android.widget.ImageButton
+    private lateinit var pip: View
+    private var player: ExoPlayer? = null
+    private var videoSize = VideoSize.UNKNOWN
+    private var hasVideoFrame = false
+    private var position = 0L
+    private var playOnStart = true
+    private var preferredSpeed = 1f
+    private var restoreSpeed = false
+    private var failure: HlsPlaybackFailure? = null
+    private val failed get() = failure != null
+    private var attemptedLiveRecovery = false
+    private var dragging = false
+    private var cancelledDrag = false
+    private var qualityAvailable = false
+    private var speedAvailable = false
+    private var audioAvailable = false
+    private var subtitleAvailable = false
+    private var downloadAvailable = false
+    private var qualityDialog: AlertDialog? = null
+    private var speedDialog: AlertDialog? = null
+    private var audioDialog: AlertDialog? = null
+    private var subtitleDialog: AlertDialog? = null
+    private var downloadDialog: AlertDialog? = null
+    private var moreMenu: PopupMenu? = null
+    private var videoOverride: TrackSelectionOverride? = null
+    private var audioOverride: TrackSelectionOverride? = null
+    private var subtitleOverride: TrackSelectionOverride? = null
+    private var subtitlesOff = false
+    private var pipActions: PipActions? = null
+    private val liveWindow = Timeline.Window()
+    private val timelineTick = Runnable { renderTimeline() }
+    private val speedFormatter by lazy { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
+
+    private data class VideoQuality(val height: Int, val bitrate: Int, val override: TrackSelectionOverride)
+    private data class TrackChoice(val name: String, val override: TrackSelectionOverride)
+
+    private enum class PlaybackControl(val label: Int, val icon: Int) {
+        Play(R.string.jian_playback_play, Icons.drawable.mozac_ic_play_fill_24),
+        Pause(R.string.jian_playback_pause, Icons.drawable.mozac_ic_pause_24),
+        Retry(R.string.jian_playback_retry, R.drawable.jian_chrome_reload),
+        Back(R.string.jian_playback_backward_description, Icons.drawable.mozac_ic_seek_backward_fill_24),
+        Forward(R.string.jian_playback_forward_description, Icons.drawable.mozac_ic_seek_forward_fill_24),
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val address = intent.dataString?.let { JianDownloadHandoff.publicUrl(it, privateMode = false) }
+        if (address == null) { finish(); return }
+        source = address
+        position = savedInstanceState?.getLong(POSITION) ?: 0L
+        playOnStart = savedInstanceState?.getBoolean(PLAY, true) ?: true
+        preferredSpeed = savedInstanceState?.getFloat(SPEED, 1f)?.takeIf { it in SPEEDS } ?: 1f
+        subtitlesOff = savedInstanceState?.getBoolean(SUBTITLES_OFF) ?: false
+        val size = JianChromeStyle.dp(this, 48)
+        surface = SurfaceView(this)
+        subtitles = SubtitleView(this).apply {
+            setUserDefaultStyle()
+            setUserDefaultTextSize()
+        }
+        stage = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            addView(subtitles, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
+        }
+        status = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(getColor(R.color.jian_browser_ink))
+            setPadding(size / 3, size / 4, size / 3, size / 4)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        timelineRow = createTimeline(size)
+        liveRow = createLiveRow(size)
+        fun icon(drawable: Int, label: Int, click: () -> Unit) =
+            JianChromeStyle.icon(this, drawable, getString(label), JianChromeStyle.Tone.Reading, click = click)
+        toggle = icon(PlaybackControl.Play.icon, PlaybackControl.Play.label) {
+            val current = player ?: return@icon
+            performPlaybackControl(current, playbackControl(current))
+        }
+        pip = icon(R.drawable.jian_video_pip, R.string.jian_playback_pip) {
+            if (!enterPip()) {
+                Toast.makeText(this, R.string.jian_playback_pip_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        }.apply { isVisible = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+        quality = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            minimumHeight = size
+            isAllCaps = false
+            isVisible = false
+            setOnClickListener { chooseQuality() }
+        }
+        download = JianChromeStyle.icon(this, R.drawable.jian_chrome_download, getString(R.string.jian_playback_download),
+            JianChromeStyle.Tone.Download, click = ::offerDownload).apply { isVisible = false }
+        more = icon(Icons.drawable.mozac_ic_ellipsis_vertical_24, R.string.jian_hls_more_controls, ::showMoreControls)
+            .apply { isVisible = false }
+        val qualitySpacing = JianChromeStyle.dp(this, 8)
+        controls = object : LinearLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val naturalSize = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                if (qualityAvailable) quality.measure(naturalSize, naturalSize)
+                val primaryWidth = size * if (pip.isVisible) 3 else 2
+                val menuRequired = speedAvailable || audioAvailable || subtitleAvailable
+                val requiredWidth = primaryWidth + (if (menuRequired) size else 0) + (if (downloadAvailable) size else 0) +
+                    (if (qualityAvailable) quality.measuredWidth + qualitySpacing else 0)
+                val compact = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+                    requiredWidth > MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+                download.isVisible = downloadAvailable && !compact
+                quality.isVisible = qualityAvailable && !compact
+                more.isVisible = menuRequired || compact && (downloadAvailable || qualityAvailable)
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
+            gravity = Gravity.CENTER
+            addView(icon(Icons.drawable.mozac_ic_cross_24, R.string.jian_playback_close) { finish() }, size, size)
+            addView(toggle, size, size)
+            addView(pip, size, size)
+            addView(download, size, size)
+            addView(quality, LinearLayout.LayoutParams(-2, -2).apply {
+                marginStart = qualitySpacing
+            })
+            addView(more, size, size)
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.jian_browser_surface))
+            addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(status, -1, -2)
+            addView(timelineRow, -1, -2)
+            addView(liveRow, -1, -2)
+            addView(controls, -1, -2)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            if (isInPictureInPictureMode) view.setPadding(0, 0, 0, 0)
+            else view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            insets
+        }
+        setContentView(root)
+        render()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!::source.isInitialized) return
+        downloadAvailable = JianDownloadHandoff.isAvailable(this)
+        controls.requestLayout()
+        failure = null
+        attemptedLiveRecovery = false
+        videoSize = VideoSize.UNKNOWN
+        hasVideoFrame = false
+        restoreSpeed = preferredSpeed != 1f
+        val stream = HlsMediaSource.Factory(DefaultHttpDataSource.Factory())
+            .createMediaSource(MediaItem.fromUri(source))
+        val engine = ExoPlayer.Builder(this)
+            .setSeekBackIncrementMs(PIP_SEEK_INTERVAL_MS)
+            .setSeekForwardIncrementMs(PIP_SEEK_INTERVAL_MS)
+            .build()
+        player = engine
+        if (pip.isVisible) pipActions = PipActions()
+        engine.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) = render()
+            override fun onVideoSizeChanged(size: VideoSize) {
+                videoSize = size
+                fitVideo()
+                updatePipButton()
+            }
+            override fun onRenderedFirstFrame() {
+                hasVideoFrame = true
+                updatePipButton()
+            }
+            override fun onCues(cueGroup: CueGroup) {
+                if (player === engine && !subtitlesOff && !failed) subtitles.setCues(cueGroup.cues)
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                if (player === engine) {
+                    subtitles.setCues(emptyList())
+                    handlePlaybackError(engine, error)
+                }
+            }
+        })
+        engine.setAudioAttributes(AudioAttributes.DEFAULT, true)
+        if (videoOverride != null || audioOverride != null || subtitleOverride != null || subtitlesOff) {
+            val parameters = engine.trackSelectionParameters.buildUpon()
+            videoOverride?.let { parameters.setOverrideForType(it) }
+            audioOverride?.let { parameters.setOverrideForType(it) }
+            subtitleOverride?.let { parameters.setOverrideForType(it) }
+            parameters.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesOff)
+            engine.trackSelectionParameters = parameters.build()
+        }
+        engine.setVideoSurfaceView(surface)
+        engine.setMediaSource(stream)
+        if (position > 0) engine.seekTo(position)
+        engine.playWhenReady = playOnStart
+        engine.prepare()
+        render()
+    }
+
+    private fun playbackControl(current: Player?) = when {
+        failed -> PlaybackControl.Retry
+        current?.playWhenReady == true && current.playbackState != Player.STATE_ENDED -> PlaybackControl.Pause
+        else -> PlaybackControl.Play
+    }
+
+    private fun handlePlaybackError(current: Player, error: PlaybackException) {
+        val issue = hlsPlaybackFailure(error.errorCode)
+        if (!attemptedLiveRecovery && issue == HlsPlaybackFailure.LiveWindow &&
+            current.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION) &&
+            current.isCommandAvailable(Player.COMMAND_PREPARE)
+        ) {
+            attemptedLiveRecovery = true
+            current.seekToDefaultPosition()
+            current.prepare()
+        } else {
+            failure = issue
+        }
+        render()
+    }
+
+    private fun performPlaybackControl(current: Player, control: PlaybackControl) {
+        when (control) {
+            PlaybackControl.Pause -> current.pause()
+            PlaybackControl.Play -> {
+                if (current.playbackState == Player.STATE_ENDED) current.seekToDefaultPosition()
+                current.play()
+            }
+            PlaybackControl.Retry -> {
+                val issue = failure
+                failure = null
+                if (issue == HlsPlaybackFailure.LiveWindow && current.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)) {
+                    current.seekToDefaultPosition()
+                }
+                current.prepare()
+                current.play()
+            }
+            PlaybackControl.Back -> current.seekBack()
+            PlaybackControl.Forward -> current.seekForward()
+        }
+        render()
+    }
+
+    private fun enterPip(): Boolean {
+        val current = player ?: return false
+        val actions = pipActions ?: return false
+        val aspect = readyPipAspect(current) ?: return false
+        val bounds = Rect().takeIf { surface.getGlobalVisibleRect(it) && !it.isEmpty }
+        val ratio = Rational(hlsPipAspectNumerator(aspect), HLS_PIP_ASPECT_SCALE)
+        return try {
+            try {
+                enterPictureInPictureMode(actions.params(current, ratio, bounds))
+            } catch (_: IllegalArgumentException) {
+                enterPictureInPictureMode(actions.params(current))
+            }
+        } catch (_: IllegalStateException) {
+            false
+        }
+    }
+
+    private fun videoAspect() = hlsDisplayAspect(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio)
+
+    private fun readyPipAspect(current: Player?): Double? = videoAspect()?.takeIf {
+        hasVideoFrame && !failed && current?.playbackState == Player.STATE_READY &&
+            current.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+    }
+
+    private fun updatePipButton() {
+        pip.isEnabled = readyPipAspect(player) != null
+    }
+
+    private fun HlsMediaPlaylist.SegmentBase.hasEncryption(): Boolean =
+        drmInitData != null || fullSegmentEncryptionKeyUri != null ||
+            initializationSegment?.let { it.drmInitData != null || it.fullSegmentEncryptionKeyUri != null } == true
+
+    private fun downloadIssue(): Int? {
+        val manifest = player?.currentManifest as? HlsManifest ?: return R.string.jian_hls_download_no_manifest
+        val playlist = manifest.mediaPlaylist
+        if (!playlist.hasEndTag) return R.string.jian_hls_download_incomplete
+        if (playlist.protectionSchemes != null || manifest.multivariantPlaylist.sessionKeyDrmInitData.isNotEmpty() ||
+            manifest.multivariantPlaylist.tags.any { it.startsWith("#EXT-X-SESSION-KEY:") } ||
+            playlist.segments.any { it.hasEncryption() || it.parts.any { part -> part.hasEncryption() } } ||
+            playlist.trailingParts.any { it.hasEncryption() }
+        ) return R.string.jian_hls_download_encrypted
+        if (playlist.segments.isEmpty()) return R.string.jian_hls_download_incomplete
+        return null
+    }
+
+    private fun offerDownload() {
+        if (isInPictureInPictureMode || downloadDialog?.isShowing == true) return
+        if (JianDownloadHandoff.hasHlsExtension(Uri.parse(source))) {
+            handoffDownload()
+            return
+        }
+        downloadIssue()?.let { issue ->
+            Toast.makeText(this, issue, Toast.LENGTH_SHORT).show()
+            return
+        }
+        downloadDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.jian_sniffer_hls)
+            .setMessage(R.string.jian_hls_download_mode_not_selected)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.jian_download_confirm_host) { _, _ -> handoffDownload() }
+            .show()
+    }
+
+    private fun handoffDownload() {
+        if (isInPictureInPictureMode) return
+        val issue = downloadIssue()
+        if (issue != null || !JianDownloadHandoff.launch(this, source, privateMode = false)) {
+            Toast.makeText(this, issue ?: R.string.jian_sniffer_download_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private inner class PipActions {
+        private val action = "$packageName.hls.pip.${UUID.randomUUID()}"
+        private val pending = mutableMapOf<PlaybackControl, PendingIntent>()
+        private val supportsSkipButtons = maxNumPictureInPictureActions >= 3
+        private var shownControls: List<PlaybackControl> = emptyList()
+        private val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action != action || !isInPictureInPictureMode) return
+                val current = player ?: return
+                val requested = PlaybackControl.entries.getOrNull(intent.getIntExtra(PIP_CONTROL, -1)) ?: return
+                if (requested in availableControls(current)) performPlaybackControl(current, requested)
+            }
+        }
+
+        init {
+            ContextCompat.registerReceiver(this@HlsPlaybackActivity, receiver, IntentFilter(action),
+                ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+
+        private fun availableControls(current: Player): List<PlaybackControl> {
+            val primary = playbackControl(current)
+            val canSkip = supportsSkipButtons && !failed && current.playbackState == Player.STATE_READY &&
+                isOnDemand(current) && current.isCurrentMediaItemSeekable && current.duration > 0 &&
+                current.isCommandAvailable(Player.COMMAND_SEEK_BACK) && current.isCommandAvailable(Player.COMMAND_SEEK_FORWARD)
+            return if (canSkip) listOf(PlaybackControl.Back, primary, PlaybackControl.Forward) else listOf(primary)
+        }
+
+        private fun remoteAction(control: PlaybackControl): RemoteAction {
+            val intent = pending.getOrPut(control) {
+                PendingIntent.getBroadcast(this@HlsPlaybackActivity, control.ordinal,
+                    Intent(action).setPackage(packageName).putExtra(PIP_CONTROL, control.ordinal),
+                    PendingIntent.FLAG_IMMUTABLE)
+            }
+            val label = getString(control.label)
+            return RemoteAction(Icon.createWithResource(this@HlsPlaybackActivity, control.icon), label, label, intent)
+        }
+
+        private fun params(controls: List<PlaybackControl>, ratio: Rational? = null, bounds: Rect? = null): PictureInPictureParams {
+            shownControls = controls
+            return PictureInPictureParams.Builder().setActions(controls.map(::remoteAction)).apply {
+                ratio?.let(::setAspectRatio)
+                bounds?.let(::setSourceRectHint)
+            }.build()
+        }
+
+        fun params(current: Player, ratio: Rational? = null, bounds: Rect? = null): PictureInPictureParams =
+            params(availableControls(current), ratio, bounds)
+
+        fun update(current: Player) {
+            val controls = availableControls(current)
+            if (shownControls != controls) setPictureInPictureParams(params(controls))
+        }
+
+        fun release() {
+            unregisterReceiver(receiver)
+            pending.values.forEach { it.cancel() }
+        }
+    }
+
+    private fun createTimeline(size: Int): LinearLayout {
+        elapsed = TextView(this).apply {
+            setTextColor(getColor(R.color.jian_browser_muted))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        timeline = object : AppCompatSeekBar(this) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) cancelledDrag = true
+                return super.onTouchEvent(event)
+            }
+        }.apply {
+            max = TIMELINE_STEPS
+            minimumHeight = size
+            contentDescription = getString(R.string.jian_playback_timeline)
+            val tint = ColorStateList.valueOf(getColor(R.color.jian_browser_reading_ink))
+            progressTintList = tint
+            thumbTintList = tint
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val current = player ?: return
+                    val duration = seekableDuration(current) ?: return
+                    val target = seekTarget(duration, progress)
+                    showTime(target, duration)
+                    if (!dragging) current.seekTo(target)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) {
+                    dragging = true
+                    cancelledDrag = false
+                }
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    dragging = false
+                    val current = player
+                    val duration = seekableDuration(current)
+                    if (!cancelledDrag && current != null && duration != null) {
+                        current.seekTo(seekTarget(duration, seekBar.progress))
+                    }
+                    renderTimeline()
+                }
+            })
+        }
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            val padding = JianChromeStyle.dp(this@HlsPlaybackActivity, 16)
+            setPaddingRelative(padding, 0, padding, 0)
+            addView(timeline, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(elapsed, -2, -2)
+            isVisible = false
+        }
+    }
+
+    private fun seekableDuration(current: Player?): Long? {
+        if (current == null || failed || isInPictureInPictureMode || current.isCurrentMediaItemLive ||
+            !current.isCurrentMediaItemSeekable || !current.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        ) return null
+        return current.duration.takeIf { it > 0L }
+    }
+
+    private fun seekTarget(duration: Long, progress: Int) =
+        (duration * (progress.toDouble() / TIMELINE_STEPS)).toLong()
+
+    private fun showTime(at: Long, duration: Long) {
+        val label = getString(R.string.jian_playback_position,
+            DateUtils.formatElapsedTime(at / 1_000), DateUtils.formatElapsedTime(duration / 1_000))
+        if (elapsed.text != label) {
+            elapsed.text = label
+            ViewCompat.setStateDescription(timeline, label)
+        }
+    }
+
+    private fun createLiveRow(size: Int): LinearLayout {
+        liveStatus = TextView(this).apply { setTextColor(getColor(R.color.jian_browser_muted)) }
+        goLive = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(R.string.jian_playback_go_live)
+            minimumHeight = size
+            isAllCaps = false
+            setOnClickListener {
+                val current = player ?: return@setOnClickListener
+                if ((liveDelay(current) ?: 0L) >= LIVE_POSITION_TOLERANCE_MS) current.seekToDefaultPosition()
+                renderTimeline()
+            }
+        }
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = size
+            val padding = JianChromeStyle.dp(this@HlsPlaybackActivity, 16)
+            setPaddingRelative(padding, 0, padding, 0)
+            addView(liveStatus, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = JianChromeStyle.dp(this@HlsPlaybackActivity, 8)
+            })
+            addView(goLive, -2, -2)
+            isVisible = false
+        }
+    }
+
+    private fun liveDelay(current: Player?): Long? {
+        if (current == null || failed || isInPictureInPictureMode || !current.isCurrentMediaItemLive ||
+            !current.isCurrentMediaItemDynamic || !current.isCurrentMediaItemSeekable ||
+            !current.isCommandAvailable(Player.COMMAND_GET_TIMELINE) ||
+            !current.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
+        ) return null
+        val sourceTimeline = current.currentTimeline
+        val index = current.currentMediaItemIndex
+        if (index !in 0 until sourceTimeline.windowCount) return null
+        val target = sourceTimeline.getWindow(index, liveWindow).defaultPositionMs
+        val position = current.currentPosition
+        if (target < 0L || position < 0L) return null
+        return (target - position).coerceAtLeast(0L)
+    }
+
+    private fun renderTimeline() {
+        timeline.removeCallbacks(timelineTick)
+        val current = player
+        val delay = liveDelay(current)
+        liveRow.isVisible = delay != null
+        if (delay != null) {
+            val behind = delay >= LIVE_POSITION_TOLERANCE_MS
+            goLive.isVisible = behind
+            val label = if (behind) getString(R.string.jian_hls_live_behind, DateUtils.formatElapsedTime(delay / 1_000))
+                else getString(R.string.jian_playback_live_at_edge)
+            if (liveStatus.text != label) liveStatus.text = label
+        }
+        val duration = seekableDuration(current)
+        timelineRow.isVisible = duration != null
+        if (duration == null) {
+            cancelledDrag = true
+        } else if (current != null && !dragging) {
+            val at = current.currentPosition.coerceIn(0L, duration)
+            timeline.progress = (at.toDouble() / duration * TIMELINE_STEPS).roundToInt()
+            showTime(at, duration)
+        }
+        if ((duration != null || delay != null) && current?.isPlaying == true) timeline.postDelayed(timelineTick, 500)
+    }
+
+    private fun videoQualities(current: Player): List<VideoQuality> {
+        if (!current.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) return emptyList()
+        val choices = mutableMapOf<Int, VideoQuality>()
+        for (group in current.currentTracks.groups) {
+            if (group.type != C.TRACK_TYPE_VIDEO) continue
+            for (index in 0 until group.length) {
+                val format = group.getTrackFormat(index)
+                if (!group.isTrackSupported(index) || format.height <= 0 ||
+                    format.roleFlags and C.ROLE_FLAG_TRICK_PLAY != 0
+                ) continue
+                val existing = choices[format.height]
+                if (existing == null || existing.bitrate < format.bitrate) {
+                    choices[format.height] = VideoQuality(format.height, format.bitrate,
+                        TrackSelectionOverride(group.mediaTrackGroup, index))
+                }
+            }
+        }
+        return choices.values.sortedByDescending { it.height }
+    }
+
+    private fun qualityLabel(choice: VideoQuality?) = if (choice == null) getString(R.string.jian_hls_quality_auto)
+        else getString(R.string.jian_playback_resolution, choice.height)
+
+    private fun trackName(format: Format, fallback: Int): String {
+        val label = format.label?.take(160)?.filterNot {
+            it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt()
+        }?.trim()?.take(60)?.takeIf { it.isNotBlank() }
+        val language = format.language?.let(Locale::forLanguageTag)?.takeIf { it.language.isNotEmpty() }
+            ?.getDisplayName(resources.configuration.locales[0])
+        return label ?: language ?: getString(fallback)
+    }
+
+    private fun audioChoices(current: Player): List<TrackChoice> {
+        if (!current.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) return emptyList()
+        return current.currentTracks.groups.mapNotNull { group ->
+            if (group.type != C.TRACK_TYPE_AUDIO) return@mapNotNull null
+            val supported = (0 until group.length).filter { group.isTrackSupported(it) }
+            val first = supported.firstOrNull() ?: return@mapNotNull null
+            val selectedTracks = if (group.isAdaptiveSupported) supported else listOf(first)
+            TrackChoice(trackName(group.getTrackFormat(first), R.string.jian_hls_audio_track),
+                TrackSelectionOverride(group.mediaTrackGroup, selectedTracks))
+        }
+    }
+
+    private fun subtitleChoices(current: Player): List<TrackChoice> {
+        if (!current.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS)) return emptyList()
+        return current.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { group ->
+            (0 until group.length).filter { group.isTrackSupported(it) }.map { index ->
+                TrackChoice(trackName(group.getTrackFormat(index), R.string.jian_hls_subtitles),
+                    TrackSelectionOverride(group.mediaTrackGroup, index))
+            }
+        }
+    }
+
+    private fun trackLabels(choices: List<TrackChoice>): List<String> {
+        val totals = choices.groupingBy { it.name }.eachCount()
+        val used = mutableMapOf<String, Int>()
+        return choices.map { choice ->
+            if (totals[choice.name] == 1) choice.name else {
+                val number = (used[choice.name] ?: 0) + 1
+                used[choice.name] = number
+                getString(R.string.jian_hls_track_numbered, choice.name, number)
+            }
+        }
+    }
+
+    private fun chooseAudio() {
+        val current = player ?: return
+        if (failed || isInPictureInPictureMode || audioDialog?.isShowing == true) return
+        val choices = audioChoices(current)
+        if (choices.size < 2) return
+        val labels = listOf(getString(R.string.jian_hls_quality_auto)) + trackLabels(choices)
+        val selected = choices.indexOfFirst { it.override == audioOverride } + 1
+        audioDialog = MaterialAlertDialogBuilder(this).setTitle(R.string.jian_hls_audio_track)
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, index ->
+                dialog.dismiss()
+                if (player !== current || failed || isInPictureInPictureMode) return@setSingleChoiceItems
+                val choice = choices.getOrNull(index - 1)
+                val available = audioChoices(current)
+                if (available.size < 2 || (choice != null && choice !in available)) {
+                    Toast.makeText(this, R.string.jian_hls_audio_changed, Toast.LENGTH_SHORT).show()
+                    return@setSingleChoiceItems
+                }
+                audioOverride = choice?.override
+                val parameters = current.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                choice?.let { parameters.setOverrideForType(it.override) }
+                current.trackSelectionParameters = parameters.build()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun chooseSubtitles() {
+        val current = player ?: return
+        if (failed || isInPictureInPictureMode || subtitleDialog?.isShowing == true) return
+        val choices = subtitleChoices(current)
+        if (choices.isEmpty()) return
+        val labels = listOf(getString(R.string.jian_hls_quality_auto), getString(R.string.jian_hls_subtitles_off)) +
+            trackLabels(choices)
+        val selected = if (subtitlesOff) 1 else choices.indexOfFirst { it.override == subtitleOverride }
+            .takeIf { it >= 0 }?.plus(2) ?: 0
+        subtitleDialog = MaterialAlertDialogBuilder(this).setTitle(R.string.jian_hls_subtitles)
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, index ->
+                dialog.dismiss()
+                if (player !== current || failed || isInPictureInPictureMode || index !in labels.indices) return@setSingleChoiceItems
+                val choice = choices.getOrNull(index - 2)
+                val available = subtitleChoices(current)
+                if (available.isEmpty() || (choice != null && choice !in available)) {
+                    Toast.makeText(this, R.string.jian_hls_subtitles_changed, Toast.LENGTH_SHORT).show()
+                    return@setSingleChoiceItems
+                }
+                val turnOff = index == 1
+                if (subtitlesOff == turnOff && subtitleOverride == choice?.override) return@setSingleChoiceItems
+                subtitlesOff = turnOff
+                subtitleOverride = choice?.override
+                if (turnOff) subtitles.setCues(emptyList())
+                val parameters = current.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, turnOff)
+                choice?.let { parameters.setOverrideForType(it.override) }
+                current.trackSelectionParameters = parameters.build()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun speedLabel(speed: Float) = getString(R.string.jian_playback_rate_value, speedFormatter.format(speed.toDouble()))
+
+    private fun isOnDemand(current: Player): Boolean {
+        val manifest = current.currentManifest as? HlsManifest ?: return false
+        return !current.isCurrentMediaItemLive && !current.isCurrentMediaItemDynamic && manifest.mediaPlaylist.hasEndTag
+    }
+
+    private fun canSetOnDemandSpeed(current: Player): Boolean =
+        !failed && isOnDemand(current) && current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
+
+    private fun renderSpeed(current: Player?, inPip: Boolean) {
+        val onDemand = current != null && canSetOnDemandSpeed(current)
+        if (current != null) {
+            if (onDemand && restoreSpeed) {
+                restoreSpeed = false
+                current.setPlaybackSpeed(preferredSpeed)
+            } else if (preferredSpeed != 1f && current.isCurrentMediaItemLive) {
+                val wasApplied = !restoreSpeed
+                preferredSpeed = 1f
+                restoreSpeed = false
+                if (wasApplied && current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) current.setPlaybackSpeed(1f)
+            }
+        }
+        val visible = onDemand && !inPip
+        if (speedAvailable != visible) {
+            speedAvailable = visible
+            moreMenu?.dismiss()
+            controls.requestLayout()
+        }
+        if (!visible) speedDialog?.dismiss()
+    }
+
+    private fun chooseSpeed() {
+        val current = player ?: return
+        if (isInPictureInPictureMode || !canSetOnDemandSpeed(current) || speedDialog?.isShowing == true) return
+        speedDialog = MaterialAlertDialogBuilder(this).setTitle(R.string.jian_playback_choose_rate)
+            .setSingleChoiceItems(SPEEDS.map(::speedLabel).toTypedArray(), SPEEDS.indexOf(current.playbackParameters.speed)) { dialog, index ->
+                dialog.dismiss()
+                val selected = SPEEDS.getOrNull(index) ?: return@setSingleChoiceItems
+                if (player !== current || isInPictureInPictureMode || !canSetOnDemandSpeed(current)) return@setSingleChoiceItems
+                preferredSpeed = selected
+                restoreSpeed = false
+                current.setPlaybackSpeed(selected)
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showMoreControls() {
+        if (!more.isVisible || isInPictureInPictureMode) return
+        moreMenu?.dismiss()
+        moreMenu = PopupMenu(this, more, Gravity.END).apply {
+            player?.takeIf { speedAvailable && canSetOnDemandSpeed(it) }?.let {
+                menu.add(0, R.string.jian_playback_choose_rate, 0,
+                    getString(R.string.jian_playback_rate, speedLabel(it.playbackParameters.speed)))
+            }
+            if (audioAvailable) menu.add(0, R.string.jian_hls_audio_track, 1, R.string.jian_hls_audio_track)
+            if (subtitleAvailable) menu.add(0, R.string.jian_hls_subtitles, 2, R.string.jian_hls_subtitles)
+            if (qualityAvailable && !quality.isVisible) menu.add(0, R.string.jian_playback_quality, 3, quality.contentDescription)
+            if (downloadAvailable && !download.isVisible) menu.add(0, R.string.jian_playback_download, 4, R.string.jian_playback_download)
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    R.string.jian_playback_choose_rate -> chooseSpeed()
+                    R.string.jian_hls_audio_track -> chooseAudio()
+                    R.string.jian_hls_subtitles -> chooseSubtitles()
+                    R.string.jian_playback_quality -> chooseQuality()
+                    R.string.jian_playback_download -> offerDownload()
+                }
+                true
+            }
+        }.also { it.show() }
+    }
+
+    private fun chooseQuality() {
+        val current = player ?: return
+        val choices = videoQualities(current)
+        if (failed || isInPictureInPictureMode || choices.size < 2 || qualityDialog?.isShowing == true) return
+        val selected = choices.indexOfFirst { it.override == videoOverride } + 1
+        val labels = listOf(qualityLabel(null)) + choices.map(::qualityLabel)
+        qualityDialog = MaterialAlertDialogBuilder(this).setTitle(R.string.jian_playback_quality)
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, index ->
+                dialog.dismiss()
+                if (player !== current || failed || isInPictureInPictureMode) return@setSingleChoiceItems
+                val choice = choices.getOrNull(index - 1)
+                val available = videoQualities(current)
+                if (available.size < 2 || (choice != null && choice !in available)) {
+                    Toast.makeText(this, R.string.jian_hls_quality_changed, Toast.LENGTH_SHORT).show()
+                    return@setSingleChoiceItems
+                }
+                videoOverride = choice?.override
+                val parameters = current.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                choice?.let { parameters.setOverrideForType(it.override) }
+                current.trackSelectionParameters = parameters.build()
+                render()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun fitVideo() {
+        if (stage.width <= 0 || stage.height <= 0) return
+        val aspect = videoAspect() ?: return
+        val width = minOf(stage.width, (stage.height * aspect).toInt().coerceAtLeast(1))
+        val height = minOf(stage.height, (width / aspect).toInt().coerceAtLeast(1))
+        for (view in listOf(surface, subtitles)) {
+            val params = view.layoutParams
+            if (params.width != width || params.height != height) {
+                params.width = width
+                params.height = height
+                view.layoutParams = params
+            }
+        }
+    }
+
+    private fun render() {
+        if (!::controls.isInitialized) return
+        val current = player
+        val inPip = isInPictureInPictureMode
+        controls.isVisible = !inPip
+        renderTimeline()
+        renderSpeed(current, inPip)
+        val hasAudioChoices = !inPip && !failed && current != null && audioChoices(current).size > 1
+        if (audioAvailable != hasAudioChoices) {
+            audioAvailable = hasAudioChoices
+            moreMenu?.dismiss()
+            controls.requestLayout()
+        }
+        if (!audioAvailable) audioDialog?.dismiss()
+        val hasSubtitles = !inPip && !failed && current != null && subtitleChoices(current).isNotEmpty()
+        if (subtitleAvailable != hasSubtitles) {
+            subtitleAvailable = hasSubtitles
+            moreMenu?.dismiss()
+            controls.requestLayout()
+        }
+        if (!subtitleAvailable) subtitleDialog?.dismiss()
+        val choices = if (!inPip && !failed && current != null) videoQualities(current) else emptyList()
+        val hasQualityChoices = choices.size > 1
+        if (qualityAvailable != hasQualityChoices) {
+            qualityAvailable = hasQualityChoices
+            controls.requestLayout()
+        }
+        if (qualityAvailable) {
+            val choice = choices.firstOrNull { it.override == videoOverride }
+            val mode = qualityLabel(choice)
+            val defaultTitle = getString(R.string.jian_playback_quality)
+            val title = if (choice == null) defaultTitle else mode
+            val widestTitle = choices.fold(Layout.getDesiredWidth(defaultTitle, quality.paint)) { width, option ->
+                maxOf(width, Layout.getDesiredWidth(qualityLabel(option), quality.paint))
+            }
+            val buttonWidth = (ceil(widestTitle).toInt() + quality.compoundPaddingLeft + quality.compoundPaddingRight)
+                .coerceAtLeast(JianChromeStyle.dp(this, 48))
+            if (quality.minWidth != buttonWidth) {
+                quality.minWidth = buttonWidth
+                controls.requestLayout()
+            }
+            if (quality.text != title) {
+                quality.text = title
+                controls.requestLayout()
+            }
+            quality.contentDescription = getString(R.string.jian_hls_quality_mode, mode)
+        } else qualityDialog?.dismiss()
+        status.isVisible = !inPip && (failed || current == null || current.playbackState == Player.STATE_BUFFERING)
+        if (status.isVisible) {
+            val message = getString(failure?.message ?: R.string.jian_hls_loading)
+            if (status.text != message) status.text = message
+        }
+        updatePipButton()
+        toggle.isEnabled = current != null
+        val control = playbackControl(current)
+        val label = getString(control.label)
+        toggle.setImageResource(control.icon)
+        toggle.contentDescription = label
+        toggle.tooltipText = label
+        if (inPip && current != null) pipActions?.update(current)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            moreMenu?.dismiss()
+            downloadDialog?.dismiss()
+        }
+        render()
+        ViewCompat.requestApplyInsets(window.decorView)
+    }
+
+    override fun onStop() {
+        pipActions?.release()
+        pipActions = null
+        moreMenu?.dismiss()
+        moreMenu = null
+        qualityDialog?.dismiss()
+        qualityDialog = null
+        speedDialog?.dismiss()
+        speedDialog = null
+        audioDialog?.dismiss()
+        audioDialog = null
+        subtitleDialog?.dismiss()
+        subtitleDialog = null
+        if (::subtitles.isInitialized) subtitles.setCues(emptyList())
+        downloadDialog?.dismiss()
+        downloadDialog = null
+        if (::timeline.isInitialized) timeline.removeCallbacks(timelineTick)
+        dragging = false
+        cancelledDrag = true
+        player?.let { current ->
+            position = if (current.isCurrentMediaItemLive) 0L else current.currentPosition
+            playOnStart = current.playWhenReady && !failed
+            player = null
+            current.release()
+        }
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        val current = player
+        outState.putLong(POSITION, if (current?.isCurrentMediaItemLive == true) 0L else current?.currentPosition ?: position)
+        outState.putBoolean(PLAY, current?.playWhenReady ?: playOnStart)
+        outState.putFloat(SPEED, preferredSpeed)
+        outState.putBoolean(SUBTITLES_OFF, subtitlesOff)
+        super.onSaveInstanceState(outState)
+    }
+
+    companion object {
+        private const val POSITION = "hls_position"
+        private const val PLAY = "hls_play"
+        private const val SPEED = "hls_speed"
+        private const val SUBTITLES_OFF = "hls_subtitles_off"
+        private const val PIP_CONTROL = "hls_pip_control"
+        private const val PIP_SEEK_INTERVAL_MS = 10_000L
+        private const val TIMELINE_STEPS = 10_000
+        private const val LIVE_POSITION_TOLERANCE_MS = 3_000L
+        private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+        fun open(context: Context, url: String): Boolean = try {
+            context.startActivity(Intent(context, HlsPlaybackActivity::class.java).setData(Uri.parse(url)))
+            true
+        } catch (_: ActivityNotFoundException) { false }
+    }
+}
+
+internal const val HLS_PIP_ASPECT_SCALE = 1_000
+private const val HLS_PIP_MAX_ASPECT = 2.39
+
+internal fun hlsDisplayAspect(width: Int, height: Int, pixelAspect: Float): Double? {
+    if (width <= 0 || height <= 0 || !pixelAspect.isFinite() || pixelAspect <= 0f) return null
+    return width.toDouble() * pixelAspect / height
+}
+
+internal fun hlsPipAspectNumerator(displayAspect: Double): Int =
+    (displayAspect * HLS_PIP_ASPECT_SCALE).roundToInt().coerceIn(
+        ceil(HLS_PIP_ASPECT_SCALE / HLS_PIP_MAX_ASPECT).toInt(),
+        floor(HLS_PIP_ASPECT_SCALE * HLS_PIP_MAX_ASPECT).toInt(),
+    )
+
+internal enum class HlsPlaybackFailure(val message: Int) {
+    LiveWindow(R.string.jian_hls_play_live_window),
+    Network(R.string.jian_hls_play_network),
+    Source(R.string.jian_hls_play_source),
+    Format(R.string.jian_hls_play_format),
+    Other(R.string.jian_hls_play_failed),
+}
+
+internal fun hlsPlaybackFailure(code: Int): HlsPlaybackFailure = when (code) {
+    PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> HlsPlaybackFailure.LiveWindow
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> HlsPlaybackFailure.Network
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+    PlaybackException.ERROR_CODE_IO_NO_PERMISSION,
+    PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED -> HlsPlaybackFailure.Source
+    PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> HlsPlaybackFailure.Format
+    else -> HlsPlaybackFailure.Other
+}

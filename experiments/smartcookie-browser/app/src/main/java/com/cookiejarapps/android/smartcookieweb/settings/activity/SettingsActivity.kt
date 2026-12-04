@@ -21,6 +21,7 @@ import com.cookiejarapps.android.smartcookieweb.settings.fragment.AdvancedSettin
 import com.cookiejarapps.android.smartcookieweb.settings.fragment.CustomizationSettingsFragment
 import com.cookiejarapps.android.smartcookieweb.settings.fragment.GeneralSettingsFragment
 import com.cookiejarapps.android.smartcookieweb.settings.fragment.ImportExportSettingsFragment
+import com.cookiejarapps.android.smartcookieweb.settings.fragment.MultiAppSettingsFragment
 import com.cookiejarapps.android.smartcookieweb.settings.fragment.PrivacyAndSecuritySettingsFragment
 import com.cookiejarapps.android.smartcookieweb.settings.fragment.SettingsFragment
 
@@ -146,6 +147,7 @@ class SettingsActivity : AppCompatActivity() {
                 is PrivacyAndSecuritySettingsFragment -> R.string.settings_privacy_and_security
                 is ImportExportSettingsFragment -> R.string.jian_header_backup_title
                 is AdvancedSettingsFragment -> R.string.settings_advanced
+                is MultiAppSettingsFragment -> R.string.jian_multi_app_title
                 is AboutSettingsFragment -> R.string.settings_about
                 else -> R.string.settings
             }

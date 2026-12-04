@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_multi_app_title">多应用联通</string>
+    <string name="jian_multi_app_enable">开启多应用联通</string>
+    <string name="jian_multi_app_summary">允许已连接的应用按已授予的权限协作</string>
+    <string name="jian_multi_app_sugardot">SugarDot</string>
+    <string name="jian_multi_app_jian_app">简应用</string>
+    <string name="jian_multi_app_browser">简浏览器</string>
+    <string name="jian_multi_app_check">检查连接</string>
+    <string name="jian_multi_app_manage">管理授权</string>
+    <string name="jian_multi_app_checking">正在检查</string>
+    <string name="jian_multi_app_version">版本：%1$s</string>
+    <string name="jian_multi_app_signature">签名：%1$s</string>
+    <string name="jian_multi_app_status">联通状态：%1$s</string>
+    <string name="jian_multi_app_unknown">未知</string>
+    <string name="jian_multi_app_self_signature">本应用签名</string>
+    <string name="jian_multi_app_same_signature">一致</string>
+    <string name="jian_multi_app_mismatch">签名不一致</string>
+    <string name="jian_multi_app_disabled">已关闭</string>
+    <string name="jian_multi_app_not_installed">未安装</string>
+    <string name="jian_multi_app_pending">待授权</string>
+    <string name="jian_multi_app_ready">已就绪</string>
+    <string name="jian_multi_app_failed">连接失败</string>
+    <string name="jian_multi_app_next_enable">本机联通已关闭，请开启上方开关。</string>
+    <string name="jian_multi_app_next_install">请安装与简浏览器配套的版本。</string>
+    <string name="jian_multi_app_next_signature">请使用与简浏览器签名一致的配套版本。</string>
+    <string name="jian_multi_app_next_peer_enable">请在对方应用的设置中开启多应用联通。</string>
+    <string name="jian_multi_app_next_update">对方状态接口不可用或不兼容，请检查配套版本。</string>
+    <string name="jian_multi_app_next_authorize">没有活动的网页授权，按需从 SugarDot 发起。</string>
+    <string name="jian_multi_app_self_ready">浏览器联通入口已启用。</string>
+    <string name="jian_multi_app_self_unavailable">当前构建不提供网页联通入口。</string>
+    <string name="jian_multi_app_task_ready">当前有网页授权，点击仍需单次确认。</string>
+    <string name="jian_multi_app_download_ready">可交给简下载器，在其确认页决定是否下载。</string>
+    <string name="jian_multi_app_permissions">网页授权按任务或单次操作生效。撤销会停止接收该会话的新操作，不会撤回已执行的动作。</string>
+    <string name="jian_multi_app_revoke">撤销当前网页授权</string>
+</resources>

@@ -18,6 +18,7 @@ import com.cookiejarapps.android.smartcookieweb.browser.applicationSearchEngines
 import com.cookiejarapps.android.smartcookieweb.browser.forSessionSnapshot
 import com.cookiejarapps.android.smartcookieweb.browser.selectedSearchEngineId
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabKeepAlive
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabSleepStatus
 import com.cookiejarapps.android.smartcookieweb.browser.withCurrentPageSnapshots
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.JianRecentlyClosed
 import com.cookiejarapps.android.smartcookieweb.ext.components
@@ -129,6 +130,7 @@ open class Components(private val applicationContext: Context) {
     internal val tabKeepAlive = UserPreferences(applicationContext).let { preferences ->
         TabKeepAlive(read = { preferences.keepAliveTabIds }, write = { preferences.keepAliveTabIds = it })
     }
+    internal val tabSleepStatus = TabSleepStatus()
     internal val recentlyClosed = JianRecentlyClosed()
     internal val siteMode = JianSiteMode(applicationContext)
     internal val offlineLibrary by lazy { OfflineLibrary(applicationContext) }
@@ -279,6 +281,7 @@ open class Components(private val applicationContext: Context) {
                 middleware = (if (BuildConfig.JIAN_ECOSYSTEM) listOf(ecosystemPageRead.protectTaskTab) else emptyList()) + listOf(
                         passwords,
                         tabKeepAlive,
+                        tabSleepStatus,
                         siteMode.middleware(applicationScope),
                         DownloadRecovery(applicationContext, applicationScope, downloadFileUtils),
                         DownloadMiddleware(

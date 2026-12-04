@@ -2,6 +2,7 @@ package com.cookiejarapps.android.smartcookieweb.browser.tabs
 
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.text.TextUtils
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
@@ -88,17 +89,26 @@ internal fun AppCompatImageButton.labelForTab(title: String) {
     tooltipText = label
 }
 
-internal fun View.bindTabSite(siteName: String?, task: Boolean) {
+internal fun View.bindTabDetail(siteName: String?, task: Boolean, suspended: Boolean) {
     val site = findViewById<TextView>(R.id.jian_tab_site) ?: return
     val title = findViewById<TextView>(R.id.mozac_browser_tabstray_title)
-    val detail = if (task) context.getString(R.string.jian_ecosystem_task_active) else siteName
+    val detail = when {
+        task -> context.getString(R.string.jian_ecosystem_task_active)
+        suspended && siteName != null -> context.getString(R.string.jian_tabs_suspended_site, siteName)
+        suspended -> context.getString(R.string.jian_tabs_suspended)
+        else -> siteName
+    }
     site.text = detail
+    site.ellipsize = if (suspended && !task) TextUtils.TruncateAt.END else TextUtils.TruncateAt.MIDDLE
     site.setTextColor(context.getColor(if (task) R.color.jian_browser_system_ink else R.color.jian_browser_muted))
     site.isVisible = detail != null
     title.maxLines = if (detail == null) 2 else 1
     val description = detail?.let { context.getString(R.string.jian_tabs_title_with_site, title.text, it) }
-    title.contentDescription = description
-    if (description != null) findViewById<AppCompatImageButton>(R.id.mozac_browser_tabstray_close).labelForTab(description)
+    title.contentDescription = if (suspended && !task && description != null) {
+        context.getString(R.string.jian_tabs_suspended_description, description)
+    } else description
+    (if (suspended && !task) siteName?.let { context.getString(R.string.jian_tabs_title_with_site, title.text, it) } else description)
+        ?.let { findViewById<AppCompatImageButton>(R.id.mozac_browser_tabstray_close).labelForTab(it) }
 }
 
 internal fun styleTabEntry(background: View, title: TextView, close: AppCompatImageButton, isPrivate: Boolean, selected: Boolean) {

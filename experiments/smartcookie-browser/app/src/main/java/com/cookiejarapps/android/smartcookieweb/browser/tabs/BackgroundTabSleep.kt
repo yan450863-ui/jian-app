@@ -31,6 +31,7 @@ internal class BackgroundTabSleep(
     private val store: BrowserStore,
     private val scope: CoroutineScope,
     private val keepAlive: TabKeepAlive,
+    private val status: TabSleepStatus,
     private val taskTabId: () -> String?,
     private val enabled: () -> Boolean,
 ) : DefaultLifecycleObserver {
@@ -89,7 +90,7 @@ internal class BackgroundTabSleep(
                     current.content.loadRequest != tab.content.loadRequest ||
                     !TabSleepPolicy.maySleep(currentState, current, System.currentTimeMillis(), protectedIds())) return@synchronized false
                 store.dispatch(EngineAction.SuspendEngineSessionAction(id))
-                store.state.findTab(id)?.engineState?.engineSession == null
+                status.recordSuspended(store.state.findTab(id), fresh)
             }
         } catch (e: CancellationException) {
             throw e

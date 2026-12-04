@@ -68,6 +68,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     private var reader: OfflineReaderView? = null
     private var readerRevision: Long? = null
     private var savedReaderPosition: Int? = null
+    private var readerCheckpoint: OfflineReadingCheckpoint? = null
     private var originalUrl: String? = null
     private val deleting = mutableSetOf<Long>()
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -188,7 +189,12 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             if (reading == null) refresh()
         }
         val restored = savedInstanceState?.getLong(EXTRA_ARTICLE_ID, 0L) ?: intent.getLongExtra(EXTRA_ARTICLE_ID, 0L)
-        if (restored > 0) open(restored) else showLibrary()
+        val checkpoint = savedInstanceState?.let { state ->
+            if (state.containsKey(READING_REVISION) && state.containsKey(READING_POSITION)) {
+                OfflineReadingCheckpoint(state.getLong(READING_REVISION), state.getInt(READING_POSITION))
+            } else null
+        }
+        if (restored > 0) open(restored, checkpoint) else showLibrary()
     }
 
     private fun refresh() {
@@ -232,9 +238,10 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         refresh()
     }
 
-    private fun open(id: Long) {
+    private fun open(id: Long, checkpoint: OfflineReadingCheckpoint? = null) {
         if (reading != null) return
         reading = id
+        readerCheckpoint = checkpoint
         WindowCompat.getInsetsController(window, root).hide(WindowInsetsCompat.Type.ime())
         searchRow.isVisible = false
         showStatus(R.string.jian_offline_loading)
@@ -245,7 +252,8 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
                 if (reading != id) return@launch
                 title.setText(R.string.jian_offline_reading)
                 val revision = article.entry.revision
-                val position = article.entry.position
+                val position = offlineReadingRestorePosition(revision, article.entry.position, checkpoint)
+                readerCheckpoint = OfflineReadingCheckpoint(revision, position)
                 val view = OfflineReaderView(this@OfflineLibraryActivity).apply {
                     settings.javaScriptEnabled = false
                     settings.domStorageEnabled = false
@@ -262,7 +270,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
                                     val current = reader ?: return
                                     if (current !== view || reading != id || savedReaderPosition != null) return
                                     current.scrollTo(0, offlineReadingOffset(position, current.scrollableHeight()))
-                                    savedReaderPosition = position
+                                    savedReaderPosition = article.entry.position
                                 }
                             })
                         }
@@ -357,14 +365,21 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         reader = null
         readerRevision = null
         savedReaderPosition = null
+        readerCheckpoint = null
+    }
+
+    private fun visibleReaderPosition(): Int? {
+        if (savedReaderPosition == null) return null
+        val view = reader ?: return null
+        return offlineReadingPosition(view.scrollY, view.scrollableHeight())
     }
 
     private fun saveReaderPosition() {
         val id = reading ?: return
         val revision = readerRevision ?: return
         val previous = savedReaderPosition ?: return
-        val view = reader ?: return
-        val position = offlineReadingPosition(view.scrollY, view.scrollableHeight()) ?: return
+        val position = visibleReaderPosition() ?: return
+        readerCheckpoint = OfflineReadingCheckpoint(revision, position)
         if (position == previous) return
         savedReaderPosition = position
         val library = components.offlineLibrary
@@ -386,6 +401,13 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putLong(EXTRA_ARTICLE_ID, reading ?: 0L)
         outState.putString(SEARCH_QUERY, search.text.toString())
+        val visibleCheckpoint = readerRevision?.let { revision ->
+            visibleReaderPosition()?.let { position -> OfflineReadingCheckpoint(revision, position) }
+        }
+        (visibleCheckpoint ?: readerCheckpoint)?.let { checkpoint ->
+            outState.putLong(READING_REVISION, checkpoint.revision)
+            outState.putInt(READING_POSITION, checkpoint.position)
+        }
     }
 
     override fun onDestroy() { closeReader(); super.onDestroy() }
@@ -403,6 +425,8 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         private const val EXTRA_ARTICLE_ID = "reading"
         private const val EXTRA_FROM_SETTINGS = "from_settings"
         private const val SEARCH_QUERY = "offline_search_query"
+        private const val READING_REVISION = "offline_reading_revision"
+        private const val READING_POSITION = "offline_reading_position"
 
         internal fun settingsIntent(context: Context): Intent =
             Intent(context, OfflineLibraryActivity::class.java).putExtra(EXTRA_FROM_SETTINGS, true)

@@ -4,6 +4,12 @@ import kotlin.math.roundToInt
 
 private const val POSITION_STEPS = 10_000
 
+internal data class OfflineReadingCheckpoint(val revision: Long, val position: Int)
+
+internal fun offlineReadingRestorePosition(revision: Long, stored: Int, checkpoint: OfflineReadingCheckpoint?): Int =
+    checkpoint?.takeIf { it.revision == revision && it.position in 0..POSITION_STEPS }?.position
+        ?: stored.coerceIn(0, POSITION_STEPS)
+
 internal fun offlineReadingPosition(offset: Int, scrollableHeight: Int): Int? {
     if (scrollableHeight <= 0) return null
     return (offset.coerceIn(0, scrollableHeight).toDouble() / scrollableHeight * POSITION_STEPS).roundToInt()

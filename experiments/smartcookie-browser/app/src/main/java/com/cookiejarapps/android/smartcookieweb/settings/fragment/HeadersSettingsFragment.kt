@@ -60,6 +60,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
         headerIcon("header_backup", R.drawable.ic_settings_import_export, Tone.Library)
         headerIcon("header_advanced", R.drawable.ic_settings_advanced, Tone.System)
+        findPreference<Preference>("header_multi_app")?.isVisible = !privateMode
+        headerIcon("header_multi_app", R.drawable.ic_settings_general, Tone.System)
         headerIcon("header_about", R.drawable.ic_settings_about, Tone.Reading)
 
         sections = (0 until preferenceScreen.preferenceCount).mapNotNull {

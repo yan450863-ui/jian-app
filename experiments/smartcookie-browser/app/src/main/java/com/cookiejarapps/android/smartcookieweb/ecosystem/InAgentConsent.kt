@@ -14,6 +14,8 @@ internal class InAgentConsent {
     )
     private var pending: Offer? = null
 
+    fun clear() { pending = null }
+
     fun offer(uid: Int, control: Boolean, store: BrowserStore): Bundle {
         val state = store.state
         if (!state.restoreComplete) return bridgeStatus("STARTING")

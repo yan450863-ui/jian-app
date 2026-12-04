@@ -29,12 +29,23 @@ class BrowserBridgeService : Service() {
         }
 
         override fun getCapabilities(): Bundle {
-            checkCaller()
-            return Bundle().apply {
-                putInt("protocolVersion", 2)
-                putInt("minPeerProtocol", 2)
-                putStringArray("capabilities", arrayOf(READ_CAPABILITY, "browser.snapshot", "browser.scroll", CLICK_CAPABILITY, BACKGROUND_CAPABILITY, "browser.consent.in_agent"))
-                putInt("maxBytes", EcosystemPageRead.MAX_BYTES)
+            val uid = checkCaller()
+            return respond {
+                val app = applicationContext.components
+                val enabled = MultiAppAccess.enabled(applicationContext)
+                bridgeStatus(if (enabled) "OK" else "DISABLED").apply {
+                    putInt("protocolVersion", 2)
+                    putInt("minPeerProtocol", 2)
+                    putStringArray("capabilities", arrayOf(READ_CAPABILITY, "browser.snapshot", "browser.scroll", CLICK_CAPABILITY,
+                        BACKGROUND_CAPABILITY, "browser.consent.in_agent", "browser.background.blank"))
+                    putInt("maxBytes", EcosystemPageRead.MAX_BYTES)
+                    putBoolean("enabled", enabled)
+                    putString("authorizationState", when {
+                        !enabled -> "DISABLED"
+                        app.ecosystemPageRead.hasAuthorization(uid, app.store) -> "AUTHORIZED"
+                        else -> "PENDING_AUTHORIZATION"
+                    })
+                }
             }
         }
 
@@ -56,7 +67,7 @@ class BrowserBridgeService : Service() {
             val uid = checkCaller()
             if (session == null || !validToken(session) || !validScrollDelta(deltaY)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
-            return respond { bridgeStatus(app.ecosystemPageRead.scroll(uid, session, deltaY, app.store)) }
+            return respondEnabled { bridgeStatus(app.ecosystemPageRead.scroll(uid, session, deltaY, app.store)) }
         }
 
         override fun prepareClick(session: String?, snapshot: String?, target: String?): Bundle {
@@ -64,7 +75,7 @@ class BrowserBridgeService : Service() {
             if (session == null || !validToken(session) || snapshot == null || !validToken(snapshot) ||
                 target == null || target.length !in 1..2 || target.any { it !in '0'..'9' }) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
-            return respond {
+            return respondEnabled {
                 val (status, actionGrant) = app.ecosystemPageRead.prepareClick(uid, session, snapshot, target, app.store)
                 bridgeStatus(status).apply { actionGrant?.let { putString("actionGrant", it) } }
             }
@@ -78,9 +89,9 @@ class BrowserBridgeService : Service() {
 
         override fun openBackground(url: String?): Bundle {
             val uid = checkCaller()
-            if (url == null || backgroundOrigin(url) == null) return bridgeStatus("BAD_ARGS")
+            if (backgroundTaskUrl(url) == null) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
-            return respond {
+            return respondEnabled {
                 val (status, session) = app.ecosystemPageRead.openBackground(uid, url, app.store, app.tabsUseCases)
                 bridgeStatus(status).apply { session?.let { putString("session", it) } }
             }
@@ -89,21 +100,21 @@ class BrowserBridgeService : Service() {
         override fun offerExistingTabs(control: Boolean): Bundle {
             val uid = checkCaller()
             val app = applicationContext.components
-            return respond { localConsent.offer(uid, control, app.store) }
+            return respondEnabled { localConsent.offer(uid, control, app.store) }
         }
 
         override fun grantExistingTab(offer: String?, index: Int): Bundle {
             val uid = checkCaller()
             val app = applicationContext.components
-            return respond { localConsent.grant(uid, offer, index, app.store, app.ecosystemPageRead) }
+            return respondEnabled { localConsent.grant(uid, offer, index, app.store, app.ecosystemPageRead) }
         }
 
         override fun describeClick(grant: String?): Bundle {
             val uid = checkCaller()
             if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
-            return respond {
-                val click = app.ecosystemPageRead.peekClick(uid, grant, app.store) ?: return@respond bridgeStatus("STALE")
+            return respondEnabled {
+                val click = app.ecosystemPageRead.peekClick(uid, grant, app.store) ?: return@respondEnabled bridgeStatus("STALE")
                 bridgeStatus("OK").apply {
                     putString("origin", click.origin)
                     putString("label", click.target.label)
@@ -116,6 +127,7 @@ class BrowserBridgeService : Service() {
             if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respond {
+                if (approved && !MultiAppAccess.enabled(applicationContext)) return@respond bridgeStatus("DISABLED")
                 val page = app.ecosystemPageRead
                 val click = page.claimClick(uid, grant, app.store) ?: return@respond bridgeStatus("STALE")
                 if (approved) bridgeStatus(page.confirmClick(uid, click, app.store))
@@ -128,13 +140,18 @@ class BrowserBridgeService : Service() {
 
         private fun respondWithPage(operation: suspend () -> PageReadResult): Bundle {
             return try {
-                val result = onMain(operation) ?: return bridgeStatus("BUSY")
+                val result = onMain {
+                    if (!MultiAppAccess.enabled(applicationContext)) return@onMain PageReadResult("DISABLED")
+                    val page = operation()
+                    if (MultiAppAccess.enabled(applicationContext)) page else PageReadResult("DISABLED")
+                } ?: return bridgeStatus("BUSY")
                 val body = result.text ?: return bridgeStatus(result.status)
                 bridgeStatus("OK").apply {
                     putString("mimeType", "text/plain; charset=utf-8")
                     val descriptor = openReadOnly(body)
                     replyDescriptor.set(descriptor)
                     putParcelable("body", descriptor)
+                    result.nextAction?.let { putString("nextAction", it) }
                     result.snapshot?.let {
                         putString("snapshot", it)
                         putParcelableArrayList("targets", ArrayList(result.targets.map { target ->
@@ -152,6 +169,10 @@ class BrowserBridgeService : Service() {
                 bridgeStatus("INTERNAL")
             }
         }
+    }
+
+    private fun respondEnabled(operation: suspend () -> Bundle): Bundle = respond {
+        if (MultiAppAccess.enabled(applicationContext)) operation() else bridgeStatus("DISABLED")
     }
 
     private fun respond(operation: suspend () -> Bundle): Bundle = try {
@@ -218,6 +239,6 @@ internal fun PackageManager.isBridgePeer(browserPackage: String, uid: Int): Bool
     false
 }
 
-private val localConsent = InAgentConsent()
+internal val localConsent = InAgentConsent()
 
 internal fun bridgeStatus(status: String): Bundle = Bundle().apply { putString("status", status) }

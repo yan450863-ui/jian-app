@@ -58,7 +58,17 @@ internal object MediaSnifferDialog {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setText(R.string.jian_sniffer_scanning)
         }
+        val downloaderAvailable = JianDownloadHandoff.isAvailable(context)
+        fun hlsPlaybackUrl(item: MediaSniffer.Candidate): String? =
+            if (playbackDownload == null && item.kind == MediaSniffer.Kind.HLS) {
+                JianDownloadHandoff.publicUrl(item.url, tab.content.private)
+            } else null
+
+        fun hlsQuickDownloadUrl(item: MediaSniffer.Candidate): String? =
+            if (downloaderAvailable && JianDownloadHandoff.hasHlsExtension(Uri.parse(item.url))) hlsPlaybackUrl(item) else null
+
         lateinit var openResult: (MediaSniffer.Candidate) -> Unit
+        lateinit var playResult: (MediaSniffer.Candidate) -> Unit
         lateinit var downloadResult: (MediaSniffer.Candidate) -> Unit
         val rows = object : ArrayAdapter<MediaSniffer.Candidate>(context, 0) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
@@ -66,6 +76,8 @@ internal object MediaSnifferDialog {
                     ?: JianSnifferResultRowBinding.inflate(LayoutInflater.from(context), parent, false).apply {
                         snifferResultDetails.background = JianChromeStyle.background(context)
                         snifferResultDetails.isFocusable = true
+                        snifferResultPlay.background = JianChromeStyle.background(context, tone = JianChromeStyle.Tone.Reading)
+                        snifferResultPlay.isFocusable = true
                         snifferResultDownload.background = JianChromeStyle.background(context, tone = JianChromeStyle.Tone.Download)
                         snifferResultDownload.isFocusable = true
                     }
@@ -73,16 +85,26 @@ internal object MediaSnifferDialog {
                 val uri = Uri.parse(item.url)
                 val title = title(context, item, uri)
                 val source = metadata(context, item, uri)
+                val canPlay = hlsPlaybackUrl(item) != null
+                val canHandoff = hlsQuickDownloadUrl(item) != null
                 row.snifferResultTitle.text = title
                 row.snifferResultSource.text = source
                 row.snifferResultDetails.apply {
                     contentDescription = "$title, $source"
                     setOnClickListener { openResult(item) }
                 }
+                row.snifferResultPlay.apply {
+                    isVisible = canPlay
+                    contentDescription = context.getString(R.string.jian_sniffer_play_hls_named, title)
+                    tooltipText = context.getString(R.string.jian_sniffer_play_hls)
+                    setOnClickListener { playResult(item) }
+                }
                 row.snifferResultDownload.apply {
-                    isVisible = playbackDownload == null && localDownloadUrl(context, item, tab.content.private) != null
-                    contentDescription = context.getString(R.string.jian_sniffer_download_named, title)
-                    tooltipText = context.getString(R.string.jian_download_confirm_local)
+                    isVisible = canHandoff || playbackDownload == null && localDownloadUrl(context, item, tab.content.private) != null
+                    val label = if (canHandoff) R.string.jian_sniffer_hls_download_named else R.string.jian_sniffer_download_named
+                    val tooltip = if (canHandoff) R.string.jian_download_confirm_host else R.string.jian_download_confirm_local
+                    contentDescription = context.getString(label, title)
+                    tooltipText = context.getString(tooltip)
                     setOnClickListener { downloadResult(item) }
                 }
                 return row.root
@@ -123,7 +145,6 @@ internal object MediaSnifferDialog {
         var quickPending = false
         var quickFeedback: Int? = null
         val snapshotLock = Mutex()
-        val downloaderAvailable = JianDownloadHandoff.isAvailable(context)
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
 
         fun render(result: MediaSniffer.Snapshot?, loading: Boolean) {
@@ -188,7 +209,7 @@ internal object MediaSnifferDialog {
 
         suspend fun refreshSnapshot(): MediaSniffer.Snapshot? = snapshotLock.withLock {
             if (!dialog.isShowing || !MediaSniffer.matches(tab, current())) return@withLock null
-            val result = sniffer.snapshot(tab, current)
+            val result = sniffer.snapshot(tab, current, focusUrl = playbackDownload?.url)
             if (!dialog.isShowing || !MediaSniffer.matches(tab, current())) return@withLock null
             refreshFailed = result == null
             if (result != null) snapshot = result
@@ -246,16 +267,15 @@ internal object MediaSnifferDialog {
             }
         }
 
-        downloadResult = quickDownload@{ item ->
-            if (quickPending || !dialog.isShowing) return@quickDownload
+        fun runQuickAction(item: MediaSniffer.Candidate, failure: Int, action: () -> Boolean) {
+            if (quickPending || !dialog.isShowing || detail?.isShowing == true) return
             if (!isCurrentResult(item)) {
                 if (snapshot?.protected != true) {
                     quickFeedback = R.string.jian_sniffer_row_changed
                     status.setText(R.string.jian_sniffer_row_changed)
                 }
-                return@quickDownload
+                return
             }
-            val url = localDownloadUrl(context, item, tab.content.private) ?: return@quickDownload
             quickPending = true
             quickFeedback = R.string.jian_sniffer_download_checking
             status.setText(R.string.jian_sniffer_download_checking)
@@ -263,16 +283,43 @@ internal object MediaSnifferDialog {
                 try {
                     val error = recheck(item, allowPieces = false, changed = R.string.jian_sniffer_row_changed)
                     if (!dialog.isShowing) return@launch
-                    if (error == null && enqueueLocal(context, url, tab.id)) {
-                        completeLocalDownload(context, dialog)
-                    } else if (snapshot?.protected != true) {
-                        quickFeedback = error ?: R.string.jian_sniffer_local_failed
+                    if (error == null && action()) return@launch
+                    if (snapshot?.protected != true) {
+                        quickFeedback = error ?: failure
                         status.setText(requireNotNull(quickFeedback))
                     }
                 } finally {
                     quickPending = false
                     renderLatest()
                 }
+            }
+        }
+        fun playHls(url: String): Boolean {
+            val started = HlsPlaybackActivity.open(context, url)
+            if (started) dialog.dismiss()
+            return started
+        }
+        fun handoffDownload(url: String): Boolean {
+            val started = JianDownloadHandoff.launch(context, url, privateMode = tab.content.private)
+            if (started) dialog.dismiss()
+            return started
+        }
+        fun saveLocally(url: String): Boolean {
+            val started = enqueueLocal(context, url, tab.id)
+            if (started) completeLocalDownload(context, dialog)
+            return started
+        }
+        playResult = quickPlay@{ item ->
+            val url = hlsPlaybackUrl(item) ?: return@quickPlay
+            runQuickAction(item, R.string.jian_hls_play_failed) { playHls(url) }
+        }
+        downloadResult = quickDownload@{ item ->
+            val hlsUrl = hlsQuickDownloadUrl(item)
+            if (hlsUrl != null) {
+                runQuickAction(item, R.string.jian_sniffer_download_failed) { handoffDownload(hlsUrl) }
+            } else if (playbackDownload == null) {
+                val url = localDownloadUrl(context, item, tab.content.private) ?: return@quickDownload
+                runQuickAction(item, R.string.jian_sniffer_local_failed) { saveLocally(url) }
             }
         }
         openResult = showDetails@{ item ->
@@ -289,8 +336,8 @@ internal object MediaSnifferDialog {
             body.findViewById<TextView>(R.id.sniffer_detail_hint).apply {
                 val hint = when {
                     !canSave && !canHandoff -> R.string.jian_sniffer_copy_only
-                    canHandoff && item.kind == MediaSniffer.Kind.HLS &&
-                        uri.path?.endsWith(".m3u8", ignoreCase = true) != true -> R.string.jian_sniffer_hls_download_hint
+                    canHandoff && item.kind == MediaSniffer.Kind.HLS && !JianDownloadHandoff.hasHlsExtension(uri) ->
+                        R.string.jian_sniffer_hls_download_hint
                     else -> null
                 }
                 isVisible = hint != null
@@ -340,15 +387,12 @@ internal object MediaSnifferDialog {
                 val url = publicUrl ?: return
                 val failure = if (handoff) R.string.jian_sniffer_download_failed else R.string.jian_sniffer_local_failed
                 runCheckedAction(allowPieces = false, failure = failure) {
-                    val started = if (handoff) {
-                        JianDownloadHandoff.launch(context, url, privateMode = tab.content.private)
-                    } else {
-                        enqueueLocal(context, url, tab.id)
-                    }
-                    if (started) {
-                        if (handoff) dialog.dismiss() else completeLocalDownload(context, dialog)
-                    }
-                    started
+                    if (handoff) handoffDownload(url) else saveLocally(url)
+                }
+            }
+            hlsPlaybackUrl(item)?.let { url ->
+                addAction(R.string.jian_sniffer_play_hls) {
+                    runCheckedAction(allowPieces = false, failure = R.string.jian_hls_play_failed) { playHls(url) }
                 }
             }
             if (canSave) addAction(R.string.jian_download_confirm_local) { runDownload(handoff = false) }

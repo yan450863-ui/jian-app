@@ -127,18 +127,27 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         token
     }
 
-    fun openBackground(uid: Int, url: String, store: BrowserStore, tabs: TabsUseCases): Pair<String, String?> {
-        val origin = backgroundOrigin(url) ?: return "BAD_ARGS" to null
+    fun openBackground(uid: Int, address: String?, store: BrowserStore, tabs: TabsUseCases): Pair<String, String?> {
+        val url = backgroundTaskUrl(address) ?: return "BAD_ARGS" to null
+        val blank = url == BLANK_TASK_URL
+        val origin = if (blank) BLANK_TASK_URL else backgroundOrigin(url) ?: return "BAD_ARGS" to null
         if (!store.state.restoreComplete) return "STARTING" to null
         if (taskTab.value != null) return "BUSY" to null
         // Mozilla selects the first tab even when select is false. Leave home selected on a fresh install.
         if (store.state.selectedTabId == null) tabs.addTab("about:homepage", selectTab = true, startLoading = false)
         val tab = createTab(url = url, contextId = BACKGROUND_CONTEXT + UUID.randomUUID())
         val task = BackgroundOpen(uid, UUID.randomUUID().toString(), tab.id, origin, store)
-        opening = task
         ownedTab = task
         mutableTaskTab.value = tab.id
         store.dispatch(TabListAction.AddTabAction(tab, select = false))
+        if (blank) {
+            task.job = scope.launch {
+                delay(PageReadGrants.TTL_MS)
+                if (ownedTab === task) closeOwnedTab(task)
+            }
+            return "LOADING" to task.token
+        }
+        opening = task
         store.dispatch(EngineAction.LoadUrlAction(tab.id, url))
         task.job = scope.launch {
             val page = withTimeoutOrNull(18_000L) {
@@ -200,6 +209,13 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
     suspend fun snapshot(uid: Int, token: String, store: BrowserStore): PageReadResult {
         if (opening?.matches(uid, token) == true) return PageReadResult("LOADING")
         if (lastOpenFailure?.matches(uid, token) == true) return PageReadResult("LOAD_FAILED")
+        ownedTab?.takeIf { it.origin == BLANK_TASK_URL && it.matches(uid, token) }?.let { task ->
+            val tab = store.state.findTab(task.tabId) ?: return PageReadResult("LOADING")
+            if (!tab.isBackgroundTaskTab() || tab.content.url != BLANK_TASK_URL ||
+                !canUseTaskTab(task.tabId, store.state.selectedTabId)) return PageReadResult("PERMISSION")
+            preview = TaskPreview(task.token, "", System.currentTimeMillis())
+            return PageReadResult("OK", "", task.token, nextAction = "jian_browser_open")
+        }
         val active = currentControl(uid, token, store) ?: return PageReadResult("PERMISSION")
         if (pending != null) return PageReadResult("BUSY")
         active.invalidateSnapshot()
@@ -280,10 +296,29 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
             closeOwnedTab(it)
             return "OK"
         }
+        ownedTab?.takeIf { it.origin == BLANK_TASK_URL && it.matches(uid, token) }?.let {
+            closeOwnedTab(it)
+            return "OK"
+        }
         val active = control ?: return "PERMISSION"
         if (active.uid != uid || active.token != token) return "PERMISSION"
         stopControl()
         return "OK"
+    }
+
+    fun hasAuthorization(uid: Int, store: BrowserStore): Boolean = grants.hasUnexpired(uid) ||
+        ownedTab?.let { it.uid == uid && (opening === it || it.origin == BLANK_TASK_URL) } == true ||
+        control?.let { it.uid == uid && isControlCurrent(it, store) } == true
+
+    fun clearAuthorizations(): Boolean {
+        val clearedGrants = grants.clear()
+        pending?.reply?.complete(null)
+        val task = opening ?: ownedTab?.takeIf { it.origin == BLANK_TASK_URL }
+        if (task != null) {
+            opening = null
+            closeOwnedTab(task)
+        }
+        return stopControl() || task != null || clearedGrants
     }
 
     fun stopControl(): Boolean {
@@ -308,6 +343,11 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
             return true
         }
         val owned = ownedTab?.takeIf { it.tabId == tabId }
+        if (owned?.origin == BLANK_TASK_URL) {
+            owned.keepOnRelease = true
+            closeOwnedTab(owned)
+            return true
+        }
         owned?.keepOnRelease = true
         stopControl()
         val stopping = draining ?: return true
@@ -344,8 +384,10 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
     }
 
     private fun closeOwnedTab(task: BackgroundOpen) {
+        task.job?.cancel()
         if (!task.keepOnRelease) task.store.dispatch(TabListAction.RemoveTabAction(task.tabId))
         ownedTab = null
+        preview = null
         mutableTaskTab.value = null
     }
 
@@ -444,10 +486,14 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
 }
 
 private const val BACKGROUND_CONTEXT = "sugardot-background-"
+internal const val BLANK_TASK_URL = "about:blank"
 
 internal fun TabSessionState.isBackgroundTaskTab(): Boolean = contextId?.startsWith(BACKGROUND_CONTEXT) == true
 
 internal fun backgroundOrigin(url: String): String? = readableOrigin(url)?.takeIf { it.startsWith("https://") }
+
+internal fun backgroundTaskUrl(url: String?): String? =
+    if (url.isNullOrEmpty()) BLANK_TASK_URL else url.takeIf { backgroundOrigin(it) != null }
 
 internal data class TaskPreview(val snapshot: String, val text: String, val capturedAt: Long)
 
@@ -474,7 +520,7 @@ internal fun taskTabProtection(taskTabId: () -> String?, discardWindow: (WindowR
 
 internal data class PageTarget(val id: String, val kind: String, val label: String)
 internal data class PageReadResult(val status: String, val text: String? = null, val snapshot: String? = null,
-    val targets: List<PageTarget> = emptyList())
+    val targets: List<PageTarget> = emptyList(), val nextAction: String? = null)
 
 internal class ClickConsent(val grant: String, val session: String, val snapshot: String, val target: PageTarget,
     val origin: String, val expires: Long) {

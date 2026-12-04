@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.navigation.NavController
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.home.HomeFragmentDirections
+import com.cookiejarapps.android.smartcookieweb.ecosystem.BLANK_TASK_URL
 import com.cookiejarapps.android.smartcookieweb.ecosystem.backgroundOrigin
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import mozilla.components.browser.errorpages.ErrorPages
@@ -35,6 +36,7 @@ class AppRequestInterceptor(val context: Context) : RequestInterceptor {
     ): InterceptionResponse? {
         val taskOrigin = context.components.ecosystemPageRead.backgroundOriginFor(engineSession)
         if (taskOrigin != null) {
+            if (taskOrigin == BLANK_TASK_URL) return if (uri == BLANK_TASK_URL) null else InterceptionResponse.Deny
             val origin = backgroundOrigin(uri)
             return if (origin == null || (!isSubframeRequest && origin != taskOrigin)) InterceptionResponse.Deny else null
         }
