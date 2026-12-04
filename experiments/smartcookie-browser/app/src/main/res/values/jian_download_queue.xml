@@ -7,5 +7,21 @@
     <string name="jian_download_queue_failed_group">失败</string>
     <string name="jian_download_queue_finished">已结束</string>
     <string name="jian_downloads_named_action">%1$s：%2$s</string>
+    <string name="jian_downloads_name_with_source">%1$s，来源：%2$s</string>
     <string name="jian_downloads_retry_requested">已请求重试</string>
+    <string name="jian_downloads_pause_requested">已请求暂停</string>
+    <string name="jian_downloads_resume_requested">已请求继续</string>
+    <string name="jian_downloads_transfer_timeout">操作尚未确认，请重试</string>
+    <string name="jian_downloads_cancel_transfer">取消下载</string>
+    <string name="jian_downloads_cancel_message">取消「%1$s」？未完成的部分会被清除。</string>
+    <string name="jian_downloads_keep_transfer">保留任务</string>
+    <string name="jian_downloads_cancel_requested">已请求取消</string>
+    <string name="jian_downloads_cancel_unavailable">当前无法取消此下载</string>
+    <string name="jian_downloads_cancel_timeout">未确认取消，请重试</string>
+    <string name="jian_downloads_search">搜索下载</string>
+    <string name="jian_downloads_search_hint">搜索文件名</string>
+    <string name="jian_downloads_private_search_hint">搜索无痕下载</string>
+    <string name="jian_downloads_clear_search">清空搜索词</string>
+    <string name="jian_downloads_close_search">关闭下载搜索</string>
+    <string name="jian_downloads_no_results">没有匹配的下载</string>
 </resources>

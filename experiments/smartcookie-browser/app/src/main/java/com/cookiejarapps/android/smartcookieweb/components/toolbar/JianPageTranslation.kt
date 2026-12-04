@@ -23,11 +23,11 @@ import kotlinx.coroutines.withTimeout
 import mozilla.components.browser.state.action.TranslationsAction
 import mozilla.components.browser.state.state.SessionState
 import mozilla.components.browser.state.state.TabSessionState
+import mozilla.components.browser.state.state.TranslationsState
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.translate.Language
-import mozilla.components.concept.engine.translate.TranslationError
 import mozilla.components.concept.engine.translate.TranslationOptions
 import mozilla.components.concept.engine.translate.TranslationPair
 import kotlin.coroutines.resume
@@ -46,7 +46,7 @@ internal class JianPageTranslation(
     private var targetPicker: AlertDialog? = null
     private var lookup: Job? = null
     private var page: Page? = null
-    private var operation: Operation? = null
+    private var operation: JianTranslationAttempt? = null
     private var operationTimeout: Job? = null
     private var feedback: Snackbar? = null
     private var bubble: JianTranslationBubble? = null
@@ -68,21 +68,15 @@ internal class JianPageTranslation(
         if (operation == null) advanceAuto(session, visiblePage, ready)
         val pending = operation ?: return
         val state = session?.translationsState ?: return
-        val processing = if (pending.restore) state.isRestoreProcessing else state.isTranslateProcessing
-        val error = state.translationError
-        val pair = state.translationEngineState?.requestedTranslationPair
-        val pairMatches = pair?.fromLanguage == pending.source && pair?.toLanguage == pending.target
-        if (processing || error != pending.initialError) pending.observed = true
-        when {
-            !processing && error == null && (if (pending.restore) !state.isTranslated else state.isTranslated && pairMatches) -> {
-                finishOperation()
-                notify(if (pending.restore) R.string.jian_translation_restored else R.string.jian_translation_done)
-            }
-            error != null && !processing && pending.observed -> {
-                finishOperation()
-                notify(if (pending.restore) R.string.jian_translation_restore_failed else R.string.jian_translation_failed)
-            }
+        val result = when (pending.observe(state)) {
+            JianTranslationAttempt.Outcome.Success ->
+                if (pending.restoring) R.string.jian_translation_restored else R.string.jian_translation_done
+            JianTranslationAttempt.Outcome.Failure ->
+                if (pending.restoring) R.string.jian_translation_restore_failed else R.string.jian_translation_failed
+            null -> return
         }
+        finishOperation()
+        notify(result)
     }
 
     fun request(scope: CoroutineScope) {
@@ -96,21 +90,30 @@ internal class JianPageTranslation(
     fun open(scope: CoroutineScope) {
         if (isAutoEnabled) {
             bubble?.reveal()
-            val attemptedOrTimedOut = autoAttempted || pendingDetection?.isCompleted == true
-            if (attemptedOrTimedOut && operation == null && lookup?.isActive != true &&
+            val attemptedOrTimedOut = autoAttempted || pendingDetection?.isCompleted == true || operation?.timedOut == true
+            val mayRetry = operation == null || mayRetryOperation()
+            if (attemptedOrTimedOut && mayRetry && lookup?.isActive != true &&
                 dialog?.isShowing != true && targetPicker?.isShowing != true) {
                 retryCurrent(scope)
             }
             return
         }
         val host = anchor.rootView.findViewById<ViewGroup>(R.id.browserLayout) ?: return
+        if (mayRetryOperation()) finishOperation()
         memory.enabled = true
         autoScope = scope
         bubble = JianTranslationBubble(host, memory) {
             close()
             notify(R.string.jian_translation_auto_stopped)
         }
+        operation?.let { bubble?.status(operationStatus(it)) }
         onSessionChanged(currentSession())
+    }
+
+    private fun mayRetryOperation(): Boolean {
+        val pending = operation ?: return false
+        val state = currentSession()?.translationsState ?: return false
+        return pending.canRetry(state)
     }
 
     private fun retryCurrent(scope: CoroutineScope) {
@@ -184,7 +187,7 @@ internal class JianPageTranslation(
         if (selected == null || session == null || autoAttempted || operation != null || targetPicker?.isShowing == true) return
         page = selected
         val state = session.translationsState
-        if (state.isTranslateProcessing || state.isRestoreProcessing) return
+        if (reportEngineWork(state)) return
         val detected = state.translationEngineState?.detectedLanguages?.documentLangTag?.takeIf { ready && it.isNotBlank() }
         if (detected == null) {
             if (pendingDetection == null) pendingDetection = scope.launch {
@@ -206,7 +209,7 @@ internal class JianPageTranslation(
             val languages = awaitResult(engine()::getSupportedTranslationLanguages)
             if (!isCurrent(selected)) return@load
             val live = currentSession()?.translationsState ?: return@load
-            if (live.isTranslateProcessing || live.isRestoreProcessing) {
+            if (reportEngineWork(live)) {
                 autoAttempted = false
                 return@load
             }
@@ -227,6 +230,18 @@ internal class JianPageTranslation(
                 }
             }
         }
+    }
+
+    private fun reportEngineWork(state: TranslationsState): Boolean {
+        val status = when {
+            state.isRestoreProcessing -> R.string.jian_translation_restore_busy
+            state.isTranslateProcessing -> R.string.jian_translation_busy
+            else -> return false
+        }
+        pendingDetection?.cancel()
+        pendingDetection = null
+        notify(status)
+        return true
     }
 
     private fun notifyRecent(selected: Page, session: SessionState, ready: Boolean) {
@@ -268,22 +283,31 @@ internal class JianPageTranslation(
         if (!isCurrent(page)) return
         val state = currentSession()?.translationsState ?: return
         if (operation != null || state.isTranslateProcessing || state.isRestoreProcessing) return
+        val pair = if (source != null && target != null) TranslationPair(source, target) else null
         val action = if (source != null && target != null) {
             TranslationsAction.TranslateAction(page.tabId, source, target, TranslationOptions(allowDownload))
         } else {
             TranslationsAction.TranslateRestoreAction(page.tabId)
         }
-        operation = Operation(page, source, target, state.translationError, action is TranslationsAction.TranslateRestoreAction)
+        val attempt = JianTranslationAttempt(pair, state.translationError)
+        operation = attempt
         store.dispatch(action)
-        notify(R.string.jian_translation_busy)
+        notify(operationStatus(attempt))
         operationTimeout = scope.launch {
             delay(120_000)
-            if (operation != null && isCurrent(page)) {
-                operation = null
-                notify(R.string.jian_translation_timeout)
+            if (operation === attempt && isCurrent(page)) {
+                attempt.markTimedOut()
+                notify(operationStatus(attempt))
             }
             operationTimeout = null
         }
+    }
+
+    private fun operationStatus(attempt: JianTranslationAttempt): Int = when {
+        attempt.timedOut && attempt.restoring -> R.string.jian_translation_restore_timeout
+        attempt.timedOut -> R.string.jian_translation_timeout
+        attempt.restoring -> R.string.jian_translation_restore_busy
+        else -> R.string.jian_translation_busy
     }
 
     private fun finishOperation() {
@@ -331,8 +355,14 @@ internal class JianPageTranslation(
             if (!selected.privateMode && resource in stableStatuses) {
                 memory.remember(selected.tabId, selected.url, selected.target, resource, skippedModel)
             }
-            if (resource in setOf(R.string.jian_translation_checking, R.string.jian_translation_busy,
-                    R.string.jian_translation_done, R.string.jian_translation_model_skipped)) return
+            when (resource) {
+                R.string.jian_translation_checking,
+                R.string.jian_translation_busy,
+                R.string.jian_translation_restore_busy,
+                R.string.jian_translation_done,
+                R.string.jian_translation_same_language,
+                R.string.jian_translation_model_skipped -> return
+            }
         }
         feedback = Snackbar.make(anchor, resource, Snackbar.LENGTH_LONG).apply {
             if (resource == R.string.jian_translation_detection_missing && selected != null) {
@@ -359,9 +389,6 @@ internal class JianPageTranslation(
     }
 
     private data class Page(val tabId: String, val url: String, val session: EngineSession, val privateMode: Boolean, val target: String)
-
-    private class Operation(val page: Page, val source: String?, val target: String?, val initialError: TranslationError?,
-        val restore: Boolean, var observed: Boolean = false)
 
     private class TranslationLookupFailure : RuntimeException()
 

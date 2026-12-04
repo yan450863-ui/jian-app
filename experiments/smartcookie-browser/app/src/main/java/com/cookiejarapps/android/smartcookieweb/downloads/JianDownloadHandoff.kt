@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import com.cookiejarapps.android.smartcookieweb.BuildConfig
 import com.cookiejarapps.android.smartcookieweb.R
 import java.net.URI
 import java.net.URISyntaxException
@@ -16,7 +17,7 @@ import java.security.MessageDigest
 
 internal object JianDownloadHandoff {
     private const val HOST = "cn.jianapp.offline"
-    private val target = ComponentName(HOST, "cn.jianapp.DownloadShareActivity")
+    private val target by lazy { ComponentName(HOST, "cn.jianapp.DownloadShareActivity") }
     private val hostCertificate = "4E60EAF9EB73A1AED7AD56E9CC407DE7916C2DC527722C39B66C1314F24ADEAA"
         .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
@@ -32,7 +33,9 @@ internal object JianDownloadHandoff {
     @Suppress("DEPRECATION")
     fun isAvailable(context: Context): Boolean = try {
         val pm = context.packageManager
-        val signed = if (Build.VERSION.SDK_INT >= 28) {
+        val signed = if (BuildConfig.JIAN_ECOSYSTEM) {
+            pm.checkSignatures(context.packageName, HOST) == PackageManager.SIGNATURE_MATCH
+        } else if (Build.VERSION.SDK_INT >= 28) {
             pm.hasSigningCertificate(HOST, hostCertificate, PackageManager.CERT_INPUT_SHA256)
         } else {
             pm.getPackageInfo(HOST, PackageManager.GET_SIGNATURES).signatures?.singleOrNull()?.let {

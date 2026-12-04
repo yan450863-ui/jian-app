@@ -38,6 +38,7 @@ import com.cookiejarapps.android.smartcookieweb.ext.nav
 import com.cookiejarapps.android.smartcookieweb.history.HistoryActivity
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.search.SearchDialogFragmentDirections
+import com.cookiejarapps.android.smartcookieweb.ecosystem.showTaskPreview
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
@@ -82,6 +83,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     lateinit var browsingModeManager: BrowsingModeManager
     lateinit private var currentTheme: BrowsingMode
     private var jianTabChangeInProgress = false
+    private var taskPreview: androidx.appcompat.app.AlertDialog? = null
     private var jianHomeReturn: HomeReturn? = null
 
     val isJianPrivateMode: Boolean
@@ -331,9 +333,15 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         }
     }
 
-    internal fun showJianTab(tabId: String) = changeJianTab {
-        components.tabsUseCases.selectTab(tabId)
-        tabId
+    internal fun showJianTab(tabId: String) {
+        if (BuildConfig.JIAN_ECOSYSTEM && components.ecosystemPageRead.taskTab.value == tabId) {
+            if (taskPreview?.isShowing != true) taskPreview = showTaskPreview(tabId) { showJianTab(tabId) }
+            return
+        }
+        changeJianTab {
+            components.tabsUseCases.selectTab(tabId)
+            tabId
+        }
     }
 
     @MainThread

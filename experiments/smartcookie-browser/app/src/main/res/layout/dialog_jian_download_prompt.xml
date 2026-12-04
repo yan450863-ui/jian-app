@@ -26,7 +26,7 @@
                 android:textColor="@color/jian_browser_ink" />
 
             <TextView
-                android:id="@+id/download_prompt_size"
+                android:id="@+id/download_prompt_details"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"

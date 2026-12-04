@@ -25,6 +25,12 @@ class PathViewAdapter<T : PathView.Path>(context: Context, private val pathView:
     var selectedItem: Int = -1
         private set
 
+    fun setPath(path: List<T>) {
+        items.clear()
+        items.addAll(path)
+        select(items.lastIndex)
+    }
+
     fun addItem(item: T) {
         if (selectedItem != items.lastIndex) {
             val next = selectedItem + 1

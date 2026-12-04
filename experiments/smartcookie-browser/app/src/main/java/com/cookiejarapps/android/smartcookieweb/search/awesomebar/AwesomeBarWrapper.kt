@@ -20,14 +20,16 @@ class AwesomeBarWrapper @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : AbstractComposeView(context, attrs, defStyleAttr), AwesomeBar {
-    private val providers = mutableStateOf(emptyList<AwesomeBar.SuggestionProvider>())
-    private val text = mutableStateOf("")
+    private data class SuggestionInput(val text: String, val providers: List<AwesomeBar.SuggestionProvider>)
+
+    private val input = mutableStateOf(SuggestionInput("", emptyList()))
     private var onEditSuggestionListener: ((String) -> Unit)? = null
     private var onStopListener: (() -> Unit)? = null
 
     @Composable
     override fun Content() {
-        if (providers.value.isEmpty()) {
+        val current = input.value
+        if (current.providers.isEmpty()) {
             return
         }
 
@@ -39,9 +41,9 @@ class AwesomeBarWrapper @JvmOverloads constructor(
 
         FirefoxTheme {
             AwesomeBar(
-                text = text.value,
+                text = current.text,
                 orientation = orientation,
-                providers = providers.value,
+                providers = current.providers,
                 colors = AwesomeBarDefaults.colors(
                     background = Color.Transparent,
                     title = Color(context.getColor(R.color.jian_browser_ink)),
@@ -60,28 +62,28 @@ class AwesomeBarWrapper @JvmOverloads constructor(
         }
     }
 
+    internal fun updateSuggestions(text: String, providers: List<AwesomeBar.SuggestionProvider>) {
+        input.value = SuggestionInput(text, providers)
+    }
+
     override fun addProviders(vararg providers: AwesomeBar.SuggestionProvider) {
-        val newProviders = this.providers.value.toMutableList()
-        newProviders.addAll(providers)
-        this.providers.value = newProviders
+        input.value = input.value.copy(providers = input.value.providers + providers)
     }
 
     override fun containsProvider(provider: AwesomeBar.SuggestionProvider): Boolean {
-        return providers.value.any { current -> current.id == provider.id }
+        return input.value.providers.any { current -> current.id == provider.id }
     }
 
     override fun onInputChanged(text: String) {
-        this.text.value = text
+        input.value = input.value.copy(text = text)
     }
 
     override fun removeAllProviders() {
-        providers.value = emptyList()
+        input.value = input.value.copy(providers = emptyList())
     }
 
     override fun removeProviders(vararg providers: AwesomeBar.SuggestionProvider) {
-        val newProviders = this.providers.value.toMutableList()
-        newProviders.removeAll(providers.toSet())
-        this.providers.value = newProviders
+        input.value = input.value.copy(providers = input.value.providers - providers.toSet())
     }
 
     override fun setOnEditSuggestionListener(listener: (String) -> Unit) {

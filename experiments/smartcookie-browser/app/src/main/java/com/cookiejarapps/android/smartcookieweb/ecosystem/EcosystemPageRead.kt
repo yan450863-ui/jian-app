@@ -1,0 +1,500 @@
+package com.cookiejarapps.android.smartcookieweb.ecosystem
+
+import android.os.SystemClock
+import com.cookiejarapps.android.smartcookieweb.ssl.SiteConnection
+import java.net.URI
+import java.util.Collections
+import java.util.UUID
+import java.util.WeakHashMap
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import mozilla.components.browser.state.selector.findTab
+import mozilla.components.browser.state.action.BrowserAction
+import mozilla.components.browser.state.action.ContentAction
+import mozilla.components.browser.state.action.EngineAction
+import mozilla.components.browser.state.action.TabListAction
+import mozilla.components.browser.state.state.SecurityInfo
+import mozilla.components.browser.state.state.BrowserState
+import mozilla.components.browser.state.state.TabSessionState
+import mozilla.components.browser.state.state.createTab
+import mozilla.components.browser.state.store.BrowserStore
+import mozilla.components.concept.engine.Engine
+import mozilla.components.concept.engine.EngineSession
+import mozilla.components.concept.engine.window.WindowRequest
+import mozilla.components.concept.engine.webextension.MessageHandler
+import mozilla.components.concept.engine.webextension.Port
+import mozilla.components.concept.engine.webextension.WebExtension
+import mozilla.components.lib.state.ext.flow
+import mozilla.components.lib.state.Middleware
+import mozilla.components.feature.tabs.TabsUseCases
+import org.json.JSONObject
+
+internal class EcosystemPageRead(private val scope: CoroutineScope) {
+    private var extension: WebExtension? = null
+    private val attached = Collections.newSetFromMap(WeakHashMap<EngineSession, Boolean>())
+    private val grants = PageReadGrants<PageReadDocument>(SystemClock::elapsedRealtime)
+    private var pending: Capture? = null
+    private var control: Control? = null
+    private var draining: Control? = null
+    private var drainReply: CompletableDeferred<Boolean>? = null
+    private var opening: BackgroundOpen? = null
+    @Volatile private var ownedTab: BackgroundOpen? = null
+    val temporaryTabId: String? get() = ownedTab?.tabId
+    private var lastOpenFailure: BackgroundOpen? = null
+    private val mutableTaskTab = MutableStateFlow<String?>(null)
+    val taskTab = mutableTaskTab.asStateFlow()
+    private var preview: TaskPreview? = null
+
+    val protectTaskTab = taskTabProtection({ taskTab.value }) { request ->
+        scope.launch { request.prepare()?.close() }
+    }
+
+    private val messages = object : MessageHandler {
+        override fun onPortMessage(message: Any, port: Port) {
+            val data = message as? JSONObject ?: return
+            scope.launch {
+                val stopping = draining
+                if (stopping != null && data.optString("barrier") == stopping.token &&
+                    port.engineSession === stopping.page.session &&
+                    extension?.getConnectedPort(PORT, stopping.page.session) === stopping.page.port) {
+                    completeDrain(stopping)
+                    return@launch
+                }
+                val capture = pending ?: return@launch
+                if (port.engineSession !== capture.page.session || data.optString("id") != capture.id ||
+                    !matchesReadDocument(capture.page.url, port.senderUrl(), data.optString("url"))) return@launch
+                capture.reply.complete(data)
+            }
+        }
+
+        override fun onPortDisconnected(port: Port) {
+            scope.launch {
+                control?.takeIf { it.page.port === port }?.let { stopControl() }
+                draining?.takeIf { it.page.port === port }?.let { completeDrain(it) }
+            }
+        }
+    }
+
+    fun start(engine: Engine, store: BrowserStore) {
+        engine.installBuiltInWebExtension(
+            "jian-ecosystem-read@jianbrowser.app", "resource://android/assets/extensions/jian-ecosystem-read/",
+            { installed -> scope.launch {
+                extension = installed
+                store.flow().map { state ->
+                    state.tabs.filter { !it.content.private && (it.contextId == null || it.isBackgroundTaskTab()) }
+                        .mapNotNull { it.engineState.engineSession }
+                }.distinctUntilChanged().collect { sessions ->
+                    sessions.forEach { session ->
+                        if (attached.add(session)) installed.registerContentMessageHandler(session, PORT, messages)
+                    }
+                }
+            } },
+            { _ -> },
+        )
+        scope.launch {
+            store.flow().collect {
+                control?.takeUnless { isControlCurrent(it, store) }?.let { stopControl() }
+                draining?.takeIf { onlyNewDocumentRemains(it.page, store) }?.let { completeDrain(it) }
+            }
+        }
+    }
+
+    fun issue(uid: Int, tab: TabSessionState): String? {
+        val document = documentFor(tab) ?: return null
+        val token = grants.issue(uid, document)
+        scope.launch {
+            delay(PageReadGrants.TTL_MS)
+            grants.expire(token)
+        }
+        return token
+    }
+
+    fun issueControl(uid: Int, tab: TabSessionState, store: BrowserStore): String? = synchronized(store) {
+        if (taskTab.value != null || !canUseTaskTab(tab.id, store.state.selectedTabId)) return@synchronized null
+        val live = store.state.findTab(tab.id) ?: return@synchronized null
+        if (live.content.url != tab.content.url || live.engineState.engineSession !== tab.engineState.engineSession) return@synchronized null
+        val page = documentFor(live) ?: return@synchronized null
+        val token = UUID.randomUUID().toString()
+        startControl(uid, token, page)
+        token
+    }
+
+    fun openBackground(uid: Int, url: String, store: BrowserStore, tabs: TabsUseCases): Pair<String, String?> {
+        val origin = backgroundOrigin(url) ?: return "BAD_ARGS" to null
+        if (!store.state.restoreComplete) return "STARTING" to null
+        if (taskTab.value != null) return "BUSY" to null
+        // Mozilla selects the first tab even when select is false. Leave home selected on a fresh install.
+        if (store.state.selectedTabId == null) tabs.addTab("about:homepage", selectTab = true, startLoading = false)
+        val tab = createTab(url = url, contextId = BACKGROUND_CONTEXT + UUID.randomUUID())
+        val task = BackgroundOpen(uid, UUID.randomUUID().toString(), tab.id, origin, store)
+        opening = task
+        ownedTab = task
+        mutableTaskTab.value = tab.id
+        store.dispatch(TabListAction.AddTabAction(tab, select = false))
+        store.dispatch(EngineAction.LoadUrlAction(tab.id, url))
+        task.job = scope.launch {
+            val page = withTimeoutOrNull(18_000L) {
+                while (true) {
+                    delay(100L)
+                    val live = store.state.findTab(tab.id) ?: return@withTimeoutOrNull null
+                    if (live.engineState.crashed || !canUseTaskTab(tab.id, store.state.selectedTabId) ||
+                        backgroundOrigin(live.content.url) != origin) return@withTimeoutOrNull null
+                    documentFor(live, background = true)?.let { return@withTimeoutOrNull it }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                null
+            }
+            opening = null
+            if (page == null) {
+                lastOpenFailure = task
+                closeOwnedTab(task)
+            } else {
+                startControl(uid, task.token, page)
+            }
+        }
+        return "LOADING" to task.token
+    }
+
+    private fun startControl(uid: Int, token: String, page: PageReadDocument) {
+        val expires = SystemClock.elapsedRealtime() + PageReadGrants.TTL_MS
+        control = Control(uid, token, page, expires)
+        mutableTaskTab.value = page.tabId
+        scope.launch {
+            delay(PageReadGrants.TTL_MS)
+            if (control?.token == token) stopControl()
+        }
+    }
+
+    private fun documentFor(tab: TabSessionState, background: Boolean = false): PageReadDocument? {
+        if (!canRead(tab, background)) return null
+        val session = tab.engineState.engineSession ?: return null
+        val port = extension?.getConnectedPort(PORT, session) ?: return null
+        val url = tab.content.url
+        if (!matchesReadDocument(url, port.senderUrl(), url)) return null
+        val document = PageReadDocument(tab.id, url, session, port)
+        session.register(document)
+        return document
+    }
+
+    suspend fun read(uid: Int, grant: String, store: BrowserStore): PageReadResult {
+        if (pending != null) return PageReadResult("BUSY")
+        val page = grants.take(uid, grant) ?: return PageReadResult("PERMISSION")
+        try {
+            if (!isCurrent(page, store)) return PageReadResult("PERMISSION")
+            val data = request(page, JSONObject()) ?: return PageReadResult("BUSY")
+            val text = data.readText() ?: return PageReadResult("INTERNAL")
+            return if (isCurrent(page, store)) PageReadResult("OK", text) else PageReadResult("PERMISSION")
+        } finally {
+            page.close()
+        }
+    }
+
+    suspend fun snapshot(uid: Int, token: String, store: BrowserStore): PageReadResult {
+        if (opening?.matches(uid, token) == true) return PageReadResult("LOADING")
+        if (lastOpenFailure?.matches(uid, token) == true) return PageReadResult("LOAD_FAILED")
+        val active = currentControl(uid, token, store) ?: return PageReadResult("PERMISSION")
+        if (pending != null) return PageReadResult("BUSY")
+        active.invalidateSnapshot()
+        val snapshot = UUID.randomUUID().toString()
+        val data = request(active.page, JSONObject().put("op", "snapshot").put("snapshot", snapshot))
+            ?: return PageReadResult("BUSY")
+        if (currentControl(uid, token, store) !== active) return PageReadResult("PERMISSION")
+        val text = data.readText() ?: return PageReadResult("INTERNAL")
+        val targets = data.optJSONArray("targets") ?: return PageReadResult("INTERNAL")
+        val rows = (0 until minOf(targets.length(), 24)).mapNotNull { index ->
+            val item = targets.optJSONObject(index) ?: return@mapNotNull null
+            val kind = item.optString("kind")
+            val label = cleanLabel(item.optString("label"))
+            if (kind !in setOf("link", "button") || label.isBlank()) return@mapNotNull null
+            PageTarget(index.toString(), kind, label)
+        }
+        active.snapshot = snapshot
+        active.targets = rows.associateBy(PageTarget::id)
+        preview = TaskPreview(snapshot, text, System.currentTimeMillis())
+        return PageReadResult("OK", text, snapshot, rows)
+    }
+
+    suspend fun scroll(uid: Int, token: String, deltaY: Int, store: BrowserStore): String {
+        val active = currentControl(uid, token, store) ?: return "PERMISSION"
+        if (pending != null) return "BUSY"
+        active.invalidateSnapshot()
+        val timeLeft = active.expires - SystemClock.elapsedRealtime()
+        if (timeLeft <= 0) return "PERMISSION"
+        val data = mutate(active, JSONObject().put("op", "scroll").put("deltaY", deltaY)
+            .put("expiresAt", System.currentTimeMillis() + minOf(750L, timeLeft))) ?: return "BUSY"
+        if (currentControl(uid, token, store) !== active) return "PERMISSION"
+        return if (data.optBoolean("ok")) "OK" else "STALE"
+    }
+
+    fun prepareClick(uid: Int, token: String, snapshot: String, target: String, store: BrowserStore): Pair<String, String?> {
+        val active = currentControl(uid, token, store) ?: return "PERMISSION" to null
+        if (pending != null) return "BUSY" to null
+        if (active.click?.let { it.claimed && SystemClock.elapsedRealtime() < it.expires } == true) return "BUSY" to null
+        val row = active.targets[target]?.takeIf { active.snapshot == snapshot } ?: return "STALE" to null
+        val click = ClickConsent(UUID.randomUUID().toString(), token, snapshot, row, readableOrigin(active.page.url).orEmpty(),
+            minOf(active.expires, SystemClock.elapsedRealtime() + 15_000L))
+        active.click = click
+        return "OK" to click.grant
+    }
+
+    fun peekClick(uid: Int, grant: String, store: BrowserStore): ClickConsent? {
+        val active = control?.takeIf { it.uid == uid } ?: return null
+        val click = active.click?.takeIf { it.grant == grant && !it.claimed } ?: return null
+        if (currentControl(uid, active.token, store) == null || SystemClock.elapsedRealtime() >= click.expires) return null
+        return click
+    }
+
+    fun claimClick(uid: Int, grant: String, store: BrowserStore): ClickConsent? =
+        peekClick(uid, grant, store)?.also { it.claimed = true }
+
+    fun dismissClick(uid: Int, click: ClickConsent) {
+        val active = control?.takeIf { it.uid == uid && it.token == click.session } ?: return
+        if (active.click === click) active.click = null
+    }
+
+    suspend fun confirmClick(uid: Int, click: ClickConsent, store: BrowserStore): String {
+        val active = currentControl(uid, click.session, store) ?: return "PERMISSION"
+        if (pending != null) return "BUSY"
+        if (active.click !== click || !click.claimed || SystemClock.elapsedRealtime() >= click.expires) return "STALE"
+        val timeLeft = click.expires - SystemClock.elapsedRealtime()
+        if (timeLeft <= 0) return "STALE"
+        active.invalidateSnapshot()
+        val result = mutate(active, JSONObject().put("op", "click").put("snapshot", click.snapshot)
+            .put("target", click.target.id.toInt()).put("expiresAt", System.currentTimeMillis() + minOf(750L, timeLeft)))
+            ?: return "UNKNOWN"
+        return if (result.optBoolean("ok")) "OK" else "STALE"
+    }
+
+    fun revoke(uid: Int, token: String): String {
+        opening?.takeIf { it.matches(uid, token) }?.let {
+            opening = null
+            it.job?.cancel()
+            closeOwnedTab(it)
+            return "OK"
+        }
+        val active = control ?: return "PERMISSION"
+        if (active.uid != uid || active.token != token) return "PERMISSION"
+        stopControl()
+        return "OK"
+    }
+
+    fun stopControl(): Boolean {
+        val active = control ?: return false
+        control = null
+        draining = active
+        pending?.takeIf { it.page === active.page }?.reply?.complete(null)
+        if (active.mustDrain) scope.launch { awaitDrain(active) } else completeDrain(active)
+        return true
+    }
+
+    fun previewFor(tabId: String): TaskPreview? = preview.takeIf { taskTab.value == tabId }
+
+    suspend fun takeOver(tabId: String): Boolean {
+        if (taskTab.value != tabId) return true
+        val creating = opening
+        if (creating?.tabId == tabId) {
+            opening = null
+            ownedTab = null
+            creating.job?.cancel()
+            mutableTaskTab.value = null
+            return true
+        }
+        val owned = ownedTab?.takeIf { it.tabId == tabId }
+        owned?.keepOnRelease = true
+        stopControl()
+        val stopping = draining ?: return true
+        return stopping.page.tabId == tabId && awaitDrain(stopping)
+    }
+
+    private suspend fun awaitDrain(stopping: Control): Boolean {
+        if (draining !== stopping) return true
+        val reply = drainReply ?: CompletableDeferred<Boolean>().also { signal ->
+            drainReply = signal
+            scope.launch {
+                try {
+                    stopping.page.port.postMessage(JSONObject().put("op", "barrier").put("id", stopping.token)
+                        .put("url", stopping.page.url))
+                    withTimeoutOrNull(1_100) { signal.await() }
+                } catch (_: IllegalStateException) { }
+                if (drainReply === signal) drainReply = null
+                signal.complete(false)
+            }
+        }
+        return reply.await() || draining !== stopping
+    }
+
+    private fun completeDrain(stopping: Control) {
+        if (draining !== stopping) return
+        draining = null
+        val reply = drainReply
+        drainReply = null
+        stopping.page.close()
+        preview = null
+        val owned = ownedTab?.takeIf { it.tabId == stopping.page.tabId }
+        if (owned != null) closeOwnedTab(owned) else mutableTaskTab.value = null
+        reply?.complete(true)
+    }
+
+    private fun closeOwnedTab(task: BackgroundOpen) {
+        if (!task.keepOnRelease) task.store.dispatch(TabListAction.RemoveTabAction(task.tabId))
+        ownedTab = null
+        mutableTaskTab.value = null
+    }
+
+    fun backgroundOriginFor(session: EngineSession): String? = ownedTab?.takeIf { task ->
+        task.store.state.findTab(task.tabId)?.engineState?.engineSession === session
+    }?.origin
+
+    private fun onlyNewDocumentRemains(page: PageReadDocument, store: BrowserStore): Boolean {
+        val tab = store.state.findTab(page.tabId) ?: return true
+        if (tab.engineState.engineSession !== page.session || tab.engineState.crashed) return true
+        val port = extension?.getConnectedPort(PORT, page.session)
+        return page.invalidated && port != null && port !== page.port
+    }
+
+    private fun currentControl(uid: Int, token: String, store: BrowserStore): Control? {
+        val active = control?.takeIf { it.uid == uid && it.token == token } ?: return null
+        if (!isControlCurrent(active, store)) {
+            stopControl()
+            return null
+        }
+        return active
+    }
+
+    private fun isControlCurrent(active: Control, store: BrowserStore): Boolean =
+        SystemClock.elapsedRealtime() < active.expires && canUseTaskTab(active.page.tabId, store.state.selectedTabId) &&
+            isCurrent(active.page, store)
+
+    private suspend fun mutate(active: Control, command: JSONObject): JSONObject? {
+        active.mustDrain = true
+        val result = request(active.page, command)
+        if (result != null) active.mustDrain = false
+        return result
+    }
+
+    private suspend fun request(page: PageReadDocument, command: JSONObject): JSONObject? {
+        val capture = Capture(UUID.randomUUID().toString(), page)
+        pending = capture
+        return try {
+            page.port.postMessage(command.put("id", capture.id).put("url", page.url))
+            withTimeoutOrNull(950) { capture.reply.await() }
+        } catch (_: IllegalStateException) {
+            null
+        } finally {
+            if (pending === capture) pending = null
+        }
+    }
+
+    private fun JSONObject.readText(): String? = (opt("body") as? String)?.takeIf { it.length <= MAX_CHARS }
+
+    private fun isCurrent(page: PageReadDocument, store: BrowserStore): Boolean {
+        val current = store.state.findTab(page.tabId) ?: return false
+        return !page.invalidated && canRead(current, ownedTab?.tabId == page.tabId) && current.content.url == page.url &&
+            current.engineState.engineSession === page.session && extension?.getConnectedPort(PORT, page.session) === page.port
+    }
+
+    private class Capture(val id: String, val page: PageReadDocument) {
+        val reply = CompletableDeferred<JSONObject?>()
+    }
+
+    private class BackgroundOpen(val uid: Int, val token: String, val tabId: String, val origin: String, val store: BrowserStore) {
+        var job: Job? = null
+        var keepOnRelease = false
+        fun matches(uid: Int, token: String) = this.uid == uid && this.token == token
+    }
+
+    private class Control(val uid: Int, val token: String, val page: PageReadDocument, val expires: Long) {
+        var snapshot: String? = null
+        var targets = emptyMap<String, PageTarget>()
+        var click: ClickConsent? = null
+        var mustDrain = false
+
+        fun invalidateSnapshot() {
+            snapshot = null
+            targets = emptyMap()
+            click = null
+        }
+    }
+
+    companion object {
+        private const val PORT = "jianEcosystemRead"
+        const val MAX_CHARS = 65_536
+        const val MAX_BYTES = 262_144
+
+        fun canRead(tab: TabSessionState, background: Boolean = false): Boolean {
+            val content = tab.content
+            if (content.private || (if (background) !tab.isBackgroundTaskTab() else tab.contextId != null)) return false
+            if (content.loading || content.isPdf ||
+                tab.readerState.active || tab.engineState.crashed || tab.engineState.engineSession == null ||
+                readableOrigin(content.url) == null
+            ) return false
+            if (content.url.startsWith("http:", ignoreCase = true)) return true
+            val security = content.securityInfo as? SecurityInfo.Secure ?: return false
+            return SiteConnection.forPage(content.url, security.host, true, false).status == SiteConnection.Status.VERIFIED
+        }
+    }
+}
+
+private const val BACKGROUND_CONTEXT = "sugardot-background-"
+
+internal fun TabSessionState.isBackgroundTaskTab(): Boolean = contextId?.startsWith(BACKGROUND_CONTEXT) == true
+
+internal fun backgroundOrigin(url: String): String? = readableOrigin(url)?.takeIf { it.startsWith("https://") }
+
+internal data class TaskPreview(val snapshot: String, val text: String, val capturedAt: Long)
+
+internal fun canUseTaskTab(tabId: String, selectedId: String?): Boolean = selectedId != null && tabId != selectedId
+
+internal fun taskTabProtection(taskTabId: () -> String?, discardWindow: (WindowRequest) -> Unit): Middleware<BrowserState, BrowserAction> =
+    { store, next, action ->
+        val protected = taskTabId()
+        if (protected == null) next(action)
+        else when (action) {
+            is TabListAction.SelectTabAction -> if (action.tabId != protected) next(action) else Unit
+            is TabListAction.RemoveTabAction -> next(action.copy(
+                selectParentIfExists = action.selectParentIfExists && store.state.findTab(action.tabId)?.parentId != protected,
+                excludedFallbackTabIds = action.excludedFallbackTabIds + protected,
+            ))
+            is TabListAction.RemoveTabsAction -> next(action.copy(excludedFallbackTabIds = action.excludedFallbackTabIds + protected))
+            is ContentAction.UpdateWindowRequestAction ->
+                if (action.sessionId == protected && action.windowRequest.type == WindowRequest.Type.OPEN) {
+                    discardWindow(action.windowRequest)
+                } else next(action)
+            else -> next(action)
+        }
+    }
+
+internal data class PageTarget(val id: String, val kind: String, val label: String)
+internal data class PageReadResult(val status: String, val text: String? = null, val snapshot: String? = null,
+    val targets: List<PageTarget> = emptyList())
+
+internal class ClickConsent(val grant: String, val session: String, val snapshot: String, val target: PageTarget,
+    val origin: String, val expires: Long) {
+    var claimed = false
+}
+
+internal fun cleanLabel(label: String): String = label
+    .filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }.take(180).trim()
+
+internal fun validScrollDelta(deltaY: Int): Boolean = deltaY in -1000..1000 && deltaY != 0
+
+internal fun readableOrigin(url: String): String? {
+    if (url.length !in 1..4096) return null
+    val uri = try { URI(url) } catch (_: java.net.URISyntaxException) { return null }
+    val scheme = uri.scheme?.lowercase()
+    val host = uri.host ?: return null
+    if (scheme !in setOf("http", "https") || uri.rawUserInfo != null || uri.port !in -1..65535 || uri.port == 0) return null
+    val port = if (uri.port == -1) "" else ":${uri.port}"
+    return "$scheme://$host$port"
+}
+
+internal fun matchesReadDocument(expected: String, sender: String, document: String): Boolean =
+    readableOrigin(expected) != null && expected == document && expected.substringBefore('#') == sender.substringBefore('#')

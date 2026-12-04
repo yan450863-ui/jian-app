@@ -1,0 +1,129 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const hooks = new Map();
+const events = names => Object.fromEntries(names.map(name => [name, {
+  addListener(handler) { hooks.set(name, handler); },
+}]));
+let beforeFrames = () => {};
+let currentFrames = [];
+let sendToFrame = () => undefined;
+const browser = {
+  webNavigation: {
+    ...events(['onBeforeNavigate', 'onCommitted', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated']),
+    getAllFrames: async () => { beforeFrames(); return currentFrames; },
+  },
+  webRequest: events(['onBeforeRequest', 'onResponseStarted', 'onErrorOccurred']),
+  tabs: {...events(['onRemoved']), sendMessage: async (tabId, message, {frameId}) => sendToFrame(tabId, frameId, message)},
+  runtime: events(['onMessage']),
+};
+const asset = path.join(__dirname, '..', '..', 'main', 'assets', 'extensions', 'jian-media-sniffer', 'network.js');
+vm.runInNewContext(fs.readFileSync(asset, 'utf8'), {browser, URL, setTimeout, clearTimeout});
+
+const page = 'https://fixture.invalid/watch';
+const sender = {url: page, frameId: 0, tab: {id: 1, incognito: false}};
+const audio = 'https://fixture.invalid/short.mp3';
+const playing = {src: audio, audio: true, playing: true, duration: 15};
+let sequence = 0;
+
+function request(url, mime) {
+  const event = {tabId: 1, frameId: 0, documentUrl: page, requestId: String(++sequence),
+    url, method: 'GET', statusCode: 200, type: 'xmlhttprequest',
+    responseHeaders: [{name: 'Content-Type', value: mime}]};
+  hooks.get('onBeforeRequest')(event);
+  hooks.get('onResponseStarted')(event);
+}
+
+function populate() {
+  beforeFrames = () => {};
+  const navigation = {tabId: 1, frameId: 0, url: page};
+  hooks.get('onBeforeNavigate')(navigation);
+  hooks.get('onCommitted')(navigation);
+  for (let index = 0; index < 50; index++) {
+    request(`https://fixture.invalid/stream-${index}.m3u8`, 'application/vnd.apple.mpegurl');
+  }
+}
+
+const snapshot = (samples = []) => hooks.get('onMessage')({kind: 'snapshot', page, samples}, sender);
+const playback = (kind, fields = {}) => hooks.get('onMessage')({kind, page, ...fields}, sender);
+
+(async () => {
+  populate();
+  const full = await snapshot([playing]);
+  assert.equal(full.media.length, 20);
+  assert.equal(full.media[0].url, audio);
+  assert.equal(full.media[0].kind, 'Audio');
+  assert.equal(full.media[0].playing, true);
+  assert.equal((await snapshot()).media.some(item => item.url === audio), false);
+  console.log('PASS: active audio survives the current snapshot without growing the persistent pool');
+
+  populate();
+  beforeFrames = () => request(audio, 'application/json');
+  const rejected = await snapshot([playing]);
+  assert.equal(rejected.media.some(item => item.url === audio), false);
+  console.log('PASS: an intervening non-media response still removes the candidate');
+
+  populate();
+  beforeFrames = () => hooks.get('onMessage')(
+    {kind: 'player', page, sample: {src: audio, encrypted: true}}, sender,
+  );
+  const protectedResult = await snapshot([playing]);
+  assert.equal(protectedResult.protected, true);
+  assert.equal(protectedResult.media.length, 0);
+  assert.equal(protectedResult.pieces.length, 0);
+  console.log('PASS: protected playback still yields no media or parts');
+
+  populate();
+  currentFrames = [{frameId: 2, url: 'https://player.invalid/embed'}];
+  const normal = {id: 'top-video', playing: false, playedAt: 0, video: true};
+  const active = {id: 'frame-audio', playing: true, playedAt: 10, video: false};
+  const last = {id: 'frame-video', playing: false, playedAt: 0, video: true};
+  const controlled = [];
+  sendToFrame = (tabId, frameId, message) => {
+    assert.equal(tabId, 1);
+    if (message.kind === 'queryPlayers') return frameId === 2 ? [active, last] : [normal];
+    controlled.push({frameId, id: message.playerId, command: message.command});
+    return message.playerId === last.id && frameId === 2 ? {player: last} : {error: 'changed'};
+  };
+  const choices = (await playback('queryPlayback')).players;
+  assert.equal(choices.map(player => `${player.frameId}:${player.id}`).join(), '2:frame-audio,0:top-video,2:frame-video');
+  const chosen = await playback('controlPlayback', {frameId: '2', playerId: last.id, command: 'status'});
+  assert.equal(chosen.player.frameId, '2');
+  assert.equal(chosen.player.id, last.id);
+  assert.deepEqual(controlled, [{frameId: 2, id: last.id, command: 'status'}]);
+  console.log('PASS: choices include multiple players per frame and commands reach only the chosen frame');
+
+  sendToFrame = (tabId, frameId, message) => {
+    assert.equal(tabId, 1);
+    assert.equal(frameId, 2);
+    assert.equal(message.playerId, last.id);
+    assert.equal(message.command, 'qualityStatus');
+    return {player: {...last, id: 'new-video'}, previousPlayerId: last.id};
+  };
+  const replacement = await playback('controlPlayback', {frameId: '2', playerId: last.id, command: 'qualityStatus'});
+  assert.equal(replacement.previousPlayerId, last.id);
+  assert.equal(replacement.player.id, 'new-video');
+  assert.equal(replacement.player.frameId, '2');
+  console.log('PASS: a quality confirmation preserves the previous ID and exact frame');
+
+  sendToFrame = (tabId, frameId) => (frameId === 2 ? [active] : Array.from({length: 12}, (_, index) => (
+    {...normal, id: `top-${index}`})));
+  const capped = (await playback('queryPlayback')).players;
+  assert.equal(capped.length, 8);
+  assert.equal(capped[0].id, active.id);
+  beforeFrames = () => hooks.get('onBeforeNavigate')({tabId: 1, frameId: 0, url: page});
+  assert.equal((await playback('queryPlayback')).error, 'changed');
+  console.log('PASS: ranked results stay bounded and discard a query interrupted by navigation');
+
+  populate();
+  sendToFrame = () => ({player: last, downloadUrl: `${page}.mp4`});
+  const download = () => playback('controlPlayback', {frameId: '2', playerId: last.id, command: 'downloadSource'});
+  assert.equal((await download()).downloadUrl, `${page}.mp4`);
+  hooks.get('onMessage')({kind: 'player', page, sample: {src: audio, encrypted: true}}, sender);
+  const blocked = await download();
+  assert.equal(blocked.error, 'downloadUnavailable');
+  assert.equal(blocked.downloadUrl, undefined);
+  console.log('PASS: a protected page suppresses the exact-player download response');
+})().catch(error => { console.error(error); process.exitCode = 1; });

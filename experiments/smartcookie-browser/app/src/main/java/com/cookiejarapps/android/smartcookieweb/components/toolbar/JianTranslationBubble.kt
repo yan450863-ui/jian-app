@@ -63,12 +63,11 @@ internal class JianTranslationBubble(
     init {
         button.background = JianChromeStyle.background(context, radius = 16, tone = tone)
         button.imageTintList = ColorStateList.valueOf(context.getColor(tone.ink))
-        button.setImageResource(Icons.drawable.mozac_ic_translate_active_24)
         button.scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
         button.setPadding(0, 0, 0, 0)
         button.elevation = context.resources.displayMetrics.density * 4
         button.contentDescription = context.getString(R.string.jian_translation_auto_stop)
-        button.tooltipText = button.contentDescription
+        status(R.string.jian_translation_checking)
         button.isFocusable = true
         button.setOnFocusChangeListener { _, focused -> if (focused) reveal() else schedulePark() }
         button.setOnClickListener { onStop() }
@@ -92,13 +91,16 @@ internal class JianTranslationBubble(
         val icon = when (resource) {
             R.string.jian_translation_done, R.string.jian_translation_same_language,
             R.string.jian_translation_restored -> Icons.drawable.mozac_ic_checkmark_24
-            R.string.jian_translation_checking, R.string.jian_translation_busy -> Icons.drawable.mozac_ic_history_24
+            R.string.jian_translation_checking, R.string.jian_translation_busy, R.string.jian_translation_restore_busy,
+            R.string.jian_translation_timeout, R.string.jian_translation_restore_timeout -> Icons.drawable.mozac_ic_history_24
             R.string.jian_translation_model -> Icons.drawable.mozac_ic_download_24
             R.string.jian_translation_model_skipped -> Icons.drawable.mozac_ic_translate_24
             else -> Icons.drawable.mozac_ic_warning_24
         }
         button.setImageResource(icon)
-        ViewCompat.setStateDescription(button, context.getString(resource))
+        val status = context.getString(resource)
+        ViewCompat.setStateDescription(button, status)
+        button.tooltipText = context.getString(R.string.jian_translation_bubble_tooltip, status, button.contentDescription)
     }
 
     fun show(show: Boolean) {

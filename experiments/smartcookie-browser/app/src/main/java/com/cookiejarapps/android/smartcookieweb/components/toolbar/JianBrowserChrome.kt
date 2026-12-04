@@ -71,6 +71,7 @@ import mozilla.components.browser.toolbar.BrowserToolbar
 import mozilla.components.browser.toolbar.display.DisplayToolbar
 import mozilla.components.concept.toolbar.Toolbar
 import mozilla.components.feature.tabs.toolbar.TabCounterToolbarButton
+import mozilla.components.lib.state.ext.flow
 import mozilla.components.lib.state.ext.flowScoped
 import mozilla.components.support.base.feature.LifecycleAwareFeature
 import mozilla.components.browser.toolbar.R as BrowserToolbarResources
@@ -383,7 +384,8 @@ class JianBrowserChrome(
             add(JianToolPanel.Tool("web-playback", context.getString(R.string.jian_playback_title), Icons.drawable.mozac_ic_play_fill_24) {
                 scope?.let { active ->
                     webPlayback?.dismiss()
-                    webPlayback = WebPlaybackDialog.show(context, active, context.components.mediaSniffer, tab) {
+                    val pages = store.flow().map { it.findCustomTabOrSelectedTab(sessionId) as? TabSessionState }
+                    webPlayback = WebPlaybackDialog.show(context, active, context.components.mediaSniffer, tab, pages) {
                         currentSession as? TabSessionState
                     }
                 }

@@ -1,0 +1,11 @@
+{
+  "protocolVersion": 2,
+  "minPeerProtocol": 2,
+  "appVersion": "2.18",
+  "packageName": "cn.jianbrowser.smartcookielab",
+  "capabilities": ["browser.read", "browser.snapshot", "browser.scroll", "browser.click"],
+  "gateways": {
+    "browserBridge": "com.cookiejarapps.android.smartcookieweb.ecosystem.BrowserBridgeService",
+    "browserReadConsent": "com.cookiejarapps.android.smartcookieweb.ecosystem.BrowserReadConsentActivity"
+  }
+}

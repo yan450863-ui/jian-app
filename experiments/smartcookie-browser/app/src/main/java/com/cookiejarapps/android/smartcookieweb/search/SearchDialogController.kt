@@ -1,9 +1,12 @@
 package com.cookiejarapps.android.smartcookieweb.search
 
+import android.widget.Toast
 import com.cookiejarapps.android.smartcookieweb.BrowserActivity
 import com.cookiejarapps.android.smartcookieweb.BrowserDirection
+import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.ext.components
 import mozilla.components.browser.state.search.SearchEngine
-import mozilla.components.feature.tabs.TabsUseCases
+import mozilla.components.browser.state.selector.findTab
 
 /**
  * An interface that handles the view manipulation of the Search, triggered by the Interactor
@@ -21,15 +24,14 @@ interface SearchController {
 @Suppress("TooManyFunctions", "LongParameterList")
 class SearchDialogController(
     private val activity: BrowserActivity,
-    private val tabsUseCases: TabsUseCases,
     private val fragmentStore: SearchFragmentStore,
     private val dismissDialog: () -> Unit,
     private val clearToolbarFocus: () -> Unit,
 ) : SearchController {
 
     override fun handleUrlCommitted(url: String) {
-        if (url.isBlank()) return
-        openSearchOrUrl(if (url == "moz://a") "https://mozilla.org" else url)
+        val input = AddressBarInput.from(url) ?: return
+        openSearchOrUrl(input.text)
         dismissDialog()
     }
 
@@ -84,12 +86,13 @@ class SearchDialogController(
     }
 
     override fun handleExistingSessionSelected(tabId: String) {
-        clearToolbarFocus()
-
-        tabsUseCases.selectTab(tabId)
-
-        activity.openToBrowser(
-            from = BrowserDirection.FromSearchDialog
-        )
+        val search = fragmentStore.state
+        if (search.isPrivate || activity.isPrivateSearch(search.tabId)) return
+        val target = activity.components.store.state.findTab(tabId)
+        if (target == null || target.content.private) {
+            Toast.makeText(activity, R.string.jian_search_tab_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        activity.showJianTab(target.id)
     }
 }

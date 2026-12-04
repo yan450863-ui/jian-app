@@ -30,6 +30,8 @@ import mozilla.components.support.base.log.logger.Logger
 internal class BackgroundTabSleep(
     private val store: BrowserStore,
     private val scope: CoroutineScope,
+    private val keepAlive: TabKeepAlive,
+    private val taskTabId: () -> String?,
     private val enabled: () -> Boolean,
 ) : DefaultLifecycleObserver {
     private val logger = Logger("JianTabSleep")
@@ -41,7 +43,7 @@ internal class BackgroundTabSleep(
         job = scope.launch {
             delay(BACKGROUND_DELAY_MS)
             if (!enabled()) return@launch
-            val candidates = TabSleepPolicy.candidates(store.state, System.currentTimeMillis())
+            val candidates = TabSleepPolicy.candidates(store.state, System.currentTimeMillis(), protectedIds())
             var suspended = 0
             for (tab in candidates) {
                 if (!enabled()) break
@@ -60,7 +62,7 @@ internal class BackgroundTabSleep(
     private suspend fun trySleep(id: String): Boolean {
         val state = store.state
         val tab = state.findTab(id) ?: return false
-        if (!TabSleepPolicy.maySleep(state, tab, System.currentTimeMillis())) return false
+        if (!TabSleepPolicy.maySleep(state, tab, System.currentTimeMillis(), protectedIds())) return false
         val session = tab.engineState.engineSession ?: return false
         val url = tab.content.url
         val probe = SleepProbe()
@@ -85,7 +87,7 @@ internal class BackgroundTabSleep(
                     current.content.url != url || current.content.history != tab.content.history ||
                     current.content.canGoBack != tab.content.canGoBack || current.content.canGoForward != tab.content.canGoForward ||
                     current.content.loadRequest != tab.content.loadRequest ||
-                    !TabSleepPolicy.maySleep(currentState, current, System.currentTimeMillis())) return@synchronized false
+                    !TabSleepPolicy.maySleep(currentState, current, System.currentTimeMillis(), protectedIds())) return@synchronized false
                 store.dispatch(EngineAction.SuspendEngineSessionAction(id))
                 store.state.findTab(id)?.engineState?.engineSession == null
             }
@@ -97,6 +99,8 @@ internal class BackgroundTabSleep(
             session.unregister(probe)
         }
     }
+
+    private fun protectedIds(): Set<String> = keepAlive.ids + listOfNotNull(taskTabId())
 
     private class SleepProbe : EngineSession.Observer {
         val snapshot = CompletableDeferred<EngineSessionState>()

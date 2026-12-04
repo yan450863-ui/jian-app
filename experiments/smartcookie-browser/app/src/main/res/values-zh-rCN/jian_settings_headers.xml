@@ -11,4 +11,12 @@
     <string name="jian_header_privacy_summary">清除浏览数据和站点权限</string>
     <string name="jian_header_backup_summary">备份与恢复书签、浏览器设置</string>
     <string name="jian_header_advanced_summary">外部下载器、远程调试</string>
+    <string name="jian_settings_search">搜索设置</string>
+    <string name="jian_settings_quick_results">设置项</string>
+    <string name="jian_settings_no_results">没有匹配的设置</string>
+    <string name="jian_settings_ad_terms">广告 广告拦截 拦截规则 uBlock</string>
+    <string name="jian_settings_script_terms">油猴 用户脚本 Tampermonkey</string>
+    <string name="jian_settings_bookmark_terms">书签管理 收藏</string>
+    <string name="jian_settings_translation_terms">翻译语言 网页翻译 目标语言</string>
+    <string name="jian_settings_engine_terms">搜索引擎 必应 Bing</string>
 </resources>

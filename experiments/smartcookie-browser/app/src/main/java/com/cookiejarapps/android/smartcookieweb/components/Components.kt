@@ -11,9 +11,13 @@ import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadService
 import com.cookiejarapps.android.smartcookieweb.browser.JianSiteMode
 import com.cookiejarapps.android.smartcookieweb.browser.SearchEngineList
+import com.cookiejarapps.android.smartcookieweb.browser.JianPasswords
+import com.cookiejarapps.android.smartcookieweb.browser.JianPasswordFill
+import com.cookiejarapps.android.smartcookieweb.ecosystem.EcosystemPageRead
 import com.cookiejarapps.android.smartcookieweb.browser.applicationSearchEngines
 import com.cookiejarapps.android.smartcookieweb.browser.forSessionSnapshot
 import com.cookiejarapps.android.smartcookieweb.browser.selectedSearchEngineId
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabKeepAlive
 import com.cookiejarapps.android.smartcookieweb.browser.withCurrentPageSnapshots
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.JianRecentlyClosed
 import com.cookiejarapps.android.smartcookieweb.ext.components
@@ -71,6 +75,8 @@ import mozilla.components.lib.state.ext.flow
 import mozilla.components.service.location.LocationService
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.Autocomplete
+import org.mozilla.geckoview.GeckoResult
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.request.AppRequestInterceptor
 import com.cookiejarapps.android.smartcookieweb.share.SaveToPDFMiddleware
@@ -117,6 +123,12 @@ private class LocaleLocationService : LocationService {
 @Suppress("LargeClass")
 open class Components(private val applicationContext: Context) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val passwords by lazy { JianPasswords(applicationContext, applicationScope) }
+    internal val passwordFill by lazy { JianPasswordFill(applicationScope, passwords) }
+    internal val ecosystemPageRead by lazy { EcosystemPageRead(applicationScope) }
+    internal val tabKeepAlive = UserPreferences(applicationContext).let { preferences ->
+        TabKeepAlive(read = { preferences.keepAliveTabIds }, write = { preferences.keepAliveTabIds = it })
+    }
     internal val recentlyClosed = JianRecentlyClosed()
     internal val siteMode = JianSiteMode(applicationContext)
     internal val offlineLibrary by lazy { OfflineLibrary(applicationContext) }
@@ -225,7 +237,7 @@ open class Components(private val applicationContext: Context) {
         val current = store.state
         if (!current.restoreComplete) return@synchronized true
         try {
-            sessionStorage.save(current.forSessionSnapshot())
+            sessionStorage.save(current.forSessionSnapshot(excludeTabId = ecosystemPageRead.temporaryTabId))
         } catch (_: java.io.IOException) {
             false
         }
@@ -245,6 +257,7 @@ open class Components(private val applicationContext: Context) {
             runtime.storageController,
             permissionStorage,
             savedSitePermissions,
+            publicSuffixList,
             trackingPolicy != EngineSession.TrackingProtectionPolicy.none(),
         )
     }
@@ -263,7 +276,9 @@ open class Components(private val applicationContext: Context) {
                         userSelectedSearchEngineId = searchPreferences.selectedSearchEngineId(builtInSearchEngines),
                     ),
                 ),
-                middleware = listOf(
+                middleware = (if (BuildConfig.JIAN_ECOSYSTEM) listOf(ecosystemPageRead.protectTaskTab) else emptyList()) + listOf(
+                        passwords,
+                        tabKeepAlive,
                         siteMode.middleware(applicationScope),
                         DownloadRecovery(applicationContext, applicationScope, downloadFileUtils),
                         DownloadMiddleware(
@@ -415,7 +430,15 @@ open class Components(private val applicationContext: Context) {
             runtimeSettings.contentBlocking.setSafeBrowsingPhishingTable()
         }
 
-        GeckoRuntime.create(applicationContext, runtimeSettings)
+        GeckoRuntime.create(applicationContext, runtimeSettings).apply {
+            autocompleteStorageDelegate = object : Autocomplete.StorageDelegate {
+                override fun onLoginFetch(domain: String): GeckoResult<Array<Autocomplete.LoginEntry>> =
+                    GeckoResult.fromValue(emptyArray())
+
+                override fun onLoginFetch(): GeckoResult<Array<Autocomplete.LoginEntry>> =
+                    GeckoResult.fromValue(emptyArray())
+            }
+        }
     }
 
     private val trackingPolicy by lazy{

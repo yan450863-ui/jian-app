@@ -3,6 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/searchBookmarks"
+        android:title="@string/jian_bookmarks_search"
+        android:icon="@drawable/mozac_ic_search_24"
+        app:showAsAction="always" />
+
+    <item
         android:id="@+id/sortBookmarks"
         android:title="@string/sort"
         android:icon="@drawable/ic_baseline_sort"

@@ -6,6 +6,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import androidx.appcompat.app.AlertDialog
+import androidx.core.text.BidiFormatter
+import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentActivity
 import com.cookiejarapps.android.smartcookieweb.R
@@ -36,11 +38,16 @@ internal class JianDownloadPrompt(
         val name = download.fileName?.filterNot { it.isISOControl() }?.take(220)?.takeIf { it.isNotBlank() }
             ?: activity.getString(R.string.jian_downloads_unnamed)
         val size = download.contentLength?.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(activity, it) }
+        val sourceLabel = downloadSourceHost(download.url)?.let { host ->
+            val displayHost = BidiFormatter.getInstance().unicodeWrap(host, TextDirectionHeuristicsCompat.LTR)
+            activity.getString(R.string.jian_download_confirm_source, displayHost)
+        }
+        val details = listOfNotNull(sourceLabel, size).joinToString(" · ")
         val builder = MaterialAlertDialogBuilder(activity)
         val content = DialogJianDownloadPromptBinding.inflate(LayoutInflater.from(builder.context))
         content.downloadPromptName.text = name
-        content.downloadPromptSize.text = size
-        content.downloadPromptSize.isVisible = size != null
+        content.downloadPromptDetails.text = details
+        content.downloadPromptDetails.isVisible = details.isNotEmpty()
         content.downloadPromptHost.isVisible = eligible
         val prompt = builder
             .setTitle(if (privateMode) R.string.jian_downloads_private else R.string.jian_download_confirm_title)

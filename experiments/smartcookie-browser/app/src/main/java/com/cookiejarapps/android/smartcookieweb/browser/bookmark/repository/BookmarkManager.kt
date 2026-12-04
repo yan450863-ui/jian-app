@@ -164,7 +164,7 @@ class BookmarkManager private constructor(context: Context) : Serializable {
         return false
     }
 
-    private fun containsFolder(folder: BookmarkFolderItem): Boolean {
+    internal fun containsFolder(folder: BookmarkFolderItem): Boolean {
         var child = folder
         while (child !== root) {
             val parent = child.parent ?: return false

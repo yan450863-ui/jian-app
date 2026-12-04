@@ -44,8 +44,14 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         val seekable: Boolean,
         val position: Double?,
         val duration: Double?,
-    )
-    data class Playback(val player: Player?, val error: String?)
+        val video: Boolean,
+        val quality: Int?,
+        val qualities: List<Int>,
+    ) {
+        fun sameTarget(other: Player?) = other?.id == id && other.frameId == frameId
+    }
+    data class Playback(val player: Player?, val error: String?, val downloadUrl: String? = null)
+    data class PlaybackChoices(val players: List<Player>, val error: String?)
 
     private data class Request(
         val session: EngineSession,
@@ -99,28 +105,63 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
             )
         }
 
+    suspend fun playbackChoices(tab: TabSessionState, current: () -> TabSessionState?): PlaybackChoices? {
+        val result = request(tab, current, JSONObject().put("action", "queryPlayback")) ?: return null
+        val choices = result.optJSONArray("players")?.let { players ->
+            List(minOf(8, players.length())) { index -> parsePlayer(players.optJSONObject(index)) }
+                .filterNotNull().distinctBy { it.frameId to it.id }
+        } ?: listOfNotNull(parsePlayer(result.optJSONObject("player")))
+        return PlaybackChoices(choices, result.optString("error").ifEmpty { null })
+    }
+
     suspend fun playback(
         tab: TabSessionState,
         current: () -> TabSessionState?,
-        player: Player? = null,
-        command: String? = null,
+        player: Player,
+        command: String,
         value: Double? = null,
     ): Playback? {
-        val message = if (player == null) JSONObject().put("action", "queryPlayback") else JSONObject()
+        val message = JSONObject()
             .put("action", "controlPlayback").put("frameId", player.frameId).put("playerId", player.id)
             .put("command", command).put("value", value)
         val result = request(tab, current, message) ?: return null
-        val updated = result.optJSONObject("player")?.let {
-            val frameId = it.optString("frameId")
-            val id = it.optString("id")
-            val rate = it.optDouble("rate")
-            if (frameId.toLongOrNull()?.let { number -> number in 0..9_007_199_254_740_991L } != true ||
-                id.length !in 1..64 || !rate.isFinite() || rate <= 0) null
-            else Player(frameId, id, it.optBoolean("playing"), rate, it.optBoolean("seekable"),
-                it.optDouble("position").takeIf { seconds -> seconds.isFinite() && seconds >= 0 },
-                it.optDouble("duration").takeIf { seconds -> seconds.isFinite() && seconds > 0 })
+        val updated = parsePlayer(result.optJSONObject("player"))
+        if (updated != null) {
+            val sameTarget = if (command == "qualityStatus") {
+                updated.frameId == player.frameId && updated.id != player.id && result.optString("previousPlayerId") == player.id
+            } else player.sameTarget(updated)
+            if (!sameTarget) return Playback(null, "changed")
         }
-        return Playback(updated, result.optString("error").ifEmpty { null })
+        val downloadUrl = result.optString("downloadUrl").takeIf { command == "downloadSource" && updated != null && isHttp(it) }
+        return Playback(updated, result.optString("error").ifEmpty { null }, downloadUrl)
+    }
+
+    suspend fun awaitPlaybackQuality(tab: TabSessionState, current: () -> TabSessionState?, player: Player): Playback {
+        val result = withTimeoutOrNull(10_000) {
+            var update: Playback?
+            do {
+                delay(300)
+                update = playback(tab, current, player, "qualityStatus")
+            } while (update?.error == "qualityPending")
+            update
+        }
+        return result ?: Playback(null, "qualityFailed")
+    }
+
+    private fun parsePlayer(value: JSONObject?): Player? {
+        if (value == null) return null
+        val frameId = value.optString("frameId")
+        val id = value.optString("id")
+        val rate = value.optDouble("rate")
+        if (frameId.toLongOrNull()?.let { it in 0..9_007_199_254_740_991L } != true ||
+            id.length !in 1..64 || !rate.isFinite() || rate <= 0) return null
+        val qualities = value.optJSONArray("qualities")?.let { array ->
+            List(minOf(8, array.length())) { array.optInt(it) }.filter { it in 144..4320 }.distinct()
+        }.orEmpty()
+        return Player(frameId, id, value.optBoolean("playing"), rate, value.optBoolean("seekable"),
+            value.optDouble("position").takeIf { it.isFinite() && it >= 0 },
+            value.optDouble("duration").takeIf { it.isFinite() && it > 0 }, value.optBoolean("video"),
+            value.optInt("quality").takeIf { it in 144..4320 }, qualities)
     }
 
     private suspend fun request(tab: TabSessionState, current: () -> TabSessionState?, message: JSONObject): JSONObject? {

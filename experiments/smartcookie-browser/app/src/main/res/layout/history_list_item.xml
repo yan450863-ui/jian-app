@@ -8,22 +8,13 @@
     android:minHeight="64dp"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="12dp"
+    android:paddingStart="16dp"
+    android:paddingEnd="12dp"
     android:paddingVertical="8dp">
-
-    <androidx.appcompat.widget.AppCompatImageView
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="@drawable/jian_bookmark_history_tile"
-        android:importantForAccessibility="no"
-        android:padding="8dp"
-        app:srcCompat="@drawable/mozac_ic_history_24"
-        app:tint="@color/jian_browser_library_ink" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 

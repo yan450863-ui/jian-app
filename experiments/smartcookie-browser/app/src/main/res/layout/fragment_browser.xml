@@ -32,6 +32,19 @@
                     android:visibility="gone" />
             </mozilla.components.ui.widgets.VerticalSwipeRefreshLayout>
 
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/webVideoPip"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="24dp"
+                android:contentDescription="@string/jian_playback_pip"
+                android:elevation="8dp"
+                android:focusable="true"
+                android:tooltipText="@string/jian_playback_pip"
+                android:visibility="gone"
+                app:srcCompat="@drawable/jian_video_pip" />
+
             <LinearLayout
                 android:id="@+id/pageRecovery"
                 android:layout_width="match_parent"
@@ -63,7 +76,7 @@
             <ViewStub
                 android:id="@+id/stubFindInPage"
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
+                android:layout_height="@dimen/browser_toolbar_height"
                 android:layout_gravity="bottom"
                 android:inflatedId="@+id/findInPageView"
                 android:layout="@layout/stub_find_in_page" />

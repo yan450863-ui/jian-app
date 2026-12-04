@@ -3,11 +3,13 @@ package com.cookiejarapps.android.smartcookieweb.offline
 
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.TextUtils
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -41,6 +43,7 @@ import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -58,11 +61,17 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     private lateinit var openOriginal: View
     private val rows = Rows()
     private var load: Job? = null
+    private var positionWrite: Job? = null
+    private var displayedQuery: String? = null
+    private var listRequest = 0L
     private var reading: Long? = null
-    private var reader: WebView? = null
+    private var reader: OfflineReaderView? = null
+    private var readerRevision: Long? = null
+    private var savedReaderPosition: Int? = null
     private var originalUrl: String? = null
     private val deleting = mutableSetOf<Long>()
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val percentFormat by lazy { NumberFormat.getPercentInstance(resources.configuration.locales[0]) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -175,6 +184,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         })
         search.doAfterTextChanged {
             clearSearch.isVisible = !it.isNullOrEmpty()
+            displayedQuery = null
             if (reading == null) refresh()
         }
         val restored = savedInstanceState?.getLong(EXTRA_ARTICLE_ID, 0L) ?: intent.getLongExtra(EXTRA_ARTICLE_ID, 0L)
@@ -183,13 +193,16 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
 
     private fun refresh() {
         val query = search.text.toString()
+        val request = ++listRequest
         load?.cancel()
         load = lifecycleScope.launch {
             try {
+                positionWrite?.join()
                 val matches = components.offlineLibrary.entries(query)
                 if (reading != null) return@launch
                 rows.submitList(matches) {
-                    if (reading != null || query != search.text.toString()) return@submitList
+                    if (reading != null || request != listRequest) return@submitList
+                    displayedQuery = query
                     if (matches.isEmpty()) {
                         showStatus(if (query.isBlank()) R.string.jian_offline_empty else R.string.jian_offline_no_results)
                     } else {
@@ -231,7 +244,9 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
                 val article = components.offlineLibrary.load(id) ?: error("Missing offline article")
                 if (reading != id) return@launch
                 title.setText(R.string.jian_offline_reading)
-                val view = WebView(this@OfflineLibraryActivity).apply {
+                val revision = article.entry.revision
+                val position = article.entry.position
+                val view = OfflineReaderView(this@OfflineLibraryActivity).apply {
                     settings.javaScriptEnabled = false
                     settings.domStorageEnabled = false
                     settings.allowFileAccess = false
@@ -239,9 +254,22 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
                     settings.blockNetworkLoads = true
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+                        override fun onPageFinished(view: WebView, url: String?) {
+                            if (reader !== view || reading != id || savedReaderPosition != null) return
+                            view.postVisualStateCallback(id, object : WebView.VisualStateCallback() {
+                                override fun onComplete(requestId: Long) {
+                                    val current = reader ?: return
+                                    if (current !== view || reading != id || savedReaderPosition != null) return
+                                    current.scrollTo(0, offlineReadingOffset(position, current.scrollableHeight()))
+                                    savedReaderPosition = position
+                                }
+                            })
+                        }
                     }
                 }
                 reader = view
+                readerRevision = revision
                 statusPanel.isVisible = false
                 root.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
                 val html = OfflineArticleHtml.document(article.entry.title, article.entry.url, article.html)
@@ -268,32 +296,40 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     }
 
     private fun showEntryMenu(anchor: View, row: OfflineLibrary.Entry) {
-        if (row.id in deleting) return
+        if (!canActOnEntry(row)) return
         PopupMenu(this, anchor, Gravity.END).apply {
             if (JianWebAppUrl.browserUrl(row.url)) {
                 menu.add(R.string.jian_offline_open_original).setOnMenuItemClickListener {
-                    openSource(row.url)
+                    if (canActOnEntry(row)) openSource(row.url)
                     true
                 }
             }
             menu.add(R.string.jian_offline_remove_copy).setOnMenuItemClickListener {
-                confirmDelete(row)
+                if (canActOnEntry(row)) confirmDelete(row)
                 true
             }
         }.show()
+    }
+
+    private fun canActOnEntry(row: OfflineLibrary.Entry): Boolean {
+        if (reading != null || isFinishing || row.id in deleting) return false
+        if (list.isVisible && displayedQuery == search.text.toString() &&
+            rows.currentList.any { it.id == row.id && it.revision == row.revision }) return true
+        Snackbar.make(root, R.string.jian_offline_search_changed, Snackbar.LENGTH_SHORT).show()
+        return false
     }
 
     private fun confirmDelete(row: OfflineLibrary.Entry) {
         MaterialAlertDialogBuilder(this).setTitle(R.string.jian_offline_delete_question)
             .setMessage(row.title).setNegativeButton(R.string.jian_shortcut_cancel, null)
             .setPositiveButton(R.string.jian_offline_delete) { _, _ ->
-                if (!deleting.add(row.id)) return@setPositiveButton
+                if (!canActOnEntry(row) || !deleting.add(row.id)) return@setPositiveButton
                 lifecycleScope.launch {
                     try {
-                        val removed = components.offlineLibrary.delete(row.id)
+                        val removed = components.offlineLibrary.delete(row)
                         if (reading == null) {
                             refresh()
-                            Snackbar.make(root, if (removed) R.string.jian_offline_deleted else R.string.jian_offline_copy_missing,
+                            Snackbar.make(root, if (removed) R.string.jian_offline_deleted else R.string.jian_offline_copy_changed,
                                 Snackbar.LENGTH_SHORT).show()
                         }
                     } catch (e: CancellationException) { throw e }
@@ -311,6 +347,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     }
 
     private fun closeReader() {
+        saveReaderPosition()
         originalUrl = null
         openOriginal.isVisible = false
         reader?.let { view ->
@@ -318,6 +355,31 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             view.destroy()
         }
         reader = null
+        readerRevision = null
+        savedReaderPosition = null
+    }
+
+    private fun saveReaderPosition() {
+        val id = reading ?: return
+        val revision = readerRevision ?: return
+        val previous = savedReaderPosition ?: return
+        val view = reader ?: return
+        val position = offlineReadingPosition(view.scrollY, view.scrollableHeight()) ?: return
+        if (position == previous) return
+        savedReaderPosition = position
+        val library = components.offlineLibrary
+        positionWrite = components.applicationScope.launch {
+            try {
+                library.savePosition(id, revision, position)
+            } catch (error: SQLiteException) {
+                Log.w("OfflineLibrary", "Could not save reading position", error)
+            }
+        }
+    }
+
+    override fun onStop() {
+        saveReaderPosition()
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -331,6 +393,10 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
     private fun dp(value: Int) = JianChromeStyle.dp(this, value)
     private fun label(sp: Int, color: Int) = TextView(this).apply {
         textSize = sp.toFloat(); setTextColor(JianChromeStyle.color(context, color))
+    }
+
+    private class OfflineReaderView(context: Context) : WebView(context) {
+        fun scrollableHeight(): Int = computeVerticalScrollRange() - computeVerticalScrollExtent()
     }
 
     companion object {
@@ -370,7 +436,7 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
             setPadding(dp(4), dp(8), dp(8), dp(8))
             background = JianChromeStyle.background(context)
             isFocusable = true
-            setOnClickListener { entry?.let { open(it.id) } }
+            setOnClickListener { entry?.let { if (canActOnEntry(it)) open(it.id) } }
             addView(head)
             addView(source, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2) })
         }
@@ -387,7 +453,11 @@ internal class OfflineLibraryActivity : AppCompatActivity() {
         fun bind(row: OfflineLibrary.Entry) {
             entry = row
             head.text = row.title
-            source.text = Uri.parse(row.url).host ?: row.url
+            val host = Uri.parse(row.url).host ?: row.url
+            val progress = offlineReadingPercent(row.position)
+            source.text = if (progress == null) host else {
+                getString(R.string.jian_offline_progress_source, percentFormat.format(progress / 100.0), host)
+            }
             more.contentDescription = getString(R.string.jian_offline_actions_named, row.title)
             more.tooltipText = more.contentDescription
         }

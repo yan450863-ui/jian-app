@@ -10,9 +10,9 @@ internal fun BrowserState.tabForRestore() = selectedTab
     ?: tabs.lastOrNull { !it.content.private }
     ?: tabs.lastOrNull()
 
-internal fun BrowserState.forSessionSnapshot(): BrowserState {
-    val normal = tabs.filterNot { it.content.private }
-    val selection = selectedTab?.takeUnless { it.content.private }
+internal fun BrowserState.forSessionSnapshot(excludeTabId: String? = null): BrowserState {
+    val normal = tabs.filterNot { it.content.private || it.id == excludeTabId }
+    val selection = selectedTab?.takeIf { it in normal }
         ?: normal.maxByOrNull { it.lastAccess }
     return copy(tabs = normal, selectedTabId = selection?.id)
 }

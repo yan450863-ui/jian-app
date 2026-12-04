@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.navigation.NavController
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.home.HomeFragmentDirections
+import com.cookiejarapps.android.smartcookieweb.ecosystem.backgroundOrigin
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import mozilla.components.browser.errorpages.ErrorPages
 import mozilla.components.browser.state.selector.selectedTab
@@ -32,6 +33,11 @@ class AppRequestInterceptor(val context: Context) : RequestInterceptor {
         isDirectNavigation: Boolean,
         isSubframeRequest: Boolean
     ): InterceptionResponse? {
+        val taskOrigin = context.components.ecosystemPageRead.backgroundOriginFor(engineSession)
+        if (taskOrigin != null) {
+            val origin = backgroundOrigin(uri)
+            return if (origin == null || (!isSubframeRequest && origin != taskOrigin)) InterceptionResponse.Deny else null
+        }
         val response = context.components.appLinksInterceptor.onLoadRequest(
            engineSession, uri, lastUri, hasUserGesture, isSameDomain, isRedirect,
            isDirectNavigation, isSubframeRequest

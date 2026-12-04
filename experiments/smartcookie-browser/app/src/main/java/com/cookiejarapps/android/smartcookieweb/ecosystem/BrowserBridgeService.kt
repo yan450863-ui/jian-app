@@ -1,0 +1,223 @@
+package com.cookiejarapps.android.smartcookieweb.ecosystem
+
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Binder
+import android.os.Bundle
+import android.os.IBinder
+import android.os.Parcel
+import android.os.ParcelFileDescriptor
+import cn.jian.ecosystem.browser.IBrowserBridge
+import com.cookiejarapps.android.smartcookieweb.BuildConfig
+import com.cookiejarapps.android.smartcookieweb.ext.components
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+class BrowserBridgeService : Service() {
+    private val replyDescriptor = ThreadLocal<ParcelFileDescriptor>()
+    private val bridge = object : IBrowserBridge.Stub() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean = try {
+            super.onTransact(code, data, reply, flags)
+        } finally {
+            replyDescriptor.get()?.let { descriptor -> runCatching { descriptor.close() } }
+            replyDescriptor.remove()
+        }
+
+        override fun getCapabilities(): Bundle {
+            checkCaller()
+            return Bundle().apply {
+                putInt("protocolVersion", 2)
+                putInt("minPeerProtocol", 2)
+                putStringArray("capabilities", arrayOf(READ_CAPABILITY, "browser.snapshot", "browser.scroll", CLICK_CAPABILITY, BACKGROUND_CAPABILITY, "browser.consent.in_agent"))
+                putInt("maxBytes", EcosystemPageRead.MAX_BYTES)
+            }
+        }
+
+        override fun readPage(grant: String?): Bundle {
+            val uid = checkCaller()
+            if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respondWithPage { app.ecosystemPageRead.read(uid, grant, app.store) }
+        }
+
+        override fun getSnapshot(session: String?): Bundle {
+            val uid = checkCaller()
+            if (session == null || !validToken(session)) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respondWithPage { app.ecosystemPageRead.snapshot(uid, session, app.store) }
+        }
+
+        override fun scroll(session: String?, deltaY: Int): Bundle {
+            val uid = checkCaller()
+            if (session == null || !validToken(session) || !validScrollDelta(deltaY)) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respond { bridgeStatus(app.ecosystemPageRead.scroll(uid, session, deltaY, app.store)) }
+        }
+
+        override fun prepareClick(session: String?, snapshot: String?, target: String?): Bundle {
+            val uid = checkCaller()
+            if (session == null || !validToken(session) || snapshot == null || !validToken(snapshot) ||
+                target == null || target.length !in 1..2 || target.any { it !in '0'..'9' }) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respond {
+                val (status, actionGrant) = app.ecosystemPageRead.prepareClick(uid, session, snapshot, target, app.store)
+                bridgeStatus(status).apply { actionGrant?.let { putString("actionGrant", it) } }
+            }
+        }
+
+        override fun revoke(session: String?): Bundle {
+            val uid = checkCaller()
+            if (session == null || !validToken(session)) return bridgeStatus("BAD_ARGS")
+            return respond { bridgeStatus(applicationContext.components.ecosystemPageRead.revoke(uid, session)) }
+        }
+
+        override fun openBackground(url: String?): Bundle {
+            val uid = checkCaller()
+            if (url == null || backgroundOrigin(url) == null) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respond {
+                val (status, session) = app.ecosystemPageRead.openBackground(uid, url, app.store, app.tabsUseCases)
+                bridgeStatus(status).apply { session?.let { putString("session", it) } }
+            }
+        }
+
+        override fun offerExistingTabs(control: Boolean): Bundle {
+            val uid = checkCaller()
+            val app = applicationContext.components
+            return respond { localConsent.offer(uid, control, app.store) }
+        }
+
+        override fun grantExistingTab(offer: String?, index: Int): Bundle {
+            val uid = checkCaller()
+            val app = applicationContext.components
+            return respond { localConsent.grant(uid, offer, index, app.store, app.ecosystemPageRead) }
+        }
+
+        override fun describeClick(grant: String?): Bundle {
+            val uid = checkCaller()
+            if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respond {
+                val click = app.ecosystemPageRead.peekClick(uid, grant, app.store) ?: return@respond bridgeStatus("STALE")
+                bridgeStatus("OK").apply {
+                    putString("origin", click.origin)
+                    putString("label", click.target.label)
+                }
+            }
+        }
+
+        override fun finishClick(grant: String?, approved: Boolean): Bundle {
+            val uid = checkCaller()
+            if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respond {
+                val page = app.ecosystemPageRead
+                val click = page.claimClick(uid, grant, app.store) ?: return@respond bridgeStatus("STALE")
+                if (approved) bridgeStatus(page.confirmClick(uid, click, app.store))
+                else {
+                    page.dismissClick(uid, click)
+                    bridgeStatus("DENIED")
+                }
+            }
+        }
+
+        private fun respondWithPage(operation: suspend () -> PageReadResult): Bundle {
+            return try {
+                val result = onMain(operation) ?: return bridgeStatus("BUSY")
+                val body = result.text ?: return bridgeStatus(result.status)
+                bridgeStatus("OK").apply {
+                    putString("mimeType", "text/plain; charset=utf-8")
+                    val descriptor = openReadOnly(body)
+                    replyDescriptor.set(descriptor)
+                    putParcelable("body", descriptor)
+                    result.snapshot?.let {
+                        putString("snapshot", it)
+                        putParcelableArrayList("targets", ArrayList(result.targets.map { target ->
+                            Bundle().apply {
+                                putString("id", target.id)
+                                putString("kind", target.kind)
+                                putString("label", target.label)
+                            }
+                        }))
+                    }
+                }
+            } catch (_: IOException) {
+                bridgeStatus("INTERNAL")
+            } catch (_: RuntimeException) {
+                bridgeStatus("INTERNAL")
+            }
+        }
+    }
+
+    private fun respond(operation: suspend () -> Bundle): Bundle = try {
+        onMain(operation) ?: bridgeStatus("BUSY")
+    } catch (_: RuntimeException) {
+        bridgeStatus("INTERNAL")
+    }
+
+    private fun <Result> onMain(operation: suspend () -> Result): Result? = runBlocking {
+        withTimeoutOrNull(1_250) { withContext(Dispatchers.Main.immediate) { operation() } }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? =
+        bridge.takeIf { BuildConfig.JIAN_ECOSYSTEM && intent?.action == BRIDGE_ACTION }
+
+    private fun checkCaller(): Int {
+        val uid = Binder.getCallingUid()
+        if (!BuildConfig.JIAN_ECOSYSTEM || !packageManager.isBridgePeer(packageName, uid)) {
+            throw SecurityException("Browser bridge caller is not allowed")
+        }
+        return uid
+    }
+
+    private fun openReadOnly(text: String): ParcelFileDescriptor {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > EcosystemPageRead.MAX_BYTES) throw IOException("Page exceeds bridge limit")
+        val backing = File.createTempFile("jian-page-", null, cacheDir)
+        try {
+            val output = backing.outputStream()
+            try {
+                val input = ParcelFileDescriptor.open(backing, ParcelFileDescriptor.MODE_READ_ONLY)
+                try {
+                    if (!backing.delete()) throw IOException("Could not unlink bridge buffer")
+                    output.write(bytes)
+                    return input
+                } catch (error: Exception) {
+                    input.close()
+                    throw error
+                }
+            } finally {
+                output.close()
+            }
+        } finally {
+            if (backing.exists()) backing.delete()
+        }
+    }
+}
+
+internal const val DOT_PACKAGE = "io.github.jackwener.dsh.linux.standalone"
+internal const val READ_CAPABILITY = "browser.read"
+internal const val CONTROL_CAPABILITY = "browser.control"
+internal const val CLICK_CAPABILITY = "browser.click"
+internal const val BACKGROUND_CAPABILITY = "browser.background.open"
+internal const val BRIDGE_ACTION = "cn.jian.ecosystem.BROWSER_BRIDGE"
+
+internal fun validToken(token: String): Boolean = token.length == 36 && token.all { it in '0'..'9' || it in 'a'..'f' || it == '-' }
+
+internal fun PackageManager.isBridgePeer(browserPackage: String, uid: Int): Boolean = try {
+    getPackagesForUid(uid)?.singleOrNull() == DOT_PACKAGE &&
+        getPackageUid(DOT_PACKAGE, 0) == uid && checkSignatures(browserPackage, DOT_PACKAGE) == PackageManager.SIGNATURE_MATCH
+} catch (_: PackageManager.NameNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+}
+
+private val localConsent = InAgentConsent()
+
+internal fun bridgeStatus(status: String): Bundle = Bundle().apply { putString("status", status) }

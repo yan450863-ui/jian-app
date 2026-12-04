@@ -6,10 +6,14 @@ import android.database.SQLException
 import android.os.Bundle
 import android.os.Parcelable
 import android.view.*
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -56,6 +60,10 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
     private lateinit var currentFolder: BookmarkFolderItem
     private var reorderTouch: Touch? = null
     private val scrollByFolder = mutableMapOf<Long, Parcelable>()
+    private var searchFolders: Map<BookmarkSiteItem, BookmarkFolderItem>? = null
+    private var scrollBeforeSearch: Parcelable? = null
+    private var searchStartedHalfExpanded = false
+    private val searching get() = _binding?.bookmarkSearchRow?.isVisible == true
 
     private val sortType get() = BookmarkSortType.entries.getOrElse(UserPreferences(requireContext()).bookmarkSortType) {
         BookmarkSortType.MANUAL
@@ -87,6 +95,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
 
         binding.toolBar.setOnMenuItemClickListener {
             when (it.itemId) {
+                R.id.searchBookmarks -> openSearch()
                 R.id.sortBookmarks -> pickSort()
                 R.id.addBookmark -> addBookmark()
                 R.id.addFolder -> {
@@ -98,6 +107,21 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             true
         }
         binding.bookmarksEmptyAdd.setOnClickListener { addBookmark() }
+        binding.bookmarkSearchInput.doAfterTextChanged { input ->
+            binding.bookmarkSearchClear.visibility = if (input.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+            if (searching) refreshRows(keepScroll = false)
+        }
+        binding.bookmarkSearchInput.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_DONE) false else {
+                hideSearchKeyboard()
+                true
+            }
+        }
+        binding.bookmarkSearchClear.setOnClickListener {
+            binding.bookmarkSearchInput.requestFocus()
+            binding.bookmarkSearchInput.text?.clear()
+        }
+        binding.bookmarkSearchClose.setOnClickListener { closeSearch() }
 
 
         val layoutManager = LinearLayoutManager(context)
@@ -114,7 +138,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             ?.takeIf { it >= 0 }
             ?.let { manager[it] as? BookmarkFolderItem } ?: getFirstPosition()
 
-        addAllFolderPaths(basePos)
+        pathAdapter.setPath(folderPath(basePos))
         breadCrumbsView.listener = this
 
         setList(basePos)
@@ -127,6 +151,73 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             .show()
     }
 
+    private fun openSearch() {
+        val ui = binding
+        if (searching || reorderTouch?.canReorder() != true) return
+        val layout = ui.recyclerView.layoutManager as LinearLayoutManager
+        scrollBeforeSearch = layout.onSaveInstanceState()
+        searchStartedHalfExpanded = expandSheetForInput()
+        layout.stackFromEnd = false
+        ui.bookmarkSearchRow.isVisible = true
+        updateNavigation()
+        refreshRows(keepScroll = false)
+        ui.bookmarkSearchInput.requestFocus()
+        ui.bookmarkSearchInput.post {
+            if (_binding !== ui || !searching || !ui.bookmarkSearchInput.hasFocus()) return@post
+            ui.root.context.getSystemService(InputMethodManager::class.java)
+                ?.showSoftInput(ui.bookmarkSearchInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideSearchKeyboard() {
+        val input = binding.bookmarkSearchInput
+        input.context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)
+    }
+
+    private fun closeSearch(reveal: BookmarkSiteItem? = null) {
+        val ui = binding
+        val destination = reveal?.let { ownerOf(it) ?: return }
+        if (destination != null) {
+            if (currentFolder !== destination) {
+                scrollBeforeSearch?.let { scrollByFolder[currentFolder.id] = it }
+                currentFolder = destination
+            }
+            pathAdapter.setPath(folderPath(destination))
+        }
+        hideSearchKeyboard()
+        ui.bookmarkSearchRow.isVisible = false
+        ui.bookmarkSearchInput.clearFocus()
+        ui.bookmarkSearchInput.text?.clear()
+        val layout = ui.recyclerView.layoutManager as LinearLayoutManager
+        layout.stackFromEnd = UserPreferences(requireContext()).stackFromBottom
+        updateNavigation()
+        ui.subBar.setExpanded(true, false)
+        refreshRows(keepScroll = false, locatedBookmark = reveal)
+        if (reveal == null) {
+            scrollBeforeSearch?.let(layout::onRestoreInstanceState)
+            ui.toolBar.post {
+                if (_binding === ui && !searching && !ui.toolBar.isInTouchMode) {
+                    ui.toolBar.findViewById<View>(R.id.searchBookmarks)?.requestFocus()
+                }
+            }
+        } else {
+            val destinationRows = adapter
+            val position = destinationRows.items.indexOfFirst { it === reveal }
+            if (position >= 0) {
+                layout.scrollToPositionWithOffset(position, 0)
+                ui.recyclerView.doOnNextLayout {
+                    if (_binding === ui && adapter === destinationRows && !searching && !it.isInTouchMode &&
+                        destinationRows.items.getOrNull(position) === reveal) {
+                        ui.recyclerView.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus()
+                    }
+                }
+            }
+        }
+        scrollBeforeSearch = null
+        if (searchStartedHalfExpanded) restoreHalfSheetAfterInput()
+        searchStartedHalfExpanded = false
+    }
+
     override fun minimumHalfBodyHeight(): Int {
         val ui = binding
         val pathHeight = if (ui.subBar.isVisible) ui.subBar.measuredHeight else 0
@@ -135,6 +226,10 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
     }
 
     override fun handleSheetBack(): Boolean {
+        if (searching) {
+            closeSearch()
+            return true
+        }
         val parent = currentFolder.parent ?: return false
         setList(parent)
         pathAdapter.select((pathAdapter.selectedItem - 1).coerceAtLeast(0))
@@ -162,14 +257,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             layout.onSaveInstanceState()?.let { scrollByFolder[currentFolder.id] = it }
         }
         currentFolder = folder
-        val atRoot = folder.parent == null
-        binding.toolBar.title = getPath(folder).title
-        val icon = if (atRoot) R.drawable.jian_chrome_down else R.drawable.jian_chrome_back
-        val context = requireContext()
-        binding.toolBar.navigationIcon = ContextCompat.getDrawable(context, icon)?.mutate()
-            ?.apply { setTint(context.getColor(R.color.jian_browser_library_ink)) }
-        binding.toolBar.setNavigationContentDescription(if (atRoot) R.string.jian_bookmarks_dismiss else R.string.jian_browser_back)
-        binding.subBar.isVisible = !atRoot
+        updateNavigation()
         refreshRows(keepScroll = false)
         val savedScroll = scrollByFolder[folder.id]
         if (savedScroll != null) {
@@ -179,8 +267,36 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         }
     }
 
+    private fun updateNavigation() {
+        val ui = binding
+        val atRoot = currentFolder.parent == null
+        val inSearch = searching
+        val context = requireContext()
+        val ink = context.getColor(R.color.jian_browser_library_ink)
+        val icon = if (atRoot) R.drawable.jian_chrome_down else R.drawable.jian_chrome_back
+        ui.toolBar.isVisible = !inSearch
+        ui.toolBar.title = getPath(currentFolder).title
+        ui.toolBar.navigationIcon = ContextCompat.getDrawable(context, icon)?.mutate()?.apply { setTint(ink) }
+        ui.toolBar.setNavigationContentDescription(if (atRoot) R.string.jian_bookmarks_dismiss else R.string.jian_browser_back)
+        ui.subBar.isVisible = !atRoot && !inSearch
+    }
+
+    private fun displayedItem(view: View, position: Int): BookmarkItem? {
+        val rows = _binding?.recyclerView ?: return null
+        if (rows.findContainingViewHolder(view)?.bindingAdapter !== adapter) return null
+        return adapter.items.getOrNull(position)
+    }
+
+    private fun ownerOf(item: BookmarkItem): BookmarkFolderItem? {
+        val matches = searchFolders
+        val folder = if (matches == null) currentFolder else (item as? BookmarkSiteItem)?.let(matches::get)
+        return folder?.takeIf { manager.containsFolder(it) && it.itemList.any { entry -> entry === item } }
+    }
+
     override fun onRecyclerItemClicked(v: View, position: Int) {
-        when (val item = adapter.items.getOrNull(position) ?: return) {
+        val item = displayedItem(v, position) ?: return
+        if (ownerOf(item) == null) return
+        when (item) {
             is BookmarkSiteItem -> {
                 sendUrl(item.url, OpenTarget.Current)
             }
@@ -196,14 +312,14 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
     override fun onRecyclerItemLongClicked(v: View, position: Int): Boolean {
         val list = _binding?.recyclerView ?: return false
         val touch = reorderTouch ?: return false
-        if (sortType != BookmarkSortType.MANUAL || !v.isInTouchMode || !v.isPressed) return false
+        if (searching || sortType != BookmarkSortType.MANUAL || !v.isInTouchMode || !v.isPressed) return false
         val holder = list.findContainingViewHolder(v) ?: return false
         if (holder.bindingAdapter !== adapter || holder.bindingAdapterPosition != position) return false
         return touch.startDrag(holder)
     }
 
     override fun onIconClick(v: View, position: Int) {
-        val item = adapter[position]
+        val item = displayedItem(v, position)
         if (item is BookmarkSiteItem) {
             onShowMenu(v, position)
         }
@@ -229,23 +345,35 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         }
     }
 
-    private fun refreshRows(keepScroll: Boolean = true) {
+    private fun refreshRows(keepScroll: Boolean = true, locatedBookmark: BookmarkSiteItem? = null) {
         val ui = _binding ?: return
         val rows = ui.recyclerView
         val layout = rows.layoutManager ?: return
         val scroll = if (keepScroll && rows.adapter != null) layout.onSaveInstanceState() else null
         val sort = sortType
-        val items = currentFolder.itemList.toMutableList()
-        adapter = BookmarkAdapter(requireContext(), items, this)
+        val matches = if (searching) BookmarkSearch.find(root, ui.bookmarkSearchInput.text.toString()) else null
+        searchFolders = matches
+        val items = (matches?.keys ?: currentFolder.itemList).toMutableList<BookmarkItem>()
+        val paths = mutableMapOf<BookmarkFolderItem, String>()
+        adapter = BookmarkAdapter(requireContext(), items, this,
+            folderPath = matches?.let { found ->
+                { item -> found[item]?.let { folder -> paths.getOrPut(folder) { searchPath(folder) } } }
+            },
+            locatedBookmark = locatedBookmark,
+        )
         if (sort != BookmarkSortType.MANUAL) adapter.sortBookmarks(sort)
         rows.adapter = adapter
         if (scroll != null && items.isNotEmpty()) layout.onRestoreInstanceState(scroll)
+        else if (matches != null && items.isNotEmpty()) layout.scrollToPosition(0)
         val empty = items.isEmpty()
-        if (ui.bookmarksEmpty.isVisible != empty) {
-            ui.bookmarksEmpty.isVisible = empty
-            scheduleViewportUpdate()
-        }
+        ui.bookmarksEmptyMessage.setText(if (matches == null) R.string.jian_bookmarks_empty else R.string.jian_bookmarks_search_empty)
+        ui.bookmarksEmptyAdd.isVisible = matches == null
+        ui.bookmarksEmpty.isVisible = empty
+        scheduleViewportUpdate()
     }
+
+    private fun searchPath(folder: BookmarkFolderItem): String =
+        folderPath(folder).joinToString(" › ") { it.title }
 
     private fun pickSort() {
         val labels = arrayOf(R.string.jian_bookmarks_sort_manual, R.string.sort_a_z, R.string.sort_z_a)
@@ -268,17 +396,20 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         val inflater = menu.menuInflater
 
         val rows = adapter
-        val bookmarkItem = rows.items.getOrNull(index) ?: return
+        val bookmarkItem = displayedItem(v, index) ?: return
+        val folder = ownerOf(bookmarkItem) ?: return
         inflater.inflate(if (bookmarkItem is BookmarkSiteItem) R.menu.bookmark_site_menu else R.menu.bookmark_folder_menu, menu.menu)
-        val folder = currentFolder
-        val manualOrder = if (sortType == BookmarkSortType.MANUAL && reorderTouch?.canReorder() == true) {
+        menu.menu.findItem(R.id.showBookmarkFolder)?.isVisible = searching
+        val manualOrder = if (!searching && sortType == BookmarkSortType.MANUAL && reorderTouch?.canReorder() == true) {
             rows.items.toList()
         } else null
         menu.menu.findItem(R.id.bookmarkMoveUp).isVisible = manualOrder != null && index > 0
         menu.menu.findItem(R.id.bookmarkMoveDown).isVisible = manualOrder != null && index < manualOrder.lastIndex
 
         menu.setOnMenuItemClickListener { item ->
-            if (_binding !== ui || currentFolder !== folder) return@setOnMenuItemClickListener true
+            if (_binding !== ui || ui.recyclerView.adapter !== rows || ownerOf(bookmarkItem) !== folder) {
+                return@setOnMenuItemClickListener true
+            }
             val offset = when (item.itemId) {
                 R.id.bookmarkMoveUp -> -1
                 R.id.bookmarkMoveDown -> 1
@@ -286,7 +417,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             }
             if (offset != 0) {
                 if (manualOrder != null) moveBookmarkOnePlace(ui, folder, rows, manualOrder, index, offset)
-            } else if (folder.itemList.any { it === bookmarkItem }) {
+            } else {
                 onContextMenuClick(item.itemId, bookmarkItem, folder)
             }
             true
@@ -330,6 +461,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             R.id.open -> sendUrl((item as BookmarkSiteItem).url, OpenTarget.Current)
             R.id.openNew -> sendUrl((item as BookmarkSiteItem).url, OpenTarget.New)
             R.id.openBg -> sendUrl((item as BookmarkSiteItem).url, OpenTarget.Background)
+            R.id.showBookmarkFolder -> if (searching && item is BookmarkSiteItem) closeSearch(reveal = item)
             R.id.share -> {
                 val bookmark = item as BookmarkSiteItem
                 val shareIntent = Intent(Intent.ACTION_SEND)
@@ -434,6 +566,9 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         touch?.helper?.attachToRecyclerView(null)
         _binding?.recyclerView?.adapter = null
         scrollByFolder.clear()
+        searchFolders = null
+        scrollBeforeSearch = null
+        searchStartedHalfExpanded = false
         super.onDestroyView()
         if (::currentFolder.isInitialized && UserPreferences(requireContext()).bookmarkFolder) {
             UserPreferences(requireContext()).bookmarkFolderId = currentFolder.id
@@ -526,13 +661,8 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         return BookmarkPath(folder, title)
     }
 
-    private fun addAllFolderPaths(target: BookmarkFolderItem) {
-        val parent = target.parent
-        if(parent != null){
-            addAllFolderPaths(parent)
-        }
-        pathAdapter.addItem(getPath(target))
-    }
+    private fun folderPath(target: BookmarkFolderItem): List<BookmarkPath> =
+        generateSequence(target) { it.parent }.map(::getPath).toList().asReversed()
 
     private class BookmarkPath(val folder: BookmarkFolderItem, override val title: String) : PathView.Path {
         override fun equals(other: Any?): Boolean {

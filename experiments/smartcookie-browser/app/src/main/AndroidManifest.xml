@@ -25,7 +25,12 @@
   <uses-permission android:name="android.permission.BLUETOOTH" />
   <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
 
-  <queries><package android:name="cn.jianapp.offline" /></queries>
+  <permission android:name="${applicationId}.permission.BROWSER_BRIDGE" android:protectionLevel="signature" />
+
+  <queries>
+    <package android:name="cn.jianapp.offline" />
+    <package android:name="io.github.jackwener.dsh.linux.standalone" />
+  </queries>
 
   <application
     android:name=".BrowserApp"
@@ -37,6 +42,15 @@
     android:supportsRtl="true"
     android:enableOnBackInvokedCallback="false"
     android:theme="@style/AppThemeNotActionBar">
+
+    <service android:name=".ecosystem.BrowserBridgeService"
+        android:enabled="${jianBrowserBridgeEnabled}" android:exported="true"
+        android:permission="${applicationId}.permission.BROWSER_BRIDGE" />
+
+    <activity android:name=".ecosystem.BrowserReadConsentActivity"
+        android:enabled="${jianBrowserBridgeEnabled}" android:exported="true"
+        android:excludeFromRecents="true"
+        android:permission="${applicationId}.permission.BROWSER_BRIDGE" />
 
     <provider
         android:name=".updates.UpdateFileProvider"

@@ -11,13 +11,13 @@ import com.cookiejarapps.android.smartcookieweb.browser.tabs.BrowserTabType
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.ext.nav
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
+import com.cookiejarapps.android.smartcookieweb.search.AddressBarInput
 import mozilla.components.browser.state.action.ContentAction
 import mozilla.components.browser.state.selector.findCustomTabOrSelectedTab
 import mozilla.components.browser.state.selector.getNormalOrPrivateTabs
 import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.concept.engine.EngineView
-import mozilla.components.support.ktx.kotlin.isUrl
 import mozilla.components.ui.tabcounter.TabCounterMenu.Item
 import mozilla.components.browser.state.selector.normalTabs
 import mozilla.components.browser.state.selector.privateTabs
@@ -54,15 +54,16 @@ class DefaultBrowserToolbarController(
     }
 
     override fun handleToolbarPasteAndGo(text: String) {
-        if (text.isUrl()) {
+        val input = AddressBarInput.from(text) ?: return
+        if (input.opensAddress) {
             store.updateSearchTermsOfSelectedSession("")
-            activity.components.sessionUseCases.loadUrl.invoke(text)
+            activity.components.sessionUseCases.loadUrl.invoke(input.text)
             return
         }
 
-        store.updateSearchTermsOfSelectedSession(text)
+        store.updateSearchTermsOfSelectedSession(input.text)
         activity.components.searchUseCases.defaultSearch.invoke(
-            text,
+            input.text,
             sessionId = store.state.selectedTabId
         )
     }

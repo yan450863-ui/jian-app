@@ -29,24 +29,40 @@
             android:clipChildren="false"
             android:clipToPadding="false">
 
-            <TextView
-                android:id="@+id/mozac_browser_tabstray_title"
+            <LinearLayout
+                android:id="@+id/jian_tab_grid_header"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:minHeight="48dp"
                 android:gravity="center_vertical"
-                android:layout_alignParentTop="true"
-                android:ellipsize="end"
+                android:orientation="vertical"
                 android:paddingHorizontal="7dp"
                 android:paddingVertical="5dp"
-                android:singleLine="true"
-                android:textColor="?android:attr/textColorPrimary"
-                android:textSize="14sp"
-                android:visibility="visible"
                 app:layout_constraintEnd_toStartOf="@id/mozac_browser_tabstray_close"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
-                tools:text="SmartCookieWeb" />
+                app:layout_constraintTop_toTopOf="parent">
+
+                <TextView
+                    android:id="@+id/mozac_browser_tabstray_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="14sp"
+                    tools:text="SmartCookieWeb" />
+
+                <TextView
+                    android:id="@id/jian_tab_site"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="middle"
+                    android:importantForAccessibility="no"
+                    android:maxLines="1"
+                    android:textColor="@color/jian_browser_muted"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <androidx.appcompat.widget.AppCompatImageButton
                 android:id="@+id/mozac_browser_tabstray_close"
@@ -66,7 +82,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:background="@color/jian_browser_menu_divider"
-                app:layout_constraintTop_toBottomOf="@+id/mozac_browser_tabstray_title" />
+                app:layout_constraintTop_toBottomOf="@id/jian_tab_grid_header" />
 
             <androidx.cardview.widget.CardView
                 android:id="@+id/mozac_browser_tabstray_card"

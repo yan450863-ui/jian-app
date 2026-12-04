@@ -2,6 +2,14 @@
 <PreferenceScreen
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <SwitchPreferenceCompat
+        app:key="jian_save_site_passwords"
+        app:defaultValue="false"
+        app:title="@string/jian_password_offer_save" />
+    <Preference
+        app:key="jian_manage_site_passwords"
+        app:title="@string/jian_password_manage" />
+
     <Preference
         app:key="@string/key_clear_tabs"
         app:title="@string/clear_tabs"/>
@@ -10,7 +18,7 @@
             app:title="@string/clear_history"/>
     <Preference
             app:key="@string/key_clear_cookies"
-            app:title="@string/clear_cookies"/>
+            app:title="@string/jian_login_data_title"/>
     <Preference
             app:key="@string/key_clear_cache"
             app:title="@string/clear_cache"/>

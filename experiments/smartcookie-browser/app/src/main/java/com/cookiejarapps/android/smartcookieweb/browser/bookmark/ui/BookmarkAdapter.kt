@@ -1,6 +1,7 @@
 package com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui
 
 import android.content.Context
+import android.graphics.Typeface
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
@@ -8,12 +9,14 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.BookmarkSortType
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.items.BookmarkFolderItem
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.items.BookmarkItem
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.items.BookmarkSiteItem
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import kotlinx.coroutines.Job
 import mozilla.components.browser.icons.IconRequest
@@ -23,7 +26,9 @@ import java.util.Locale
 open class BookmarkAdapter(
     protected val context: Context,
     list: MutableList<BookmarkItem>,
-    private val bookmarkItemListener: OnBookmarkRecyclerListener
+    private val bookmarkItemListener: OnBookmarkRecyclerListener,
+    private val folderPath: ((BookmarkSiteItem) -> String?)? = null,
+    private val locatedBookmark: BookmarkSiteItem? = null,
 ) : ArrayRecyclerAdapter<BookmarkItem, BookmarkAdapter.BookmarkItemHolder>(context, list, null) {
 
     init {
@@ -42,9 +47,11 @@ open class BookmarkAdapter(
         super.onBindViewHolder(holder, item, position)
 
         if (item is BookmarkSiteItem && holder is BookmarkSiteHolder) {
+            holder.showLocated(item === locatedBookmark)
             val url = item.url
-            holder.url.text = url
-            holder.url.isVisible = url.isNotBlank() && url != holder.title.text.toString()
+            val secondary = folderPath?.invoke(item) ?: url
+            holder.url.text = secondary
+            holder.url.isVisible = secondary.isNotBlank() && secondary != holder.title.text.toString()
             holder.iconRequest?.cancel()
             val placeholder = context.getDrawable(R.drawable.jian_chrome_bookmark)?.mutate()?.apply {
                 setTint(context.getColor(R.color.jian_browser_library_ink))
@@ -91,6 +98,21 @@ open class BookmarkAdapter(
     class BookmarkSiteHolder(itemView: View, adapter: BookmarkAdapter) : BookmarkItemHolder(itemView, adapter) {
         val url: TextView = itemView.findViewById(R.id.urlTextView)
         var iconRequest: Job? = null
+        private val defaultBackground = itemView.background
+        private val defaultTypeface = title.typeface
+        private val locatedBackground by lazy {
+            JianChromeStyle.background(itemView.context, radius = 8, tone = JianChromeStyle.Tone.Library)
+        }
+        private val locatedTypeface by lazy { Typeface.create(defaultTypeface, Typeface.BOLD) }
+        private var located = false
+
+        internal fun showLocated(show: Boolean) {
+            if (located == show) return
+            located = show
+            itemView.background = if (show) locatedBackground else defaultBackground
+            title.typeface = if (show) locatedTypeface else defaultTypeface
+            ViewCompat.setStateDescription(itemView, if (show) itemView.context.getString(R.string.jian_bookmark_located) else null)
+        }
     }
 
     open class BookmarkItemHolder(itemView: View, adapter: BookmarkAdapter) : ArrayViewHolder<BookmarkItem>(itemView, adapter) {

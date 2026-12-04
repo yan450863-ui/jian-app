@@ -7,6 +7,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.widget.AppCompatImageButton
+import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.tabstray.TabViewHolder
@@ -85,6 +86,19 @@ internal fun AppCompatImageButton.labelForTab(title: String) {
     val label = context.getString(R.string.jian_tabs_close_named, title)
     contentDescription = label
     tooltipText = label
+}
+
+internal fun View.bindTabSite(siteName: String?, task: Boolean) {
+    val site = findViewById<TextView>(R.id.jian_tab_site) ?: return
+    val title = findViewById<TextView>(R.id.mozac_browser_tabstray_title)
+    val detail = if (task) context.getString(R.string.jian_ecosystem_task_active) else siteName
+    site.text = detail
+    site.setTextColor(context.getColor(if (task) R.color.jian_browser_system_ink else R.color.jian_browser_muted))
+    site.isVisible = detail != null
+    title.maxLines = if (detail == null) 2 else 1
+    val description = detail?.let { context.getString(R.string.jian_tabs_title_with_site, title.text, it) }
+    title.contentDescription = description
+    if (description != null) findViewById<AppCompatImageButton>(R.id.mozac_browser_tabstray_close).labelForTab(description)
 }
 
 internal fun styleTabEntry(background: View, title: TextView, close: AppCompatImageButton, isPrivate: Boolean, selected: Boolean) {

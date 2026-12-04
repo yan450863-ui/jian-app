@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.Parcelable
 import android.view.Menu
 import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
@@ -23,6 +24,7 @@ import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import java.time.ZonedDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +36,9 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
     private lateinit var binding: ActivityHistoryBinding
     private lateinit var rows: HistoryItemRecyclerViewAdapter
     private var history: List<VisitInfo>? = null
-    private var query = ""
+    private var query = HistorySearchQuery("")
+    private var shownQuery: HistorySearchQuery? = null
+    private var unfilteredScroll: Parcelable? = null
     private var searchJob: Job? = null
     private val removing = mutableSetOf<Pair<String, Long>>()
 
@@ -49,7 +53,7 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
         super.onCreate(savedInstanceState)
         binding = ActivityHistoryBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        query = savedInstanceState?.getString(SEARCH_QUERY).orEmpty()
+        query = HistorySearchQuery(savedInstanceState?.getString(SEARCH_QUERY).orEmpty())
         supportActionBar?.apply {
             setDisplayHomeAsUpEnabled(true)
             setBackgroundDrawable(ColorDrawable(getColor(R.color.jian_browser_library_fill)))
@@ -63,7 +67,9 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
             WindowInsetsCompat.CONSUMED
         }
 
-        rows = HistoryItemRecyclerViewAdapter(onOpen = { openSelected(it.url) }, onMenu = ::showVisitMenu)
+        rows = HistoryItemRecyclerViewAdapter(this, onOpen = { visit ->
+            if (canActOnVisit(visit)) openSelected(visit.url)
+        }, onMenu = ::showVisitMenu)
         binding.list.adapter = rows
         binding.historyRetry.setOnClickListener { loadHistory() }
         loadHistory()
@@ -73,7 +79,9 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
         showStatus(R.string.jian_history_loading)
         lifecycleScope.launch {
             try {
-                history = withContext(Dispatchers.IO) { components.historyStorage.getDetailedVisits(0).reversed() }
+                history = withContext(Dispatchers.IO) {
+                    components.historyStorage.getDetailedVisits(0).asReversed().sortedByDescending { it.visitTime }
+                }
                 renderHistory()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -83,22 +91,35 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        renderHistory()
+    }
+
     private fun renderHistory() {
         val visits = history ?: return
-        val filter = query.trim()
+        val filter = query
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
-            val matching = if (filter.isEmpty()) visits else withContext(Dispatchers.Default) {
-                visits.filter { it.url.contains(filter, ignoreCase = true) || it.title?.contains(filter, ignoreCase = true) == true }
+            val matching = withContext(Dispatchers.Default) {
+                buildHistoryRows(visits, filter, ZonedDateTime.now())
             }
             rows.submitList(matching) {
-                if (query.trim() != filter || history !== visits) return@submitList
+                if (query !== filter || history !== visits) return@submitList
                 if (matching.isEmpty()) {
                     showStatus(if (visits.isEmpty()) R.string.jian_history_empty else R.string.jian_history_no_results)
                 } else {
                     binding.historyStatus.isVisible = false
                     binding.list.isVisible = true
+                    if (filter.isEmpty) {
+                        unfilteredScroll?.let { binding.list.layoutManager?.onRestoreInstanceState(it) }
+                        unfilteredScroll = null
+                    } else if (shownQuery !== filter) {
+                        binding.list.stopScroll()
+                        binding.list.scrollToPosition(0)
+                    }
                 }
+                shownQuery = filter
             }
         }
     }
@@ -111,11 +132,13 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
     }
 
     private fun showVisitMenu(visit: VisitInfo) {
+        if (!canActOnVisit(visit)) return
         val actions = intArrayOf(R.string.open_new, R.string.open_new_private,
             R.string.mozac_selection_context_menu_share, R.string.copy, R.string.remove_history_item)
         MaterialAlertDialogBuilder(this)
             .setTitle(visit.displayTitle())
             .setItems(actions.map(::getText).toTypedArray()) { _, index ->
+                if (!canActOnVisit(visit)) return@setItems
                 when (actions[index]) {
                     R.string.open_new -> openSelected(visit.url, newTab = true)
                     R.string.open_new_private -> openSelected(visit.url, newTab = true, privateMode = true)
@@ -129,6 +152,15 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
                 }
             }
             .show()
+    }
+
+    private fun canActOnVisit(visit: VisitInfo): Boolean {
+        if (isFinishing) return false
+        if (query.matches(visit) && (visit.url to visit.visitTime) !in removing && history?.contains(visit) == true) {
+            return true
+        }
+        Snackbar.make(binding.root, R.string.jian_history_entry_changed, Snackbar.LENGTH_SHORT).show()
+        return false
     }
 
     private fun removeVisit(visit: VisitInfo) {
@@ -156,7 +188,7 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
         val searchView = searchItem.actionView as SearchView
         searchView.queryHint = getString(R.string.jian_history_search)
         searchView.setOnQueryTextListener(this)
-        val savedQuery = query
+        val savedQuery = query.text
         if (savedQuery.isNotEmpty()) {
             searchItem.expandActionView()
             searchView.setQuery(savedQuery, false)
@@ -167,8 +199,12 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
 
     override fun onQueryTextChange(query: String?): Boolean {
         val text = query.orEmpty()
-        if (this.query != text) {
-            this.query = text
+        if (this.query.text != text) {
+            val filter = HistorySearchQuery(text)
+            if (!filter.isEmpty && shownQuery?.isEmpty == true && unfilteredScroll == null && binding.list.isVisible) {
+                unfilteredScroll = binding.list.layoutManager?.onSaveInstanceState()
+            }
+            this.query = filter
             renderHistory()
         }
         return true
@@ -178,7 +214,7 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(SEARCH_QUERY, query)
+        outState.putString(SEARCH_QUERY, query.text)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

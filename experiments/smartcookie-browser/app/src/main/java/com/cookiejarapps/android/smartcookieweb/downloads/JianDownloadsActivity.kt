@@ -7,22 +7,31 @@ import android.content.res.ColorStateList
 import android.app.DownloadManager.EXTRA_DOWNLOAD_ID
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Parcelable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.TextUtils
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
+import androidx.core.text.BidiFormatter
+import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -31,6 +40,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.ext.components
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +55,7 @@ import mozilla.components.browser.state.state.content.DownloadState
 import mozilla.components.browser.state.state.content.DownloadState.Status
 import mozilla.components.feature.downloads.INTENT_EXTRA_DOWNLOAD_ID
 import com.cookiejarapps.android.smartcookieweb.downloads.ac.JianFetchDownloadService
+import com.cookiejarapps.android.smartcookieweb.downloads.ac.canCancelFromQueue
 import com.cookiejarapps.android.smartcookieweb.downloads.ac.isHttpTransfer
 import mozilla.components.lib.state.ext.flowScoped
 import mozilla.components.ui.icons.R as Icons
@@ -55,7 +66,10 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     private lateinit var list: RecyclerView
     private lateinit var rows: DownloadRows
     private val privateMode by lazy { intent.getBooleanExtra(EXTRA_PRIVATE, false) }
-    private val pendingRetries = MutableStateFlow<Map<String, Any>>(emptyMap())
+    private val pendingRequests = MutableStateFlow<Map<String, TransferRequest>>(emptyMap())
+    private val searchState = MutableStateFlow(DownloadSearch())
+    private var restoredScroll: Parcelable? = null
+    private var shownQuery = ""
     private var scope: CoroutineScope? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,24 +81,8 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             setBackgroundColor(JianChromeStyle.color(context, R.color.jian_browser_surface))
         }
         val tone = if (privateMode) JianChromeStyle.Tone.Private else JianChromeStyle.Tone.Download
-        val heading = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(64)
-            setPaddingRelative(dp(4), dp(4), dp(16), dp(4))
-        }
-        heading.addView(JianChromeStyle.icon(this, Icons.drawable.mozac_ic_back_24,
-            getString(R.string.jian_browser_back)) { finish() }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        val title = label(20, tone.ink).apply {
-            text = getString(if (privateMode) R.string.jian_downloads_private else R.string.jian_browser_downloads)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            val icon = if (privateMode) Icons.drawable.mozac_ic_private_mode_24 else Icons.drawable.mozac_ic_download_24
-            setCompoundDrawablesRelative(JianChromeStyle.badge(context, icon, tone, true, true), null, null, null)
-            gravity = Gravity.CENTER_VERTICAL
-            compoundDrawablePadding = dp(10)
-        }
-        ViewCompat.setAccessibilityHeading(title, true)
-        heading.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(heading)
+        val savedQuery = if (privateMode) null else savedInstanceState?.getString(SEARCH_QUERY)
+        root.addView(createHeading(tone, savedQuery))
         root.addView(View(this).apply { setBackgroundColor(getColor(R.color.jian_browser_menu_divider)) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
 
@@ -105,6 +103,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             setCompoundDrawables(null, badge, null, null)
             compoundDrawablePadding = dp(12)
             setPadding(dp(16), dp(16), dp(16), dp(16))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             isVisible = false
         }
         content.addView(empty, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
@@ -116,31 +115,136 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = true
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                WindowInsetsCompat.Type.ime())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(root)
     }
 
+    private fun createHeading(tone: JianChromeStyle.Tone, savedQuery: String?): View {
+        val heading = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+            setPaddingRelative(dp(4), dp(4), dp(8), dp(4))
+        }
+        val title = label(20, tone.ink).apply {
+            setText(if (privateMode) R.string.jian_downloads_private else R.string.jian_browser_downloads)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            val icon = if (privateMode) Icons.drawable.mozac_ic_private_mode_24 else Icons.drawable.mozac_ic_download_24
+            setCompoundDrawablesRelative(JianChromeStyle.badge(context, icon, tone, true, true), null, null, null)
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(10)
+            ViewCompat.setAccessibilityHeading(this, true)
+        }
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine(true)
+            minimumHeight = dp(48)
+            hint = getString(if (privateMode) R.string.jian_downloads_private_search_hint else R.string.jian_downloads_search_hint)
+            textSize = 16f
+            setTextColor(getColor(R.color.jian_browser_ink))
+            setHintTextColor(getColor(R.color.jian_browser_muted))
+            background = JianChromeStyle.background(context, tone = tone)
+            setPaddingRelative(dp(12), dp(4), dp(12), dp(4))
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            filters = arrayOf(InputFilter.LengthFilter(160))
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                (if (privateMode) EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING else 0)
+            setOnEditorActionListener { _, action, _ ->
+                if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+                WindowCompat.getInsetsController(window, this).hide(WindowInsetsCompat.Type.ime())
+                true
+            }
+            setText(savedQuery.orEmpty())
+        }
+        val back = JianChromeStyle.icon(this, Icons.drawable.mozac_ic_back_24, getString(R.string.jian_browser_back)) {}
+        val search = JianChromeStyle.icon(this, Icons.drawable.mozac_ic_search_24,
+            getString(R.string.jian_downloads_search), tone) {}
+        val clear = JianChromeStyle.icon(this, Icons.drawable.mozac_ic_cross_24,
+            getString(R.string.jian_downloads_clear_search)) {
+            input.requestFocus()
+            input.text.clear()
+        }
+        fun showSearch(show: Boolean) {
+            searchState.value = DownloadSearch(show, if (show) input.text.toString() else "")
+            title.isVisible = !show
+            search.isVisible = !show
+            input.isVisible = show
+            clear.visibility = if (!show) View.GONE else if (input.text.isEmpty()) View.INVISIBLE else View.VISIBLE
+            val backLabel = getString(if (show) R.string.jian_downloads_close_search else R.string.jian_browser_back)
+            back.contentDescription = backLabel
+            back.tooltipText = backLabel
+        }
+        fun goBack() {
+            if (!searchState.value.active) {
+                finish()
+                return
+            }
+            WindowCompat.getInsetsController(window, input).hide(WindowInsetsCompat.Type.ime())
+            input.clearFocus()
+            showSearch(false)
+            input.text.clear()
+            search.requestFocus()
+        }
+        back.setOnClickListener { goBack() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = goBack()
+        })
+        search.setOnClickListener {
+            restoredScroll = list.layoutManager?.onSaveInstanceState()
+            showSearch(true)
+            if (input.requestFocus()) WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
+        }
+        heading.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
+        heading.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        heading.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        heading.addView(search, LinearLayout.LayoutParams(dp(48), dp(48)))
+        heading.addView(clear, LinearLayout.LayoutParams(dp(48), dp(48)))
+        showSearch(savedQuery != null)
+        input.doAfterTextChanged { text ->
+            if (searchState.value.active) {
+                clear.visibility = if (text.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+                searchState.value = DownloadSearch(active = true, query = text.toString())
+            }
+        }
+        return heading
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val search = searchState.value
+        if (search.active && !privateMode) outState.putString(SEARCH_QUERY, search.query)
+    }
+
     override fun onStart() {
         super.onStart()
         scope = components.store.flowScoped(dispatcher = Dispatchers.Main) { flow ->
-            flow.map { state ->
-                state.downloads.values.asSequence()
-                    .filter { it.private == privateMode }
+            val queue = flow.map { state ->
+                val downloads = state.downloads.values.filter { it.private == privateMode }
+                val sources = duplicateDownloadSources(downloads)
+                downloads
                     .sortedWith(compareByDescending<DownloadState> { it.createdTime }.thenBy { it.id })
-                    .map { DownloadRow(it.id, it.fileName, it.currentBytesCopied, it.contentLength, it.status, it.isHttpTransfer()) }
-                    .toList()
-            }.distinctUntilChanged().combine(pendingRetries) { downloads, pending ->
-                downloads.map { row ->
-                    if (row.status == Status.FAILED && row.id in pending) row.copy(retryPending = true) else row
+                    .map {
+                        DownloadRow(it.id, it.fileName, it.currentBytesCopied, it.contentLength, it.status,
+                            it.isHttpTransfer(), source = sources[it.id])
+                    }
+            }.distinctUntilChanged()
+            combine(queue, pendingRequests, searchState) { downloads, pending, search ->
+                val matches = downloadFilenameFilter(search.query)
+                search to downloads.asSequence()
+                    .filter { matches(displayName(it.name)) }
+                    .map { row ->
+                        val request = pending[row.id]?.kind?.takeIf { it.accepts(row.status) }
+                        if (request != null) row.copy(requested = request) else row
+                    }.toList()
+            }.collect { (search, downloads) ->
+                val pending = pendingRequests.value
+                pendingRequests.value = pending.filter { (id, request) ->
+                    currentDownload(id)?.status?.let(request.kind::accepts) == true
                 }
-            }.collect { downloads ->
-                val pending = pendingRetries.value
-                pendingRetries.value = pending.filterKeys { id -> currentDownload(id)?.status == Status.FAILED }
-                empty.isVisible = downloads.isEmpty()
-                list.isVisible = downloads.isNotEmpty()
                 val sections = downloads.groupBy { sectionFor(it.status) }
                 rows.submitList(buildList {
                     for (section in QueueSection.entries) {
@@ -148,7 +252,20 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                         add(SectionRow(section))
                         addAll(tasks)
                     }
-                })
+                }) {
+                    if (search != searchState.value) return@submitList
+                    empty.setText(if (search.query.isBlank()) R.string.jian_downloads_empty else R.string.jian_downloads_no_results)
+                    empty.isVisible = downloads.isEmpty()
+                    list.isVisible = downloads.isNotEmpty()
+                    val scroll = restoredScroll
+                    if (!search.active && scroll != null) {
+                        restoredScroll = null
+                        if (downloads.isNotEmpty()) list.layoutManager?.onRestoreInstanceState(scroll)
+                    } else if (shownQuery != search.query && downloads.isNotEmpty()) {
+                        list.scrollToPosition(0)
+                    }
+                    shownQuery = search.query
+                }
             }
         }
     }
@@ -160,60 +277,86 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     }
 
     private fun showTaskMenu(anchor: View, id: String) {
-        if (id in pendingRetries.value || currentDownload(id)?.status !in REMOVABLE) return
+        val task = currentDownload(id) ?: return
+        if (id in pendingRequests.value) return
         val popup = PopupMenu(this, anchor)
-        popup.menu.add(R.string.jian_downloads_remove_record).setOnMenuItemClickListener {
-            if (id !in pendingRetries.value && currentDownload(id)?.status in REMOVABLE) {
-                components.downloadsUseCases.removeDownload(id, removeFromDisk = false)
+        if (task.isHttpTransfer() && task.status.canCancelFromQueue()) {
+            popup.menu.add(R.string.jian_downloads_cancel_transfer).setOnMenuItemClickListener {
+                confirmCancel(id)
+                true
             }
-            true
-        }
+        } else if (task.status in REMOVABLE) {
+            popup.menu.add(R.string.jian_downloads_remove_record).setOnMenuItemClickListener {
+                if (id !in pendingRequests.value && currentDownload(id)?.status in REMOVABLE) {
+                    components.downloadsUseCases.removeDownload(id, removeFromDisk = false)
+                }
+                true
+            }
+        } else return
         popup.show()
+    }
+
+    private fun confirmCancel(id: String) {
+        val task = currentDownload(id)?.takeIf { it.isHttpTransfer() && it.status.canCancelFromQueue() } ?: return
+        if (id in pendingRequests.value) return
+        val source = downloadSourceHost(task.url)?.let { getString(R.string.jian_download_confirm_source, displayHost(it)) }
+        val confirmation = getString(R.string.jian_downloads_cancel_message, displayName(task.fileName))
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.jian_downloads_cancel_transfer)
+            .setMessage(listOfNotNull(source, confirmation).joinToString("\n"))
+            .setNegativeButton(R.string.jian_downloads_keep_transfer, null)
+            .setPositiveButton(R.string.jian_downloads_cancel_transfer) { _, _ ->
+                requestTransfer(id, RequestKind.Cancel)
+            }
+            .create()
+        if (privateMode) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.show()
     }
 
     private fun currentDownload(id: String): DownloadState? =
         components.store.state.downloads[id]?.takeIf { it.private == privateMode }
 
-    private fun canRetry(download: DownloadState) = download.status == Status.FAILED && download.isHttpTransfer()
-
-    private fun retryDownload(id: String) {
-        val download = currentDownload(id)?.takeIf(::canRetry) ?: return
-        if (id in pendingRetries.value) return
+    private fun requestTransfer(id: String, kind: RequestKind) {
+        if (id in pendingRequests.value) return
+        val download = currentDownload(id)?.takeIf { it.isHttpTransfer() && kind.accepts(it.status) }
+        if (download == null) {
+            if (kind == RequestKind.Cancel) Snackbar.make(root, kind.unavailable, Snackbar.LENGTH_LONG).show()
+            return
+        }
         val requested = try {
-            startService(Intent(this, DownloadService::class.java)
-                .setAction(JianFetchDownloadService.ACTION_TRY_AGAIN).putExtra(EXTRA_DOWNLOAD_ID, download.id)) != null
+            if (kind == RequestKind.Pause) {
+                sendBroadcast(Intent(kind.action).setPackage(packageName).putExtra(INTENT_EXTRA_DOWNLOAD_ID, download.id))
+                true
+            } else {
+                startService(Intent(this, DownloadService::class.java)
+                    .setAction(kind.action).putExtra(EXTRA_DOWNLOAD_ID, download.id)) != null
+            }
         } catch (_: IllegalStateException) {
             false
         } catch (_: SecurityException) {
             false
         }
         if (!requested) {
-            Snackbar.make(root, R.string.jian_downloads_retry_unavailable, Snackbar.LENGTH_LONG).show()
+            Snackbar.make(root, kind.unavailable, Snackbar.LENGTH_LONG).show()
             return
         }
-        val request = Any()
-        pendingRetries.value = pendingRetries.value + (id to request)
-        Snackbar.make(root, R.string.jian_downloads_retry_requested, Snackbar.LENGTH_SHORT).show()
+        val request = TransferRequest(kind)
+        pendingRequests.value = pendingRequests.value + (id to request)
+        if (kind == RequestKind.Retry || kind == RequestKind.Cancel) {
+            Snackbar.make(root, kind.feedback, Snackbar.LENGTH_SHORT).show()
+        }
         lifecycleScope.launch {
             delay(3_000)
-            if (pendingRetries.value[id] === request) pendingRetries.value = pendingRetries.value - id
-        }
-    }
-
-    private fun toggleTransfer(id: String, expectedStatus: Status) {
-        val task = currentDownload(id)?.takeIf { it.isHttpTransfer() && it.status == expectedStatus } ?: return
-        try {
-            when (task.status) {
-                Status.DOWNLOADING -> sendBroadcast(Intent(JianFetchDownloadService.ACTION_PAUSE)
-                    .setPackage(packageName).putExtra(INTENT_EXTRA_DOWNLOAD_ID, id))
-                Status.PAUSED -> startService(Intent(this, DownloadService::class.java)
-                    .setAction(JianFetchDownloadService.ACTION_RESUME).putExtra(EXTRA_DOWNLOAD_ID, id))
-                else -> Unit
+            if (pendingRequests.value[id] !== request) return@launch
+            pendingRequests.value = pendingRequests.value - id
+            val status = currentDownload(id)?.status ?: return@launch
+            if (!kind.accepts(status)) return@launch
+            val timeout = when (kind) {
+                RequestKind.Cancel -> R.string.jian_downloads_cancel_timeout
+                RequestKind.Pause, RequestKind.Resume -> R.string.jian_downloads_transfer_timeout
+                RequestKind.Retry -> return@launch
             }
-        } catch (_: IllegalStateException) {
-            Snackbar.make(root, R.string.jian_downloads_action_unavailable, Snackbar.LENGTH_LONG).show()
-        } catch (_: SecurityException) {
-            Snackbar.make(root, R.string.jian_downloads_action_unavailable, Snackbar.LENGTH_LONG).show()
+            Snackbar.make(root, timeout, Snackbar.LENGTH_LONG).show()
         }
     }
 
@@ -241,6 +384,10 @@ internal class JianDownloadsActivity : AppCompatActivity() {
         setTextColor(JianChromeStyle.color(context, color))
     }
 
+    private fun displayName(name: String?) = name?.takeIf { it.isNotBlank() } ?: getString(R.string.jian_downloads_unnamed)
+
+    private fun displayHost(host: String) = BidiFormatter.getInstance().unicodeWrap(host, TextDirectionHeuristicsCompat.LTR)
+
     private fun dp(value: Int) = JianChromeStyle.dp(this, value)
 
     private inner class RowView(val layout: LinearLayout) : RecyclerView.ViewHolder(layout) {
@@ -248,6 +395,11 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+        }
+        val source = label(12, R.color.jian_browser_muted).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val details = label(14, R.color.jian_browser_muted).apply {
             setPaddingRelative(0, dp(3), 0, 0)
@@ -274,6 +426,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                 setPaddingRelative(0, 0, dp(12), 0)
             }
             text.addView(name)
+            text.addView(source)
             text.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)))
             text.addView(details)
             layout.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -307,10 +460,51 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             }
         }
 
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: List<Any>) {
+            val row = getItem(position)
+            if (holder is RowView && row is DownloadRow && payloads.isNotEmpty() && payloads.all { it === ProgressChanged }) {
+                bindProgress(holder, row)
+            } else {
+                onBindViewHolder(holder, position)
+            }
+        }
+
         private fun bindTask(holder: RowView, row: DownloadRow) {
-            val name = row.name?.takeIf { it.isNotBlank() } ?: getString(R.string.jian_downloads_unnamed)
+            val name = displayName(row.name)
+            val source = row.source?.let(::displayHost)
+            val description = source?.let { getString(R.string.jian_downloads_name_with_source, name, it) }
             holder.name.text = name
-            val status = getString(if (row.retryPending) R.string.jian_downloads_retry_requested else when (row.status) {
+            holder.name.contentDescription = description
+            holder.source.text = source
+            holder.source.isVisible = source != null
+            bindProgress(holder, row)
+            val canOpen = row.status == Status.COMPLETED
+            holder.menu.isVisible = row.status in REMOVABLE || row.http && row.status.canCancelFromQueue()
+            holder.menu.isEnabled = row.requested == null
+            holder.menu.setOnClickListener { anchor -> showTaskMenu(anchor, row.id) }
+            holder.menu.contentDescription = getString(R.string.jian_downloads_named_action,
+                getString(R.string.jian_downloads_task_actions), description ?: name)
+            holder.menu.tooltipText = holder.menu.contentDescription
+            val action = if (row.http) primaryAction(row.status) else null
+            holder.transfer.isVisible = action != null
+            holder.transfer.isEnabled = row.requested == null
+            if (action != null) {
+                holder.transfer.setImageResource(action.icon)
+                holder.transfer.contentDescription = getString(R.string.jian_downloads_named_action,
+                    getString(action.title), description ?: name)
+                holder.transfer.tooltipText = holder.transfer.contentDescription
+                holder.transfer.setOnClickListener { requestTransfer(row.id, action.request) }
+            } else {
+                holder.transfer.setOnClickListener(null)
+            }
+            holder.layout.background = if (canOpen) JianChromeStyle.background(holder.layout.context, 8) else null
+            holder.layout.setOnClickListener(if (canOpen) View.OnClickListener { openDownload(row.id) } else null)
+            holder.layout.isClickable = canOpen
+            holder.layout.isFocusable = canOpen
+        }
+
+        private fun bindProgress(holder: RowView, row: DownloadRow) {
+            val status = getString(row.requested?.feedback ?: when (row.status) {
                 Status.INITIATED -> R.string.jian_downloads_waiting
                 Status.DOWNLOADING -> R.string.jian_downloads_active
                 Status.PAUSED -> R.string.jian_downloads_paused
@@ -319,7 +513,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                 Status.COMPLETED -> R.string.jian_downloads_completed
             })
             val total = row.total?.takeIf { it > 0 }
-            holder.details.setTextColor(getColor(if (row.retryPending) R.color.jian_browser_muted else when (row.status) {
+            holder.details.setTextColor(getColor(if (row.requested != null) R.color.jian_browser_muted else when (row.status) {
                 Status.DOWNLOADING -> R.color.jian_download_queue_active
                 Status.FAILED -> R.color.jian_download_queue_failed
                 Status.COMPLETED -> R.color.jian_download_queue_completed
@@ -339,30 +533,6 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             holder.progress.isVisible = row.status == Status.DOWNLOADING || row.status == Status.PAUSED && total != null
             holder.progress.isIndeterminate = total == null
             if (total != null) holder.progress.progress = (row.bytes.toDouble() / total * 1000).toInt().coerceIn(0, 1000)
-            val canOpen = row.status == Status.COMPLETED
-            holder.menu.isVisible = row.status in REMOVABLE
-            holder.menu.isEnabled = !row.retryPending
-            holder.menu.setOnClickListener { anchor -> showTaskMenu(anchor, row.id) }
-            holder.menu.contentDescription = getString(R.string.jian_downloads_named_action,
-                getString(R.string.jian_downloads_task_actions), name)
-            holder.menu.tooltipText = holder.menu.contentDescription
-            val action = if (row.http) primaryAction(row.status) else null
-            holder.transfer.isVisible = action != null
-            holder.transfer.isEnabled = !row.retryPending
-            if (action != null) {
-                holder.transfer.setImageResource(action.icon)
-                holder.transfer.contentDescription = getString(R.string.jian_downloads_named_action, getString(action.title), name)
-                holder.transfer.tooltipText = holder.transfer.contentDescription
-                holder.transfer.setOnClickListener {
-                    if (action == TaskAction.Retry) retryDownload(row.id) else toggleTransfer(row.id, row.status)
-                }
-            } else {
-                holder.transfer.setOnClickListener(null)
-            }
-            holder.layout.background = if (canOpen) JianChromeStyle.background(holder.layout.context, 8) else null
-            holder.layout.setOnClickListener(if (canOpen) View.OnClickListener { openDownload(row.id) } else null)
-            holder.layout.isClickable = canOpen
-            holder.layout.isFocusable = canOpen
         }
     }
 
@@ -385,19 +555,42 @@ internal class JianDownloadsActivity : AppCompatActivity() {
         Finished(R.string.jian_download_queue_finished),
     }
 
-    private enum class TaskAction(val title: Int, val icon: Int) {
-        Pause(R.string.jian_downloads_pause, Icons.drawable.mozac_ic_pause_24),
-        Resume(R.string.jian_downloads_resume, Icons.drawable.mozac_ic_play_fill_24),
-        Retry(R.string.jian_downloads_retry, R.drawable.jian_chrome_reload),
+    private enum class TaskAction(val title: Int, val icon: Int, val request: RequestKind) {
+        Pause(R.string.jian_downloads_pause, Icons.drawable.mozac_ic_pause_24, RequestKind.Pause),
+        Resume(R.string.jian_downloads_resume, Icons.drawable.mozac_ic_play_fill_24, RequestKind.Resume),
+        Retry(R.string.jian_downloads_retry, R.drawable.jian_chrome_reload, RequestKind.Retry),
     }
 
+    private enum class RequestKind(val action: String, val feedback: Int, val unavailable: Int) {
+        Pause(JianFetchDownloadService.ACTION_PAUSE, R.string.jian_downloads_pause_requested,
+            R.string.jian_downloads_action_unavailable),
+        Resume(JianFetchDownloadService.ACTION_RESUME, R.string.jian_downloads_resume_requested,
+            R.string.jian_downloads_action_unavailable),
+        Retry(JianFetchDownloadService.ACTION_TRY_AGAIN, R.string.jian_downloads_retry_requested,
+            R.string.jian_downloads_retry_unavailable),
+        Cancel(JianFetchDownloadService.ACTION_CANCEL, R.string.jian_downloads_cancel_requested,
+            R.string.jian_downloads_cancel_unavailable);
+
+        fun accepts(status: Status) = when (this) {
+            Pause -> status == Status.DOWNLOADING
+            Resume -> status == Status.PAUSED
+            Retry -> status == Status.FAILED
+            Cancel -> status.canCancelFromQueue()
+        }
+    }
+
+    private class TransferRequest(val kind: RequestKind)
+
     private sealed interface QueueRow
+    private data class DownloadSearch(val active: Boolean = false, val query: String = "")
     private data class SectionRow(val section: QueueSection) : QueueRow
     private data class DownloadRow(val id: String, val name: String?, val bytes: Long, val total: Long?, val status: Status,
-        val http: Boolean, val retryPending: Boolean = false) : QueueRow
+        val http: Boolean, val source: String?, val requested: RequestKind? = null) : QueueRow
+    private object ProgressChanged
 
     companion object {
         private const val EXTRA_PRIVATE = "privateDownloads"
+        private const val SEARCH_QUERY = "downloadSearchQuery"
         private const val TYPE_SECTION = 0
         private const val TYPE_TASK = 1
         private val REMOVABLE = setOf(Status.COMPLETED, Status.FAILED, Status.CANCELLED)
@@ -409,10 +602,21 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             }
 
             override fun areContentsTheSame(oldItem: QueueRow, newItem: QueueRow) = oldItem == newItem
+
+            override fun getChangePayload(oldItem: QueueRow, newItem: QueueRow): Any? =
+                if (oldItem is DownloadRow && newItem is DownloadRow &&
+                    oldItem.copy(bytes = newItem.bytes, total = newItem.total) == newItem) ProgressChanged else null
         }
 
         fun open(context: Context, privateMode: Boolean) {
             context.startActivity(Intent(context, JianDownloadsActivity::class.java).putExtra(EXTRA_PRIVATE, privateMode))
         }
     }
+}
+
+private val downloadQueryWhitespace = Regex("[\\s\\p{Z}]+")
+
+internal fun downloadFilenameFilter(query: String): (String) -> Boolean {
+    val terms = query.split(downloadQueryWhitespace).filter(String::isNotEmpty)
+    return { filename -> terms.all { filename.contains(it, ignoreCase = true) } }
 }

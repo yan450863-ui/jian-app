@@ -17,6 +17,7 @@
             android:id="@+id/toolbar_appbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@color/jian_browser_library_fill"
             app:elevation="0dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -26,10 +27,68 @@
                 android:id="@+id/tool_bar"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:background="@color/jian_browser_library_fill"
                 app:titleTextColor="@color/jian_browser_library_ink"
                 android:minHeight="?attr/actionBarSize" />
 
+            <LinearLayout
+                android:id="@+id/bookmarkSearchRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="56dp"
+                android:orientation="horizontal"
+                android:paddingEnd="8dp"
+                android:visibility="gone">
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/bookmarkSearchClose"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/jian_bookmarks_search_close"
+                    android:tooltipText="@string/jian_bookmarks_search_close"
+                    app:srcCompat="@drawable/mozac_ic_cross_24"
+                    app:tint="@color/jian_browser_library_ink" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:addStatesFromChildren="true"
+                    android:background="@drawable/jian_tab_search_field"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <androidx.appcompat.widget.AppCompatEditText
+                        android:id="@+id/bookmarkSearchInput"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="@string/jian_tabs_search_hint"
+                        android:imeOptions="actionDone|flagNoFullscreen|flagNoPersonalizedLearning"
+                        android:importantForAutofill="no"
+                        android:inputType="textFilter|textNoSuggestions"
+                        android:maxLength="160"
+                        android:minHeight="48dp"
+                        android:paddingHorizontal="12dp"
+                        android:saveEnabled="false"
+                        android:singleLine="true"
+                        android:textColor="@color/jian_browser_ink"
+                        android:textColorHint="@color/jian_browser_muted" />
+
+                    <androidx.appcompat.widget.AppCompatImageButton
+                        android:id="@+id/bookmarkSearchClear"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/jian_tabs_search_clear"
+                        android:tooltipText="@string/jian_tabs_search_clear"
+                        android:visibility="invisible"
+                        app:srcCompat="@drawable/mozac_ic_cross_circle_24"
+                        app:tint="@color/jian_browser_muted" />
+                </LinearLayout>
+            </LinearLayout>
         </com.google.android.material.appbar.AppBarLayout>
 
         <androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -39,7 +98,7 @@
             android:orientation="vertical"
             app:elevation="0dp"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/toolbar_appbar">
+            app:layout_constraintTop_toBottomOf="@id/toolbar_appbar">
 
             <com.google.android.material.appbar.AppBarLayout
                 android:id="@+id/subBar"
@@ -76,6 +135,7 @@
                     android:visibility="gone">
 
                     <TextView
+                        android:id="@+id/bookmarksEmptyMessage"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:accessibilityLiveRegion="polite"

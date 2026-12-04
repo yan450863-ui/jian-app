@@ -152,7 +152,8 @@ abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
         val halfTop = hostTop + (host.height * (1f - behavior.halfExpandedRatio)).toInt()
         val resize = content.findViewById<ImageButton>(R.id.jian_sheet_resize)
         val toolbar = content.findViewById<View>(R.id.toolbar_appbar)
-        val minimumHalfHeight = resize.layoutParams.height + toolbar.measuredHeight + minimumHalfBodyHeight()
+        val extraResizeHeight = if (toolbar.findViewById<View>(R.id.jian_sheet_resize) === resize) 0 else resize.layoutParams.height
+        val minimumHalfHeight = extraResizeHeight + toolbar.measuredHeight + minimumHalfBodyHeight()
         val halfFits = visibleBottom - halfTop >= minimumHalfHeight
         resize.isVisible = halfFits
         if (restoreHalfAfterInput && insets?.isVisible(WindowInsetsCompat.Type.ime()) == false) {

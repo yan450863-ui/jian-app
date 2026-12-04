@@ -18,7 +18,6 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.view.ViewCompat
@@ -32,7 +31,7 @@ import com.cookiejarapps.android.smartcookieweb.R
 import kotlin.math.ceil
 import kotlin.math.max
 
-/** Inset-safe bottom sheet with horizontal pages and a fixed footer. */
+/** Inset-safe bottom sheet with a fixed footer. */
 internal class JianToolPanel(
     context: Context,
     private val currentTools: () -> List<Tool>,
@@ -66,7 +65,6 @@ internal class JianToolPanel(
     private var pages = 1
     private var pageItems: List<List<Tool>> = emptyList()
     private var indicator: LinearLayout? = null
-    private var pageArrow: ImageButton? = null
     private var geometry = ""
     private var rebuildPending = false
     private val rebuild = Runnable {
@@ -193,67 +191,83 @@ internal class JianToolPanel(
         val touchSize = dp(48)
         val standardFooter = dp(56)
         val standardPadding = dp(10)
-        val compact = preferredCap < normalRow + standardFooter + standardPadding + pagerIndicatorHeight + dividerHeight
-        val footer = if (compact) touchSize else standardFooter
-        val paddingTop = if (compact) 0 else standardPadding
+        val standardFixedHeight = standardFooter + standardPadding + pagerIndicatorHeight + dividerHeight
+        val needsCompact = preferredCap < normalRow + standardFixedHeight
+        val compactRow = max(touchSize, twoLines + dp(4))
+        val compactRows = compactMenuRows(compactRow, touchSize + dividerHeight, preferredCap)
+        val maxRows = if (width > available) 2 else 3
         val minimumPanelWidth = touchSize * 3
-        val sidePadding = minOf(paddingTop, ((width - minimumPanelWidth) / 2).coerceAtLeast(0))
-        val rowHeight = if (compact) max(touchSize, twoLines + dp(4)) else normalRow
-        val pagerWidth = width - sidePadding * 2
-        val minimumTileWidth = dp(if (compact) 90 else 72)
-        val contentInsets = 2 * dp(4) + if (compact) dp(JianChromeStyle.badgeSize(true)) + dp(6) else 0
         val labels = tools.map { it.label }
-        val standardTurnLabels = listOf(R.string.jian_browser_more_tools, R.string.jian_browser_common_tools)
-        val narrowTurnLabels = listOf(R.string.jian_browser_next_page, R.string.jian_browser_first_page)
+        val turnLabels = listOf(R.string.jian_browser_more_tools, R.string.jian_browser_common_tools).map(context::getString)
         val textDirection = if (root.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
             TextDirectionHeuristics.FIRSTSTRONG_RTL
         } else TextDirectionHeuristics.FIRSTSTRONG_LTR
-        fun columnsThatFit(gridWidth: Int, turnLabels: List<Int> = emptyList()): Int {
-            val visibleLabels = labels + turnLabels.map(context::getString)
+        fun columnsThatFit(pagerWidth: Int, compact: Boolean): Int {
+            val minimumTileWidth = dp(if (compact) 90 else 72)
+            val contentInsets = 2 * dp(4) + if (compact) dp(JianChromeStyle.badgeSize(true)) + dp(6) else 0
             return (3 downTo 2).firstOrNull { columns ->
-                val tileWidth = gridWidth / columns
-                val labelWidth = tileWidth - contentInsets
-                tileWidth >= minimumTileWidth && labelWidth > 0 && visibleLabels.all { label ->
+                val tileWidth = pagerWidth / columns
+                fun fits(label: String, labelWidth: Int): Boolean {
+                    if (labelWidth <= 0) return false
                     val layout = StaticLayout.Builder.obtain(label, 0, label.length, paint, labelWidth)
                         .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                         .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                         .setTextDirection(textDirection)
                         .setMaxLines(2)
                         .build()
-                    layout.lineCount in 1..2 && layout.getLineEnd(layout.lineCount - 1) == label.length &&
+                    return layout.lineCount in 1..2 && layout.getLineEnd(layout.lineCount - 1) == label.length &&
                         (0 until layout.lineCount).all { line -> layout.getLineMax(line) <= labelWidth }
                 }
+                tileWidth >= minimumTileWidth && labels.all { fits(it, tileWidth - contentInsets) } &&
+                    turnLabels.all { fits(it, tileWidth - 2 * dp(4)) }
             } ?: 1
         }
-        val indicatorHeight = if (compact) 0 else pagerIndicatorHeight
-        val maxRows = if (width > available) 2 else 3
+        val canGainRow = maxRows == 2 && compactRows == 2 && preferredCap < 2 * normalRow + standardFixedHeight
+        val compactColumns = if (needsCompact || canGainRow) columnsThatFit(width, compact = true) else 0
+        val compact = needsCompact || compactColumns >= 2
+        val footer = if (compact) touchSize else standardFooter
+        val paddingTop = if (compact) 0 else standardPadding
+        val sidePadding = minOf(paddingTop, ((width - minimumPanelWidth) / 2).coerceAtLeast(0))
+        val pagerWidth = width - sidePadding * 2
+        val columns = if (compact) compactColumns else columnsThatFit(pagerWidth, compact = false)
+        val verticalList = columns == 1
+        val compactTiles = compact || verticalList
+        val rowHeight = if (compactTiles) compactRow else normalRow
+        val indicatorHeight = if (compact || verticalList) 0 else pagerIndicatorHeight
         val fixedHeight = footer + dividerHeight + indicatorHeight + paddingTop
         val threeRowHeight = rowHeight * 3 + fixedHeight
         val portraitGridFits = !compact && maxRows == 3 && threeRowHeight <= (available * 0.65).toInt() &&
-            columnsThatFit(pagerWidth, standardTurnLabels) == 3
+            columns == 3
         val rowBudget = if (portraitGridFits) max(preferredCap, threeRowHeight) else preferredCap
-        val rows = if (compact) 1 else ((rowBudget - fixedHeight) / rowHeight).coerceIn(1, maxRows)
-        val height = rowHeight * rows + fixedHeight
-        if (height > available || pagerWidth < minimumPanelWidth) {
+        val rows = when {
+            verticalList -> 1
+            compact -> compactRows
+            else -> ((rowBudget - fixedHeight) / rowHeight).coerceIn(1, maxRows)
+        }
+        val toolAreaHeight = if (verticalList) singleColumnMenuHeight(
+            rowHeight, tools.size, rowBudget - fixedHeight, available - fixedHeight,
+        ) else rowHeight * rows
+        val height = toolAreaHeight + fixedHeight
+        if (height > available || toolAreaHeight < rowHeight || pagerWidth < minimumPanelWidth) {
             dismiss()
             Toast.makeText(context, R.string.jian_browser_space_needed, Toast.LENGTH_SHORT).show()
             return
         }
         val groupedPaging = rows == 3 && portraitGridFits
-        val sideArrowColumns = if (groupedPaging) 3 else columnsThatFit(pagerWidth - touchSize)
-        val tilePaging = groupedPaging ||
-            (!compact && rows >= 2 && sideArrowColumns < 3 && columnsThatFit(pagerWidth, narrowTurnLabels) == 3)
-        val arrowWidth = if (tilePaging) 0 else touchSize
-        val gridWidth = pagerWidth - arrowWidth
-        val columns = if (tilePaging) 3 else sideArrowColumns
+        val slots = columns * rows
+        val toolGroups = tools.groupBy { it.page }.toSortedMap().values
+        val tilePaging = slots > 1 && (tools.size > slots || (groupedPaging && toolGroups.size > 1))
         geometry = signature
-        val previousPage = requestedPage ?: currentPage
-        val previousKeys = pageItems.getOrNull(previousPage).orEmpty().map { it.key }
         val oldPager = pager
+        val previousListPosition = (oldPager?.layoutManager as? LinearLayoutManager)
+            ?.takeIf { it.orientation == RecyclerView.VERTICAL }
+            ?.findFirstVisibleItemPosition()?.takeIf { it != RecyclerView.NO_POSITION }
+        val previousPage = requestedPage ?: previousListPosition ?: currentPage
+        val previousKeys = pageItems.getOrNull(previousPage).orEmpty().map { it.key }
         val focused = sheet.findFocus()?.takeUnless { it.isInTouchMode }
         val focusedPage = focused?.let { oldPager?.findContainingViewHolder(it) as? Page }
         val focusedKey = focusedPage?.buttons?.entries?.firstOrNull { it.value === focused }?.key
-        val focusTurn = (focused != null && (focused === pageArrow || focused === focusedPage?.turn)) ||
+        val focusTurn = (focused != null && focused === focusedPage?.turn) ||
             (turnFocusSource != null && (focused == null || focused === oldPager))
         val focusedFooter = focused?.tag as? Int
         val preferredKey = focusedKey?.takeIf { key ->
@@ -262,8 +276,7 @@ internal class JianToolPanel(
         requestedPage = null
         jumpingToPage = false
         turnFocusSource = null
-        val toolsPerPage = columns * rows - if (tilePaging) 1 else 0
-        val toolGroups = tools.groupBy { it.page }.toSortedMap().values
+        val toolsPerPage = slots - if (tilePaging) 1 else 0
         pageItems = if (groupedPaging) {
             toolGroups.flatMap { it.chunked(toolsPerPage) }
         } else {
@@ -279,20 +292,21 @@ internal class JianToolPanel(
         sheet.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM)
         val recycler = RecyclerView(context).apply {
             id = View.generateViewId()
-            layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
+            layoutManager = LinearLayoutManager(context, if (verticalList) RecyclerView.VERTICAL else RecyclerView.HORIZONTAL, false)
+            isVerticalScrollBarEnabled = verticalList
             isNestedScrollingEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             itemAnimator = null
-            adapter = Pages(columns, rows, rowHeight, gridWidth, compact, tilePaging, groupedPaging)
+            adapter = Pages(columns, rows, rowHeight, pagerWidth, compactTiles, tilePaging, verticalList)
         }
         pageSnap?.attachToRecyclerView(null)
         pager?.adapter = null
         pager = recycler
-        pageSnap = object : PagerSnapHelper() {
+        pageSnap = if (verticalList) null else object : PagerSnapHelper() {
             override fun findSnapView(layoutManager: RecyclerView.LayoutManager?): View? =
                 if (jumpingToPage) null else super.findSnapView(layoutManager)
         }.also { it.attachToRecyclerView(recycler) }
-        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+        if (!verticalList) recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(view: RecyclerView, state: Int) {
                 if (view !== pager) return
                 when (state) {
@@ -300,21 +314,12 @@ internal class JianToolPanel(
                         requestedPage = null
                         jumpingToPage = false
                         turnFocusSource = null
-                        updatePageArrow()
                     }
                     RecyclerView.SCROLL_STATE_IDLE -> settlePage(view)
                 }
             }
         })
-        val gridRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        gridRow.addView(recycler, LinearLayout.LayoutParams(gridWidth, rowHeight * rows))
-        pageArrow = if (arrowWidth > 0 && pages > 1) {
-            JianChromeStyle.icon(context, R.drawable.jian_chrome_forward, context.getString(R.string.jian_browser_next_page)) {
-                val next = ((requestedPage ?: currentPage) + 1) % pages
-                showPage(next)
-            }.also { gridRow.addView(it, LinearLayout.LayoutParams(arrowWidth, touchSize)) }
-        } else null
-        sheet.addView(gridRow, LinearLayout.LayoutParams(pagerWidth, rowHeight * rows))
+        sheet.addView(recycler, LinearLayout.LayoutParams(pagerWidth, toolAreaHeight))
         indicator = if (indicatorHeight > 0) LinearLayout(context).apply {
             gravity = Gravity.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -355,7 +360,7 @@ internal class JianToolPanel(
             val page = recycler.findViewHolderForAdapterPosition(restoredPage) as? Page
             val target = when {
                 focusedFooter != null -> actions.findViewWithTag<View>(focusedFooter)
-                focusTurn -> page?.turn ?: pageArrow
+                focusTurn -> page?.turn
                 else -> focusedKey?.let { page?.buttons?.get(it) }?.takeIf { it.isEnabled }
             }
             val fallback = pageItems.getOrNull(restoredPage)?.firstNotNullOfOrNull { tool ->
@@ -363,13 +368,12 @@ internal class JianToolPanel(
             }
             (target ?: fallback ?: actions.findViewWithTag<View>(R.string.jian_browser_settings))?.requestFocus()
         }
-        updatePageLabel()
+        if (!verticalList) updatePageLabel()
     }
 
     private fun updatePageLabel() {
         ViewCompat.setStateDescription(pager ?: return,
             context.getString(R.string.jian_browser_page, currentPage + 1, pages))
-        updatePageArrow()
         indicator?.apply {
             removeAllViews()
             repeat(pages) { index ->
@@ -384,16 +388,6 @@ internal class JianToolPanel(
         }
     }
 
-    private fun updatePageArrow() {
-        pageArrow?.apply {
-            val last = (requestedPage ?: currentPage) == pages - 1
-            setImageResource(if (last) R.drawable.jian_chrome_back else R.drawable.jian_chrome_forward)
-            val label = context.getString(if (last) R.string.jian_browser_first_page else R.string.jian_browser_next_page)
-            contentDescription = label
-            tooltipText = label
-        }
-    }
-
     private fun showPage(target: Int, focusSource: View? = null) {
         val recycler = pager ?: return
         if (!isShowing || target !in pageItems.indices || target == (requestedPage ?: currentPage)) return
@@ -401,7 +395,6 @@ internal class JianToolPanel(
             kotlin.math.abs(currentPage - target) == 1 && ValueAnimator.areAnimatorsEnabled()
         requestedPage = target
         turnFocusSource = focusSource?.takeIf { it.isFocused }
-        updatePageArrow()
         if (animate) {
             recycler.smoothScrollToPosition(target)
         } else {
@@ -437,7 +430,7 @@ internal class JianToolPanel(
 
     private inner class Pages(private val columns: Int, private val rows: Int,
         private val rowHeight: Int, private val pageWidthPx: Int, private val compact: Boolean,
-        private val tilePaging: Boolean, private val groupedPaging: Boolean,
+        private val tilePaging: Boolean, private val verticalList: Boolean,
     ) : RecyclerView.Adapter<Page>() {
         override fun getItemCount() = pages
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Page = Page(LinearLayout(context).apply {
@@ -459,19 +452,14 @@ internal class JianToolPanel(
                     val button = when {
                         tilePaging && pages > 1 && slot == columns * rows - 1 -> {
                             val last = position == pages - 1
-                            val label = when {
-                                groupedPaging && last -> R.string.jian_browser_common_tools
-                                groupedPaging -> R.string.jian_browser_more_tools
-                                last -> R.string.jian_browser_first_page
-                                else -> R.string.jian_browser_next_page
-                            }
-                            val icon = if (last) R.drawable.jian_chrome_back else R.drawable.jian_chrome_forward
-                            val turn = Tool("page-turn", context.getString(label), icon) {
-                                showPage((position + 1) % pages, holder.turn)
-                            }
-                            toolButton(turn, compact, turn.action).also { holder.turn = it }
+                            val label = if (last) R.string.jian_browser_common_tools else R.string.jian_browser_more_tools
+                            pageTurnButton(label) { showPage((position + 1) % pages, holder.turn) }
+                                .also { holder.turn = it }
                         }
-                        tool != null -> toolButton(tool, compact).also { holder.buttons[tool.key] = it }
+                        tool != null -> toolButton(tool, compact).also {
+                            if (verticalList) it.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                            holder.buttons[tool.key] = it
+                        }
                         else -> View(context)
                     }
                     row.addView(button, LinearLayout.LayoutParams(0, rowHeight, 1f))
@@ -512,7 +500,22 @@ internal class JianToolPanel(
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG
     }
 
-    private fun toolButton(tool: Tool, compact: Boolean, onClick: (() -> Unit)? = null) = menuButton().apply {
+    private fun pageTurnButton(label: Int, onClick: () -> Unit) = menuButton().apply {
+        setText(label)
+        minWidth = dp(48)
+        minHeight = dp(48)
+        setPadding(dp(4), 0, dp(4), 0)
+        gravity = Gravity.CENTER
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setTextColor(context.getColor(JianChromeStyle.Tone.Reading.ink))
+        background = JianChromeStyle.background(context)
+        stateListAnimator = null
+        elevation = 0f
+        setOnClickListener { onClick() }
+    }
+
+    private fun toolButton(tool: Tool, compact: Boolean) = menuButton().apply {
         text = tool.label
         minWidth = dp(48)
         minHeight = dp(48)
@@ -541,13 +544,9 @@ internal class JianToolPanel(
             }
         }
         setOnClickListener {
-            if (onClick != null) {
-                onClick()
-            } else {
-                val current = currentTool(tool) ?: return@setOnClickListener
-                dismiss()
-                current.action()
-            }
+            val current = currentTool(tool) ?: return@setOnClickListener
+            dismiss()
+            current.action()
         }
         if (tool.longAction != null) setOnLongClickListener {
             val action = currentTool(tool)?.longAction ?: return@setOnLongClickListener true
@@ -571,7 +570,7 @@ internal class JianToolPanel(
 
     private fun toolTone(key: String) = when (key) {
         "downloads" -> JianChromeStyle.Tone.Download
-        "reader", "translate", "find", "page-turn" -> JianChromeStyle.Tone.Reading
+        "reader", "translate", "find" -> JianChromeStyle.Tone.Reading
         "bookmarks", "save-bookmark", "history", "save-offline", "offline-library", "pdf", "print" -> JianChromeStyle.Tone.Library
         "scripts", "block-ads" -> JianChromeStyle.Tone.Extension
         "private" -> JianChromeStyle.Tone.Private
@@ -585,3 +584,9 @@ internal class JianToolPanel(
         var turn: Button? = null
     }
 }
+
+internal fun singleColumnMenuHeight(rowHeight: Int, toolCount: Int, preferredHeight: Int, availableHeight: Int): Int =
+    minOf(rowHeight * toolCount.coerceAtLeast(1), preferredHeight.coerceAtLeast(rowHeight), availableHeight.coerceAtLeast(0))
+
+internal fun compactMenuRows(rowHeight: Int, fixedHeight: Int, preferredHeight: Int): Int =
+    if (preferredHeight - fixedHeight >= 2 * rowHeight) 2 else 1

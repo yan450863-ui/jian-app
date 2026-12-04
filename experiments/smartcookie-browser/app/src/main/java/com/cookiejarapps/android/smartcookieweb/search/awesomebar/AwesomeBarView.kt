@@ -11,6 +11,7 @@ import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.CustomBookmarksStorage
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
+import com.cookiejarapps.android.smartcookieweb.search.AddressBarInput
 import mozilla.components.browser.state.search.SearchEngine
 import mozilla.components.concept.awesomebar.AwesomeBar
 import mozilla.components.concept.engine.EngineSession
@@ -32,14 +33,34 @@ class AwesomeBarView(
     val interactor: AwesomeBarInteractor,
     val view: AwesomeBarWrapper,
     private val isPrivate: Boolean,
+    private val onAddressCommitted: (String) -> Unit,
 ) {
     private val sessionProvider: SessionSuggestionProvider
     private val historyStorageProvider: HistoryStorageSuggestionProvider
     private val bookmarksStorageSuggestionProvider: BookmarksStorageSuggestionProvider
     private val engineForSpeculativeConnects = if (isPrivate) null else activity.components.engine
     private val searchBitmap: Bitmap
+    private var currentInput: AddressBarInput? = null
     private val searchSuggestionProviderMap = mutableMapOf<SearchEngineSource, List<AwesomeBar.SuggestionProvider>>()
-    private val providersInUse = mutableSetOf<AwesomeBar.SuggestionProvider>()
+    private val addressProvider = object : AwesomeBar.SuggestionProvider {
+        override val id = "jian_open_address"
+        private val icon = getDrawable(activity, R.drawable.mozac_ic_link_24)?.apply {
+            setTint(activity.getColor(R.color.jian_browser_ink))
+        }?.toBitmap()
+
+        override suspend fun onInputChanged(text: String): List<AwesomeBar.Suggestion> {
+            val input = AddressBarInput.from(text)?.takeIf { it.opensAddress } ?: return emptyList()
+            return listOf(AwesomeBar.Suggestion(
+                provider = this,
+                id = id,
+                title = activity.getString(R.string.jian_search_open_address),
+                description = input.text,
+                icon = icon,
+                score = Int.MAX_VALUE,
+                onSuggestionClicked = { if (currentInput == input) onAddressCommitted(input.text) },
+            ))
+        }
+    }
 
     private val loadUrlUseCase = object : SessionUseCases.LoadUrlUseCase {
         override fun invoke(
@@ -93,41 +114,33 @@ class AwesomeBarView(
         }.toBitmap()
     }
 
-    fun update(context: Context, state: SearchFragmentState) {
-        updateSuggestionProvidersVisibility(context, state)
-
-        if (state.query.isNotEmpty() && state.query == state.url) {
-            return
-        }
-
-        view.onInputChanged(state.query)
+    fun update(context: Context, state: SearchFragmentState, showSuggestions: Boolean) {
+        val input = if (showSuggestions) AddressBarInput.from(state.query) else null
+        currentInput = input
+        val providers = if (input == null) emptyList() else getActiveProviders(context, state, input)
+        view.updateSuggestions(input?.text.orEmpty(), providers)
     }
 
-    private fun updateSuggestionProvidersVisibility(context: Context, state: SearchFragmentState) {
-        val desired = getActiveProviders(context, state)
-        for (provider in providersInUse - desired) {
-            view.removeProviders(provider)
-            providersInUse.remove(provider)
-        }
-        for (provider in desired - providersInUse) {
-            view.addProviders(provider)
-            providersInUse.add(provider)
-        }
-    }
-
-    private fun getActiveProviders(context: Context, state: SearchFragmentState): Set<AwesomeBar.SuggestionProvider> {
+    private fun getActiveProviders(
+        context: Context,
+        state: SearchFragmentState,
+        input: AddressBarInput,
+    ): List<AwesomeBar.SuggestionProvider> {
         val privateSearch = isPrivate || activity.isPrivateSearch(state.tabId)
         val allowNetworkSuggestions = !privateSearch && state.showSearchSuggestions &&
             UserPreferences(context).searchSuggestionsEnabled
 
-        return buildSet {
+        return buildList {
+            if (input.opensAddress) add(addressProvider)
             if (!privateSearch) {
                 if (state.showHistorySuggestions) add(historyStorageProvider)
                 if (state.showBookmarkSuggestions) add(bookmarksStorageSuggestionProvider)
                 add(sessionProvider)
             }
-            for (provider in getSearchProviders(state.searchEngineSource)) {
-                if (allowNetworkSuggestions || provider is SearchActionProvider) add(provider)
+            if (!input.opensAddress) {
+                for (provider in getSearchProviders(state.searchEngineSource)) {
+                    if (allowNetworkSuggestions || provider is SearchActionProvider) add(provider)
+                }
             }
         }
     }

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="jian_search_mode_private">隐私</string>
+    <string name="jian_search_open_address">打开网址</string>
+    <string name="jian_search_tab_unavailable">此标签已不可用。</string>
     <string name="jian_home_search_engine">搜索引擎：%1$s</string>
     <string name="jian_home_default_search_engine">默认搜索引擎：%1$s</string>
     <string name="jian_search_picker_open">已展开</string>

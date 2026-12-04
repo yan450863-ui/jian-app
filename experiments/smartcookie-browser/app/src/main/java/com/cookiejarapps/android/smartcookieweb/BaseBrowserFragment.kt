@@ -9,6 +9,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
+import android.widget.Toast
 import androidx.annotation.CallSuper
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AlertDialog
@@ -25,6 +26,7 @@ import androidx.navigation.fragment.findNavController
 import com.cookiejarapps.android.smartcookieweb.*
 import com.cookiejarapps.android.smartcookieweb.addons.WebExtensionPromptFeature
 import com.cookiejarapps.android.smartcookieweb.browser.BrowsingMode
+import com.cookiejarapps.android.smartcookieweb.browser.bindPrompt
 import com.cookiejarapps.android.smartcookieweb.browser.tabForRestore
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.browser.SwipeGestureLayout
@@ -66,6 +68,7 @@ import mozilla.components.browser.state.state.createTab
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.browser.thumbnails.BrowserThumbnails
 import mozilla.components.concept.engine.EngineSession.LoadUrlFlags
+import mozilla.components.concept.engine.mediasession.MediaSession
 import mozilla.components.feature.addons.Addon
 import mozilla.components.feature.app.links.AppLinksFeature
 import mozilla.components.feature.downloads.DownloadsFeature
@@ -180,6 +183,8 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
             initializeUI(view)
 
             if (customTabSessionId == null) {
+                val app = requireContext().components
+                app.passwords.bindPrompt(viewLifecycleOwner, requireContext(), app.store)
                 // We currently only need this observer to navigate to home
                 // in case all tabs have been removed on startup. No need to
                 // this if we have a known session to display.
@@ -188,6 +193,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
 
             observeTabSelection(requireContext().components.store)
             observePageCrash(requireContext().components.store)
+            observeWebVideoPip(requireContext().components.store)
         }
 
     private fun initializeUI(view: View) {
@@ -273,17 +279,12 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
                 sessionId = customTabSessionId,
                 stub = binding.stubFindInPage,
                 engineView = binding.engineView,
-                toolbarInfo = FindInPageIntegration.ToolbarInfo(
-                    browserToolbarView.view,
-                    UserPreferences(context).hideBarWhileScrolling,
-                    !UserPreferences(context).shouldUseBottomToolbar
-                ),
-                prepareLayout = {
+                prepareLayout = { findBarHeight ->
                     browserToolbarView.view.translationY = -browserToolbarView.view.height.toFloat()
                     browserToolbarView.view.isVisible = false
                     val browserEngine = binding.swipeRefresh.layoutParams as CoordinatorLayout.LayoutParams
                     browserEngine.behavior = null
-                    browserEngine.bottomMargin = toolbarHeight
+                    browserEngine.bottomMargin = findBarHeight
                     browserEngine.topMargin = 0
                     binding.swipeRefresh.apply {
                         translationY = 0f
@@ -576,7 +577,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
                     state -> state.findCustomTabOrSelectedTab(customTabSessionId)
             }
                 .ifAnyChanged {
-                        tab -> arrayOf(tab.content.url, tab.content.loadRequest)
+                        tab -> arrayOf(tab.id, tab.content.url, tab.content.loadRequest)
                 }
                 .collect {
                     findInPageIntegration.onBackPressed()
@@ -905,6 +906,33 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
 
     override fun onHomePressed() = pipFeature?.onHomePressed() ?: false
 
+    private fun canShowWebVideoPip(session: SessionState?): Boolean {
+        val host = activity ?: return false
+        return host is BrowserActivity && customTabSessionId == null &&
+            host.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
+            !host.isInPictureInPictureMode && session?.content?.private == false &&
+            session.content.fullScreen && !session.engineState.crashed &&
+            session.mediaSessionState?.let { media ->
+                media.fullscreen && media.playbackState == MediaSession.PlaybackState.PLAYING &&
+                    media.elementMetadata?.let { it.videoTrackCount > 0 || (it.width > 0 && it.height > 0) } == true
+            } == true
+    }
+
+    private fun observeWebVideoPip(store: BrowserStore) {
+        val button = binding.webVideoPip
+        button.background = JianChromeStyle.background(button.context, tone = JianChromeStyle.Tone.Reading)
+        button.imageTintList = JianChromeStyle.ink(button.context)
+        button.setOnClickListener {
+            if (!canShowWebVideoPip(getCurrentTab()) || !onHomePressed()) {
+                Toast.makeText(button.context, R.string.jian_playback_pip_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        }
+        consumeFlow(store) { flow ->
+            flow.map { canShowWebVideoPip(it.findCustomTabOrSelectedTab(customTabSessionId)) }
+                .distinctUntilChanged().collect { button.isVisible = it }
+        }
+    }
+
     /**
      * Exit fullscreen mode when exiting PIP mode
      */
@@ -917,6 +945,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
 
     final override fun onPictureInPictureModeChanged(enabled: Boolean) {
         pipFeature?.onPictureInPictureModeChanged(enabled)
+        if (view != null) binding.webVideoPip.isVisible = !enabled && canShowWebVideoPip(getCurrentTab())
     }
 
     private fun viewportFitChange(layoutInDisplayCutoutMode: Int) {

@@ -3,11 +3,11 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/findInPageView"
     android:layout_width="match_parent"
-    android:layout_height="56dp"
+    android:layout_height="@dimen/browser_toolbar_height"
     android:layout_gravity="bottom"
-    android:background="?attr/colorSurface"
+    android:background="@color/jian_browser_surface"
     android:clickable="true"
-    android:focusable="true"
-    app:findInPageNoMatchesTextColor="@color/photonRed50"
-    app:findInPageButtonsTint="?android:attr/textColorPrimary"
-    app:findInPageResultCountTextColor="?android:attr/textColorPrimary" />
+    android:visibility="gone"
+    app:findInPageQueryHintTextColor="@color/jian_browser_muted"
+    app:findInPageQueryTextColor="@color/jian_browser_ink"
+    app:findInPageResultCountTextColor="@color/jian_browser_muted" />

@@ -255,9 +255,30 @@ abstract class JianFetchDownloadService : Service() {
         val download =
             intent?.getStringExtra(EXTRA_DOWNLOAD_ID)?.let {
                 store.state.downloads[it]
-            } ?: return START_REDELIVER_INTENT
+            }
 
-        when (intent.action) {
+        if (intent?.action == ACTION_CANCEL) {
+            if (download != null && download.isHttpTransfer()) {
+                val job = downloadJobs[download.id]
+                if (job != null) {
+                    cancelDownloadJob(job, onlyFromQueue = true)
+                } else if (download.status == PAUSED) {
+                    cancelDownloadJob(
+                        DownloadJobState(state = download, status = PAUSED, currentBytesCopied = download.currentBytesCopied),
+                        onlyFromQueue = true,
+                    )
+                }
+            }
+            if (downloadJobs.isEmpty()) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            return super.onStartCommand(intent, flags, startId)
+        }
+
+        if (download == null) return START_REDELIVER_INTENT
+
+        when (intent?.action) {
             ACTION_REMOVE_PRIVATE_DOWNLOAD -> {
                 handleRemovePrivateDownloadIntent(download)
             }
@@ -276,7 +297,6 @@ abstract class JianFetchDownloadService : Service() {
                     handleDownloadIntent(download.copy(status = DOWNLOADING, response = null))
                 }
             }
-
             else -> {
                 handleDownloadIntent(download)
             }
@@ -357,10 +377,13 @@ abstract class JianFetchDownloadService : Service() {
     internal fun cancelDownloadJob(
         currentDownloadJobState: DownloadJobState,
         coroutineScope: CoroutineScope = CoroutineScope(ioDispatcher),
+        onlyFromQueue: Boolean = false,
     ) {
         val task = currentDownloadJobState
         val response = synchronized(context) {
-            if (task.publishing || task.status == COMPLETED || task.status == CANCELLED) return
+            if (task.publishing || task.status == COMPLETED || task.status == CANCELLED ||
+                (onlyFromQueue && !task.status.canCancelFromQueue())
+            ) return
             task.lastNotificationUpdate = dateTimeProvider.currentTimeMillis()
             setDownloadJobStatus(task, CANCELLED)
             task.activeResponse

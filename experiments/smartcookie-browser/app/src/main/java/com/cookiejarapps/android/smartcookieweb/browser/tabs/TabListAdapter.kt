@@ -1,45 +1,38 @@
 package com.cookiejarapps.android.smartcookieweb.browser.tabs
 
+import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import com.cookiejarapps.android.smartcookieweb.R
-import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.tabstray.TabViewHolder
 import mozilla.components.browser.tabstray.TabsTray
 import mozilla.components.browser.tabstray.TabsTrayStyling
 import mozilla.components.concept.base.images.ImageLoader
 
-// Function responsible for creating a `TabViewHolder` in the `TabsAdapter`.
-
-typealias ViewHolderProvider = (ViewGroup) -> TabViewHolder
-
-// Shows tab list in drawer
 internal class TabListAdapter(
-    thumbnailLoader: ImageLoader? = null,
-    private val viewHolderProvider: ViewHolderProvider = { parent ->
-        if(UserPreferences(parent.context).showTabsInGrid)
-            TabGridViewHolder(
-                LayoutInflater.from(parent.context).inflate(R.layout.tab_grid_item, parent, false),
-                thumbnailLoader
-            )
-        else
-            TabListViewHolder(
-                LayoutInflater.from(parent.context).inflate(R.layout.tab_list_item, parent, false)
-            )
-    },
+    private val thumbnailLoader: ImageLoader,
+    showGrid: Boolean,
     private val styling: TabsTrayStyling = TabsTrayStyling(),
     private val delegate: TabsTray.Delegate,
+    private val canOpenTabActions: (TabSessionState) -> Boolean,
+    private val onOpenTabActions: (View, TabSessionState) -> Boolean,
 ) : ListAdapter<TabListAdapter.Row, TabViewHolder>(DiffCallback), TabsTray {
 
     private var tabs: List<TabSessionState> = emptyList()
     private var selectedTabId: String? = null
+    private var taskTabId: String? = null
     private var query = TabSearchQuery("")
     private var homeTitle = ""
     private var privateGroup = false
     private var submittedRows: List<Row>? = null
+    var showsGrid = showGrid
+        private set
 
     var onVisibleCountChanged: (Int) -> Unit = {}
 
@@ -47,6 +40,12 @@ internal class TabListAdapter(
         if (privateGroup == isPrivate) return
         privateGroup = isPrivate
         submittedRows = null
+        render()
+    }
+
+    fun setTaskTab(id: String?) {
+        if (taskTabId == id) return
+        taskTabId = id
         render()
     }
 
@@ -62,13 +61,51 @@ internal class TabListAdapter(
         return query.matches(title, tab.content.url)
     }
 
+    fun setGridMode(enabled: Boolean) {
+        if (showsGrid == enabled) return
+        showsGrid = enabled
+        notifyDataSetChanged()
+    }
+
+    override fun getItemViewType(position: Int) = if (showsGrid) R.layout.tab_grid_item else R.layout.tab_list_item
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TabViewHolder {
-        return viewHolderProvider.invoke(parent)
+        val view = LayoutInflater.from(parent.context).inflate(viewType, parent, false)
+        return if (viewType == R.layout.tab_grid_item) TabGridViewHolder(view, thumbnailLoader) else TabListViewHolder(view)
     }
 
     override fun onBindViewHolder(holder: TabViewHolder, position: Int) {
         val row = getItem(position)
         holder.bind(row.tab, row.selected, styling, delegate)
+        holder.itemView.bindTabSite(row.site, row.task)
+        holder.itemView.bindTabActions(row.tab)
+    }
+
+    fun refreshTabActions(id: String) {
+        currentList.indexOfFirst { it.tab.id == id }.takeIf { it >= 0 }?.let { notifyItemChanged(it, ActionsChanged) }
+    }
+
+    private fun View.bindTabActions(tab: TabSessionState) {
+        val longClick = AccessibilityActionCompat.ACTION_LONG_CLICK
+        if (!canOpenTabActions(tab)) {
+            setOnLongClickListener(null)
+            isLongClickable = false
+            setOnContextClickListener(null)
+            isContextClickable = false
+            setOnKeyListener(null)
+            ViewCompat.removeAccessibilityAction(this, longClick.id)
+            return
+        }
+
+        setOnLongClickListener { onOpenTabActions(it, tab) }
+        setOnContextClickListener { onOpenTabActions(it, tab) }
+        setOnKeyListener { view, keyCode, event ->
+            keyCode == KeyEvent.KEYCODE_F10 && event.isShiftPressed && event.action == KeyEvent.ACTION_DOWN &&
+                (event.repeatCount > 0 || onOpenTabActions(view, tab))
+        }
+        ViewCompat.replaceAccessibilityAction(this, longClick, context.getString(R.string.jian_tabs_context_actions)) { view, _ ->
+            view.performLongClick()
+        }
     }
 
     override fun onBindViewHolder(
@@ -78,6 +115,8 @@ internal class TabListAdapter(
     ) {
         if (payloads.isNotEmpty() && payloads.all { it === SelectionChanged }) {
             holder.updateSelectedTabIndicator(getItem(position).selected)
+        } else if (payloads.isNotEmpty() && payloads.all { it === ActionsChanged }) {
+            holder.itemView.bindTabActions(getItem(position).tab)
         } else {
             onBindViewHolder(holder, position)
         }
@@ -93,9 +132,9 @@ internal class TabListAdapter(
     }
 
     private fun render(reportUnchanged: Boolean = false) {
-        val rows = tabs.mapNotNull { tab ->
-            if (matchesCurrentFilter(tab)) Row(tab, tab.id == selectedTabId) else null
-        }
+        val visible = tabs.filter(::matchesCurrentFilter)
+        val sites = tabSiteLabels(visible)
+        val rows = visible.map { tab -> Row(tab, tab.id == selectedTabId, sites[tab.id], tab.id == taskTabId) }
         val previous = submittedRows
         if (previous != null && previous.size == rows.size && rows.indices.all { index ->
                 DiffCallback.areItemsTheSame(previous[index], rows[index]) &&
@@ -109,9 +148,10 @@ internal class TabListAdapter(
         submitList(rows) { onVisibleCountChanged(rows.size) }
     }
 
-    data class Row(val tab: TabSessionState, val selected: Boolean)
+    data class Row(val tab: TabSessionState, val selected: Boolean, val site: String?, val task: Boolean)
 
     private object SelectionChanged
+    private object ActionsChanged
 
     private object DiffCallback : DiffUtil.ItemCallback<Row>() {
         override fun areItemsTheSame(oldItem: Row, newItem: Row) = oldItem.tab.id == newItem.tab.id
@@ -125,7 +165,8 @@ internal class TabListAdapter(
         private fun sameVisibleContent(oldItem: Row, newItem: Row): Boolean {
             val old = oldItem.tab.content
             val new = newItem.tab.content
-            return old.title == new.title && old.url == new.url && old.icon === new.icon
+            return old.title == new.title && old.url == new.url && old.icon === new.icon && oldItem.site == newItem.site &&
+                oldItem.task == newItem.task && oldItem.tab.contextId == newItem.tab.contextId
         }
     }
 }

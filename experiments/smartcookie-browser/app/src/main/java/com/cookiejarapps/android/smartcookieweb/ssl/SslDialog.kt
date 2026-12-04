@@ -9,6 +9,7 @@ import android.widget.TextView
 import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnDetach
 import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
@@ -16,7 +17,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -154,6 +154,7 @@ private fun Context.bindSiteControls(
     }
 
     if (page.content.private) return
+    bindSiteData(details, dialog, page, controls, scope, isCurrent, reload)
     details.findViewById<View>(R.id.site_permissions_section).isVisible = true
     val permissionsStatus = details.findViewById<TextView>(R.id.site_permissions_status)
     val rows = details.findViewById<LinearLayout>(R.id.site_permissions_rows)
@@ -224,10 +225,47 @@ private fun Context.bindSiteControls(
     loadPermissions()
 }
 
-private suspend fun <T> siteControlResult(block: suspend () -> T): T? = try {
-    block()
-} catch (cancelled: CancellationException) {
-    throw cancelled
-} catch (_: Exception) {
-    null
+private fun Context.bindSiteData(
+    details: View,
+    dialog: AlertDialog,
+    page: SessionState,
+    controls: JianSiteControls,
+    scope: CoroutineScope,
+    isCurrent: () -> Boolean,
+    reload: () -> Unit,
+) {
+    val action = details.findViewById<MaterialButton>(R.id.site_data_clear)
+    val status = details.findViewById<TextView>(R.id.site_data_status)
+    scope.launch {
+        val domain = siteControlResult { controls.siteDataDomain(page) } ?: return@launch
+        if (!dialog.isShowing || !isCurrent()) return@launch
+        action.isVisible = true
+        action.setOnClickListener {
+            if (!dialog.isShowing || !isCurrent()) return@setOnClickListener
+            val confirmation = MaterialAlertDialogBuilder(this@bindSiteData)
+                .setTitle(R.string.jian_site_data_clear)
+                .setMessage(getString(R.string.jian_site_data_confirm, domain))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.clear) { _, _ ->
+                    if (!dialog.isShowing || !isCurrent()) return@setPositiveButton
+                    action.isEnabled = false
+                    status.setText(R.string.jian_site_data_clearing)
+                    status.isVisible = true
+                    scope.launch clearData@{
+                        val cleared = siteControlResult { controls.clearSiteData(domain) } != null
+                        if (!dialog.isShowing || !isCurrent()) return@clearData
+                        if (cleared) {
+                            reload()
+                            dialog.dismiss()
+                        } else {
+                            status.setText(R.string.jian_login_data_cleanup_unconfirmed)
+                            action.isEnabled = true
+                        }
+                    }
+                }
+                .show()
+            dialog.window?.decorView?.doOnDetach { confirmation.dismiss() }
+        }
+    }
 }
+

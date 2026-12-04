@@ -109,7 +109,6 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         val interactor = SearchDialogInteractor(
             SearchDialogController(
                 activity = activity,
-                tabsUseCases = components.tabsUseCases,
                 fragmentStore = store,
                 dismissDialog = { dismissAllowingStateLoss() },
                 clearToolbarFocus = {
@@ -133,6 +132,7 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
             interactor,
             awesomeBar,
             isPrivate,
+            onAddressCommitted = interactor::onUrlCommitted,
         )
 
         awesomeBarView.view.setOnEditSuggestionListener(toolbarView.view::setSearchTerms)
@@ -205,11 +205,12 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
             *  query as consumeFrom may run several times on fragment start due to state updates.
             * */
             if (it.url != it.query) firstUpdate = false
-            binding.awesomeBar.visibility = if (shouldShowAwesomebar(it)) View.VISIBLE else View.INVISIBLE
+            val showSuggestions = shouldShowAwesomebar(it)
+            binding.awesomeBar.visibility = if (showSuggestions) View.VISIBLE else View.INVISIBLE
             updateClipboardSuggestion(it)
             updateSearchEngineButton(it)
             toolbarView.update(it)
-            awesomeBarView.update(requireContext(), it)
+            awesomeBarView.update(requireContext(), it, showSuggestions)
         }
     }
 

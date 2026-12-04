@@ -8,22 +8,26 @@
   let lastSample = "";
   let lastSent = 0;
   const played = new WeakMap();
+  const observedRoots = new WeakSet();
+  const encryptedMedia = new WeakSet();
   const documentKey = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
   let playerCount = 0;
-  let selectedPlayer;
+  let players = new Map();
+  let qualitySwitch;
 
-  function sample(media, encrypted = false) {
+  function sample(media) {
     return {src: (media.currentSrc || media.src || "").slice(0, 4097),
       audio: media.localName === "audio", playing: !media.paused && !media.ended,
       ready: media.readyState > 0 && !media.error && Boolean(media.currentSrc),
       duration: Number.isFinite(media.duration) && media.duration > 0 ? Math.min(media.duration, 86400) : 0,
-      encrypted: encrypted || Boolean(media.mediaKeys)};
+      encrypted: encryptedMedia.has(media) || Boolean(media.mediaKeys)};
   }
 
   function report(event) {
     if (!event.isTrusted || !(event.target instanceof HTMLMediaElement)) return;
     if (event.type === "playing") played.set(event.target, Date.now());
-    const current = sample(event.target, event.type === "encrypted");
+    if (event.type === "encrypted") encryptedMedia.add(event.target);
+    const current = sample(event.target);
     const key = JSON.stringify(current);
     const now = Date.now();
     if (!current.encrypted && (key === lastSample || now - lastSent < 120)) return;
@@ -35,42 +39,187 @@
   function state(media, id) {
     return {id, playing: !media.paused && !media.ended, video: media.localName === "video",
       playedAt: played.get(media) || 0, rate: media.playbackRate, seekable: media.seekable.length > 0,
-      position: media.currentTime, duration: Number.isFinite(media.duration) ? media.duration : null};
+      position: media.currentTime, duration: Number.isFinite(media.duration) ? media.duration : null,
+      quality: media.videoHeight, qualities: [...qualitySources(media).keys()].sort((first, second) => second - first)};
   }
 
-  function findPlayer() {
-    const candidates = Array.from(document.querySelectorAll("video, audio"))
-      .filter(media => media.readyState > 0 && !media.error && (media.currentSrc || media.srcObject));
-    candidates.sort((first, second) => {
-      const left = state(first, "");
-      const right = state(second, "");
-      return Number(right.playing) - Number(left.playing) || right.playedAt - left.playedAt ||
-        Number(right.video) - Number(left.video);
-    });
-    const media = candidates[0];
-    if (!media) return null;
-    selectedPlayer = {media, id: `${documentKey}:${++playerCount}`, url: location.href,
+  function publicMediaUrl(value) {
+    try {
+      const url = new URL(value);
+      return /^https?:$/.test(url.protocol) && !url.username && !url.password && url.href.length <= 4096 ? url : null;
+    } catch (_) { return null; }
+  }
+
+  function qualitySources(media) {
+    const choices = new Map();
+    const urls = new Set();
+    const current = publicMediaUrl(media.currentSrc);
+    if (media.localName !== "video" || media.srcObject || !current || sample(media).encrypted) return choices;
+    for (const source of Array.from(media.children).slice(0, 24)) {
+      if (source.localName !== "source" || source.media || (source.type && !media.canPlayType(source.type))) continue;
+      const label = /^(\d{3,4})p?$/.exec((source.dataset.quality || '').trim());
+      const url = publicMediaUrl(source.src);
+      if (!label || !url || url.origin !== current.origin) continue;
+      const height = Number(label[1]);
+      if (height >= 144 && height <= 4320 && !choices.has(height) && !urls.has(url.href) && choices.size < 8) {
+        choices.set(height, url.href);
+        urls.add(url.href);
+      }
+    }
+    if (choices.size < 2 || ![...choices.values()].includes(current.href)) choices.clear();
+    return choices;
+  }
+
+  function switchQuality(target, source) {
+    const media = target.media;
+    const time = media.currentTime;
+    const resume = !media.paused && !media.ended;
+    const rate = media.playbackRate;
+    const operation = {target, source, outcome: "qualityPending", replacement: null, finish: null};
+    const finish = (outcome, replacement = null) => {
+      clearTimeout(timeout);
+      media.removeEventListener("loadedmetadata", loaded);
+      media.removeEventListener("error", failed);
+      operation.outcome = outcome;
+      operation.replacement = replacement;
+    };
+    const failed = event => { if (event.isTrusted) finish("qualityFailed"); };
+    const loaded = event => {
+      if (!event.isTrusted || operation.outcome !== "qualityPending") return;
+      if (!isQualityTargetCurrent(operation) || media.currentSrc !== source || media.readyState === 0) {
+        finish("qualityFailed");
+        return;
+      }
+      try {
+        media.playbackRate = rate;
+        if (Number.isFinite(media.duration) && time > 0) media.currentTime = Math.min(time, media.duration);
+        if (resume) media.play().catch(() => {});
+        else if (!media.paused) media.pause();
+      } catch (_) {}
+      const replacement = rememberPlayer(media);
+      players.set(replacement.id, replacement);
+      finish(null, replacement);
+    };
+    const timeout = setTimeout(() => finish("qualityFailed"), 8_000);
+    operation.finish = finish;
+    qualitySwitch = operation;
+    forgetPlayer(target);
+    media.addEventListener("loadedmetadata", loaded);
+    media.addEventListener("error", failed);
+    try { media.src = source; } catch (_) { finish("qualityFailed"); }
+    return {error: operation.outcome};
+  }
+
+  function isQualityTargetCurrent({target, source}) {
+    const media = target.media;
+    return target.url === location.href && media.isConnected && media.ownerDocument === document &&
+      media.getRootNode() === target.root && !media.srcObject && media.src === source && !sample(media).encrypted;
+  }
+
+  function qualityStatus(playerId) {
+    const operation = qualitySwitch;
+    if (!operation || operation.target.id !== playerId) return {error: "changed"};
+    if (!isQualityTargetCurrent(operation)) {
+      if (operation.outcome === "qualityPending") operation.finish("changed");
+      return {error: "changed"};
+    }
+    if (operation.outcome) return {error: operation.outcome};
+    const player = operation.replacement;
+    if (!matchesPlayer(player)) return {error: "changed"};
+    return {player: state(player.media, player.id), previousPlayerId: playerId};
+  }
+
+  function rememberPlayer(media) {
+    media.addEventListener("emptied", onPlayerEmptied);
+    return {media, root: media.getRootNode(), id: `${documentKey}:${++playerCount}`, url: location.href,
       source: media.currentSrc, stream: media.srcObject};
-    return state(media, selectedPlayer.id);
+  }
+
+  function forgetPlayer(target) {
+    target.media.removeEventListener("emptied", onPlayerEmptied);
+    players.delete(target.id);
+  }
+
+  function onPlayerEmptied(event) {
+    if (!event.isTrusted) return;
+    for (const target of players.values()) {
+      if (target.media === event.target) forgetPlayer(target);
+    }
+  }
+
+  function matchesPlayer(target) {
+    return players.get(target.id) === target && target.url === location.href && target.media.isConnected &&
+      target.media.ownerDocument === document && target.media.getRootNode() === target.root &&
+      target.media.readyState > 0 && !target.media.error &&
+      target.media.currentSrc === target.source && target.media.srcObject === target.stream;
+  }
+
+  function findPlayers() {
+    const candidates = [];
+    for (const root of mediaRoots()) {
+      for (const media of root.querySelectorAll("video, audio")) {
+        if (qualitySwitch?.outcome === "qualityPending" && qualitySwitch.target.media === media) continue;
+        if (media.isConnected && media.readyState > 0 && !media.error && (media.currentSrc || media.srcObject)) {
+          candidates.push(media);
+        }
+      }
+    }
+    candidates.sort((first, second) => {
+      return Number(!second.paused && !second.ended) - Number(!first.paused && !first.ended) ||
+        (played.get(second) || 0) - (played.get(first) || 0) ||
+        Number(second.localName === "video") - Number(first.localName === "video");
+    });
+    const previous = new Map(Array.from(players.values(), target => [target.media, target]));
+    const next = new Map();
+    for (const media of candidates.slice(0, 8)) {
+      let target = previous.get(media);
+      if (!target || !matchesPlayer(target)) {
+        if (target) forgetPlayer(target);
+        target = rememberPlayer(media);
+      }
+      next.set(target.id, target);
+    }
+    for (const target of players.values()) {
+      if (!next.has(target.id)) forgetPlayer(target);
+    }
+    players = next;
+    return Array.from(players.values(), target => state(target.media, target.id));
   }
 
   async function controlPlayer(message) {
-    const target = selectedPlayer;
-    if (!target || target.id !== message.playerId || target.url !== location.href ||
-        !target.media.isConnected || target.media.currentSrc !== target.source ||
-        target.media.srcObject !== target.stream) return {error: "changed"};
+    if (message.command === "qualityStatus") return qualityStatus(message.playerId);
+    const target = players.get(message.playerId);
+    if (!target || !matchesPlayer(target)) return {error: "changed"};
     const media = target.media;
     try {
-      if (message.command === "play") {
+      if (message.command === "status") {
+        return {player: state(media, target.id)};
+      } else if (message.command === "downloadSource") {
+        const url = media.localName === "video" && !media.srcObject && !sample(media).encrypted && publicMediaUrl(media.currentSrc);
+        if (!url) return {player: state(media, target.id), error: "downloadUnavailable"};
+        url.hash = "";
+        return {player: state(media, target.id), downloadUrl: url.href};
+      } else if (message.command === "quality") {
+        const source = qualitySources(media).get(message.value);
+        if (!source || qualitySwitch?.outcome === "qualityPending") return {error: "unsupported", player: state(media, target.id)};
+        if (source === media.currentSrc) return {player: state(media, target.id)};
+        return switchQuality(target, source);
+      } else if (message.command === "play") {
         if (media.paused || media.ended) await media.play();
       } else if (message.command === "pause") {
         if (!media.paused) media.pause();
       } else if (message.command === "rate" && [0.75, 1, 1.25, 1.5, 2].includes(message.value)) {
         media.playbackRate = message.value;
-      } else if (message.command === "seek" && [-10, 10].includes(message.value)) {
+      } else if (message.command === "seek" || message.command === "seekFraction") {
+        const absolute = message.command === "seekFraction";
+        const duration = media.duration;
+        if (absolute ? !Number.isFinite(message.value) || message.value < 0 || message.value > 1 ||
+            !Number.isFinite(duration) || duration <= 0 : ![-10, 10].includes(message.value)) {
+          return {error: "unsupported", player: state(media, target.id)};
+        }
         const timeline = media.seekable;
         if (!timeline.length) return {error: "unsupported", player: state(media, target.id)};
-        const desired = media.currentTime + message.value;
+        const desired = absolute ? duration * message.value : media.currentTime + message.value;
         let nearest = timeline.start(0);
         for (let index = 0; index < timeline.length; index++) {
           const point = Math.min(timeline.end(index), Math.max(timeline.start(index), desired));
@@ -80,28 +229,62 @@
       } else {
         return {error: "unsupported", player: state(media, target.id)};
       }
-      return {player: state(media, target.id)};
+      return matchesPlayer(target) ? {player: state(media, target.id)} : {error: "changed"};
     } catch (_) {
-      return {error: "unsupported", player: state(media, target.id)};
+      return matchesPlayer(target) ? {error: "unsupported", player: state(media, target.id)} : {error: "changed"};
+    }
+  }
+
+  function* mediaRoots() {
+    const roots = [document];
+    let remaining = 2500;
+    yield document;
+    for (const root of roots) {
+      if (remaining === 0 || roots.length >= 24) break;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      while (remaining > 0 && roots.length < 24) {
+        const host = walker.nextNode();
+        if (!host) break;
+        remaining--;
+        const shadow = host.shadowRoot;
+        if (!shadow) continue;
+        roots.push(shadow);
+        if (!observedRoots.has(shadow)) {
+          observedRoots.add(shadow);
+          shadow.addEventListener("encrypted", report, true);
+        }
+        yield shadow;
+      }
     }
   }
 
   function mediaSamples() {
-    const samples = [];
-    for (const media of document.querySelectorAll("video, audio")) {
-      if (samples.length >= 24) break;
-      samples.push(sample(media));
+    const playing = [];
+    const ready = [];
+    const other = [];
+    for (const root of mediaRoots()) {
+      for (const media of root.querySelectorAll("video, audio")) {
+        const current = sample(media);
+        if (current.encrypted) return [current];
+        if (!current.src && !current.playing) continue;
+        const bucket = current.playing ? playing : current.ready ? ready : other;
+        if (bucket.length < 24) bucket.push(current);
+      }
     }
-    return samples;
+    return [...playing, ...ready, ...other].slice(0, 24);
   }
 
   browser.runtime.onMessage.addListener(message => {
     if (message?.kind === "queryMediaSamples") return Promise.resolve({url: location.href, samples: mediaSamples()});
-    if (message?.kind === "queryPlayer") return Promise.resolve(findPlayer());
+    if (message?.kind === "queryPlayers") return Promise.resolve(findPlayers());
     if (message?.kind === "controlPlayer") return controlPlayer(message);
     return undefined;
   });
-  addEventListener("pagehide", () => { selectedPlayer = undefined; });
+  addEventListener("pagehide", () => {
+    if (qualitySwitch?.outcome === "qualityPending") qualitySwitch.finish("changed");
+    qualitySwitch = undefined;
+    for (const target of players.values()) forgetPlayer(target);
+  });
   for (const event of ["loadedmetadata", "playing", "encrypted"]) addEventListener(event, report, true);
   if (!topFrame) return;
 

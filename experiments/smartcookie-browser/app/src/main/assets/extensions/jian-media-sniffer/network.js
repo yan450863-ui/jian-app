@@ -127,7 +127,8 @@
     const score = baseRank[originalKind] + (maxAuthority > 1 ? 10 : 0) + (playerConfirmed ? 22 : 0) +
       (duration >= 60 ? 12 : 0) - (advert ? 55 : 0);
     const directory = isManifest(kind) ? new URL(".", url).href : "";
-    putCandidate(page, {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, advert, score});
+    const candidate = {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, advert, score};
+    putCandidate(page, candidate);
     if (directory) {
       for (const item of page.media.values()) {
         if (!item.playerConfirmed && item.fragmentHint && !isManifest(item.kind) && item.url.startsWith(directory)) {
@@ -135,7 +136,7 @@
         }
       }
     }
-    return inPlayer && player.playing ? key : undefined;
+    return inPlayer && player.playing ? candidate : undefined;
   }
 
   browser.webNavigation.onBeforeNavigate.addListener(event => {
@@ -193,28 +194,29 @@
   async function queryPlayback(tabId, page) {
     const frameIds = [0, ...(await childFrames(tabId)).map(frame => frame.frameId)];
     const players = await Promise.all(frameIds.map(async frameId => {
-      if (pages.get(tabId) !== page) return null;
+      if (pages.get(tabId) !== page) return [];
       try {
-        const player = await browser.tabs.sendMessage(tabId, {kind: "queryPlayer"}, {frameId});
-        return player?.id ? {...player, frameId: String(frameId)} : null;
-      } catch (_) { return null; }
+        const reply = await browser.tabs.sendMessage(tabId, {kind: "queryPlayers"}, {frameId});
+        return Array.isArray(reply) ? reply.slice(0, 8).filter(player => player?.id)
+          .map(player => ({...player, frameId: String(frameId)})) : [];
+      } catch (_) { return []; }
     }));
     if (pages.get(tabId) !== page) return {error: "changed"};
-    const candidates = players.filter(Boolean).sort((first, second) =>
+    const candidates = players.flat().sort((first, second) =>
       Number(second.playing) - Number(first.playing) || second.playedAt - first.playedAt ||
       Number(second.video) - Number(first.video));
-    return candidates.length ? {player: candidates[0]} : {error: "empty"};
+    return candidates.length ? {players: candidates.slice(0, 8)} : {error: "empty"};
   }
 
   async function snapshot(tabId, page, samples) {
-    const playing = new Set();
+    const playing = new Map();
     let hasPlayback = false;
     function record(items) {
       if (!Array.isArray(items)) return;
       for (const sample of items.slice(0, 24)) {
         if (sample?.playing === true) hasPlayback = true;
         const active = note(page, sample);
-        if (active) playing.add(active);
+        if (active) playing.set(active.url, active);
       }
     }
     record(samples);
@@ -236,10 +238,17 @@
       clearTimeout(timer);
     }
     if (pages.get(tabId) !== page) return null;
+    const candidates = new Map(page.media);
+    if (!page.protected) {
+      for (const [url, item] of playing) {
+        if (!item.advert && item.kind !== "Segment" && !candidates.has(url) &&
+            !page.pieces.has(url) && !page.rejected.has(url)) candidates.set(url, item);
+      }
+    }
     const activeMedia = item => Number(!item.advert && playing.has(item.url));
     const recentScore = item => item.score + (playing.has(item.url) ? 40 : 0);
     const serialize = ({url, kind}) => ({url, kind, playing: playing.has(url)});
-    const media = [...page.media.values()].sort((first, second) =>
+    const media = [...candidates.values()].sort((first, second) =>
       activeMedia(second) - activeMedia(first) || recentScore(second) - recentScore(first));
     const pieces = [...page.pieces.values()].reverse().slice(0, 8);
     return {media: media.slice(0, 20).map(serialize), pieces: pieces.map(serialize), blob: page.blob,
@@ -255,6 +264,8 @@
     try {
       const result = await browser.tabs.sendMessage(tabId, {kind: "controlPlayer", playerId, command, value}, {frameId});
       if (pages.get(tabId) !== page || !result) return {error: "changed"};
+      if (command === "downloadSource" && page.protected) return {error: "downloadUnavailable",
+        player: result.player ? {...result.player, frameId: message.frameId} : null};
       return result.player ? {...result, player: {...result.player, frameId: message.frameId}} : result;
     } catch (_) { return {error: "changed"}; }
   }

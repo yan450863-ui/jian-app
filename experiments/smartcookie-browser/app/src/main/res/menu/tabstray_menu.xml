@@ -2,23 +2,47 @@
 <menu xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:android="http://schemas.android.com/apk/res/android">
     <item
+        android:id="@+id/newTab"
+        android:icon="@drawable/mozac_ic_tab_new_24"
+        android:title="@string/jian_tabs_new_tab"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/privateModeSwitch"
+        android:title="@string/jian_tabs_show_private"
+        app:actionLayout="@layout/jian_tab_private_switch"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/searchTabs"
         android:icon="@drawable/mozac_ic_search_24"
         android:title="@string/jian_tabs_search"
         app:iconTint="?android:attr/textColorPrimary"
         app:showAsAction="always" />
     <item
+        android:id="@+id/changeTabLayout"
+        android:title="@string/jian_tabs_switch_to_grid"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/removeTabs"
-        android:icon="@drawable/mozac_ic_delete_24"
         android:title="@string/jian_tabs_close"
-        app:iconTint="?android:attr/textColorPrimary"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/selectTabsToClose"
+        android:title="@string/jian_tabs_select_to_close"
+        app:showAsAction="never" />
     <item
         android:id="@+id/sortTabs"
         android:title="@string/jian_tabs_sort"
         app:showAsAction="never" />
     <item
+        android:id="@+id/keepAliveTabs"
+        android:title="@string/jian_tabs_keep_alive"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/recentlyClosedTabs"
         android:title="@string/jian_tabs_recent"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/dismissTabs"
+        android:title="@string/jian_tabs_dismiss"
         app:showAsAction="never" />
 </menu>

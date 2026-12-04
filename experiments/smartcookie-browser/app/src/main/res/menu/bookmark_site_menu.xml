@@ -14,6 +14,11 @@
         android:title="@string/open_bg" />
 
     <item
+        android:id="@+id/showBookmarkFolder"
+        android:title="@string/jian_bookmarks_show_folder"
+        android:visible="false" />
+
+    <item
         android:id="@+id/addShortcut"
         android:title="@string/jian_browser_quick_access" />
 

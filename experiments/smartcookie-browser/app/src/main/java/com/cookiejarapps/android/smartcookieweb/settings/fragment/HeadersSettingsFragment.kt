@@ -2,6 +2,16 @@ package com.cookiejarapps.android.smartcookieweb.settings.fragment
 
 import android.content.Context
 import android.os.Bundle
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.appcompat.widget.SearchView
+import androidx.core.view.MenuProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
@@ -14,6 +24,13 @@ import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadsActivity
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 
 class SettingsFragment : PreferenceFragmentCompat() {
+    private var query = ""
+    private var expanded = false
+    private lateinit var sections: Map<PreferenceCategory, List<Preference>>
+    private lateinit var quickSettings: PreferenceCategory
+    private lateinit var empty: Preference
+    private lateinit var aliases: Map<String, String>
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.preferences_headers, rootKey)
         val settings = requireActivity() as SettingsActivity
@@ -44,6 +61,146 @@ class SettingsFragment : PreferenceFragmentCompat() {
         headerIcon("header_backup", R.drawable.ic_settings_import_export, Tone.Library)
         headerIcon("header_advanced", R.drawable.ic_settings_advanced, Tone.System)
         headerIcon("header_about", R.drawable.ic_settings_about, Tone.Reading)
+
+        sections = (0 until preferenceScreen.preferenceCount).mapNotNull {
+            (preferenceScreen.getPreference(it) as? PreferenceCategory)?.takeIf { category -> category.isVisible }
+        }.associateWith { category ->
+            (0 until category.preferenceCount).map(category::getPreference).filter { it.isVisible }
+        }
+        quickSettings = PreferenceCategory(requireContext()).apply {
+            order = Int.MIN_VALUE
+            setTitle(R.string.jian_settings_quick_results)
+        }
+        preferenceScreen.addPreference(quickSettings)
+        addQuickSetting("quick_translation", R.string.jian_translation_target, "jian_translation_target",
+            R.drawable.jian_chrome_translate, Tone.Reading)
+        addQuickSetting("quick_engine", R.string.jian_search_choose_default_engine, getString(R.string.key_search_engine),
+            R.drawable.jian_chrome_search, Tone.System)
+        empty = Preference(requireContext()).apply {
+            setTitle(R.string.jian_settings_no_results)
+            isSelectable = false
+            isPersistent = false
+        }
+        preferenceScreen.addPreference(empty)
+        aliases = mapOf(
+            "header_ad_blocking" to getString(R.string.jian_settings_ad_terms),
+            "header_scripts" to getString(R.string.jian_settings_script_terms),
+            "header_bookmarks" to getString(R.string.jian_settings_bookmark_terms),
+            "quick_translation" to getString(R.string.jian_settings_translation_terms),
+            "quick_engine" to getString(R.string.jian_settings_engine_terms),
+        )
+        expanded = !privateMode && savedInstanceState?.getBoolean(SEARCH_EXPANDED) == true
+        query = if (expanded) savedInstanceState?.getString(SEARCH_QUERY).orEmpty() else ""
+        applyQuery()
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val settings = requireActivity() as SettingsActivity
+        val owner = viewLifecycleOwner
+        settings.addMenuProvider(object : MenuProvider {
+            override fun onCreateMenu(menu: Menu, inflater: MenuInflater) {
+                inflater.inflate(R.menu.jian_settings_search, menu)
+                val item = menu.findItem(R.id.jian_settings_search)
+                val input = item.actionView as SearchView
+                input.queryHint = getString(R.string.jian_settings_search)
+                input.setSaveFromParentEnabled(false)
+                input.findViewById<SearchView.SearchAutoComplete>(androidx.appcompat.R.id.search_src_text).apply {
+                    isSaveEnabled = false
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                    if (settings.privateMode) imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                }
+                item.setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+                    override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+                        expanded = true
+                        return true
+                    }
+
+                    override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            expanded = false
+                            updateQuery("")
+                        }
+                        return true
+                    }
+                })
+                if (expanded) {
+                    item.expandActionView()
+                    input.setQuery(query, false)
+                    input.clearFocus()
+                }
+                input.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+                    override fun onQueryTextChange(text: String?): Boolean {
+                        if (expanded && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            updateQuery(text.orEmpty())
+                        }
+                        return true
+                    }
+
+                    override fun onQueryTextSubmit(text: String?): Boolean {
+                        input.clearFocus()
+                        hideSearchKeyboard()
+                        return true
+                    }
+                })
+            }
+
+            override fun onMenuItemSelected(item: MenuItem): Boolean = false
+        }, owner, Lifecycle.State.RESUMED)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!(requireActivity() as SettingsActivity).privateMode) {
+            outState.putBoolean(SEARCH_EXPANDED, expanded)
+            outState.putString(SEARCH_QUERY, query)
+        }
+    }
+
+    override fun onPreferenceTreeClick(preference: Preference): Boolean {
+        if (preference.fragment != null) hideSearchKeyboard()
+        return super.onPreferenceTreeClick(preference)
+    }
+
+    private fun hideSearchKeyboard() {
+        val root = view ?: return
+        WindowCompat.getInsetsController(requireActivity().window, root).hide(WindowInsetsCompat.Type.ime())
+    }
+
+    private fun updateQuery(value: String) {
+        if (query == value) return
+        query = value
+        applyQuery()
+        if (view != null) listView.scrollToPosition(0)
+    }
+
+    private fun applyQuery() {
+        val matches = settingsSearchMatcher(query)
+        for ((category, entries) in sections) {
+            for (entry in entries) {
+                entry.isVisible = matches(listOf(entry.title, entry.summary, category.title, aliases[entry.key]))
+            }
+            category.isVisible = entries.any { it.isVisible }
+        }
+        val quickEntries = (0 until quickSettings.preferenceCount).map(quickSettings::getPreference)
+        for (entry in quickEntries) {
+            entry.isVisible = query.isNotBlank() && matches(listOf(entry.title, aliases[entry.key]))
+        }
+        quickSettings.isVisible = quickEntries.any { it.isVisible }
+        empty.isVisible = !quickSettings.isVisible && sections.keys.none { it.isVisible }
+    }
+
+    private fun addQuickSetting(key: String, title: Int, target: String, drawable: Int, tone: Tone) {
+        val preference = Preference(requireContext()).apply {
+            this.key = key
+            setTitle(title)
+            setSummary(R.string.settings_general)
+            fragment = GeneralSettingsFragment::class.java.name
+            extras.putString(GeneralSettingsFragment.EXTRA_SETTING_KEY, target)
+            isPersistent = false
+        }
+        quickSettings.addPreference(preference)
+        headerIcon(key, drawable, tone)
     }
 
     private fun headerAction(key: String, drawable: Int, tone: Tone, visible: Boolean = true, open: (Context) -> Unit) {
@@ -52,6 +209,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         if (!visible) return
         headerIcon(key, drawable, tone)
         preference.setOnPreferenceClickListener {
+            hideSearchKeyboard()
             open(it.context)
             true
         }
@@ -65,4 +223,16 @@ class SettingsFragment : PreferenceFragmentCompat() {
             setLayerSize(0, size, size)
         }
     }
+
+    private companion object {
+        const val SEARCH_EXPANDED = "settings_search_expanded"
+        const val SEARCH_QUERY = "settings_search_query"
+    }
+}
+
+private val settingsSearchWhitespace = Regex("[\\s\\p{Z}]+")
+
+internal fun settingsSearchMatcher(query: String): (List<CharSequence?>) -> Boolean {
+    val terms = query.split(settingsSearchWhitespace).filter(String::isNotEmpty)
+    return { fields -> terms.all { term -> fields.any { it?.contains(term, ignoreCase = true) == true } } }
 }

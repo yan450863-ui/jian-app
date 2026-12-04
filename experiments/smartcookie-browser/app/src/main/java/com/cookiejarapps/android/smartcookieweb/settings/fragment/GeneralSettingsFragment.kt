@@ -5,6 +5,7 @@ import android.content.DialogInterface
 import android.os.Bundle
 import android.text.InputType
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.EditText
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
@@ -24,6 +25,15 @@ import androidx.appcompat.app.AlertDialog as MaterialDialog
 class GeneralSettingsFragment : BaseSettingsFragment() {
     private var translationPicker: MaterialDialog? = null
     private var searchEngineDialog: MaterialDialog? = null
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (savedInstanceState == null) arguments?.getString(EXTRA_SETTING_KEY)?.let { scrollToPreference(it) }
+    }
+
+    internal companion object {
+        const val EXTRA_SETTING_KEY = "jian_setting_key"
+    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, s: String?) {
         addPreferencesFromResource(R.xml.preferences_general)

@@ -49,9 +49,13 @@ class BrowserApp : Application() {
         components.engine.warmUp()
         components.offlineCapture.start(components.engine, components.store)
         components.mediaSniffer.start(components.engine, components.store)
+        if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.start(components.engine, components.store)
         val preferences = UserPreferences(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(
-            BackgroundTabSleep(components.store, components.applicationScope) { preferences.backgroundTabSleep },
+            BackgroundTabSleep(components.store, components.applicationScope, components.tabKeepAlive,
+                { if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.taskTab.value else null }) {
+                preferences.backgroundTabSleep
+            },
         )
         restoreBrowserState()
 

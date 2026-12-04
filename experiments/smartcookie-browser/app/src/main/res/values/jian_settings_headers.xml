@@ -11,4 +11,12 @@
     <string name="jian_header_privacy_summary">@string/settings_privacy_and_security_explain</string>
     <string name="jian_header_backup_summary">@string/settings_import_and_export_explain</string>
     <string name="jian_header_advanced_summary">@string/settings_advanced_explain</string>
+    <string name="jian_settings_search">Search settings</string>
+    <string name="jian_settings_quick_results">Settings</string>
+    <string name="jian_settings_no_results">No matching settings</string>
+    <string name="jian_settings_ad_terms">ads blocking rules uBlock</string>
+    <string name="jian_settings_script_terms">scripts userscripts Tampermonkey</string>
+    <string name="jian_settings_bookmark_terms">bookmark management favorites</string>
+    <string name="jian_settings_translation_terms">translation translate target language</string>
+    <string name="jian_settings_engine_terms">Bing default engine</string>
 </resources>

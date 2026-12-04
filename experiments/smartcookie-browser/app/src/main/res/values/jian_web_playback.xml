@@ -21,4 +21,19 @@
     <string name="jian_playback_rate">播放速度 · %1$s</string>
     <string name="jian_playback_rate_value">%1$s×</string>
     <string name="jian_playback_position">%1$s / %2$s</string>
+    <string name="jian_playback_timeline">播放进度</string>
+    <string name="jian_playback_choose_player">选择播放器</string>
+    <string name="jian_playback_switch_player">切换播放器 · %1$s</string>
+    <string name="jian_playback_video_target">视频 %1$d</string>
+    <string name="jian_playback_audio_target">音频 %1$d</string>
+    <string name="jian_playback_target_duration">%1$s · %2$s</string>
+    <string name="jian_playback_pip">小窗播放</string>
+    <string name="jian_playback_pip_unavailable">暂时无法进入小窗播放</string>
+    <string name="jian_playback_quality">清晰度</string>
+    <string name="jian_playback_quality_value">清晰度 · %1$dp</string>
+    <string name="jian_playback_resolution">%1$dp</string>
+    <string name="jian_playback_quality_pending">正在切换清晰度…</string>
+    <string name="jian_playback_quality_failed">未能确认新清晰度，请刷新状态</string>
+    <string name="jian_playback_download">下载视频</string>
+    <string name="jian_playback_download_missing">当前视频没有可下载的链接</string>
 </resources>

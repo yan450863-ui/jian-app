@@ -9,6 +9,10 @@
     <string name="jian_sniffer_protected">检测到受保护的媒体，不显示地址。</string>
     <string name="jian_sniffer_blob">检测到网页内播放器，未找到可复制的链接。</string>
     <string name="jian_sniffer_playing_no_link">检测到正在播放，暂未找到可用链接。</string>
+    <string name="jian_sniffer_playing_only_segments">检测到播放，但只找到分片。</string>
+    <plurals name="jian_sniffer_playing_other_results">
+        <item quantity="other">找到 %1$d 个资源，未确认当前播放的地址。</item>
+    </plurals>
     <plurals name="jian_sniffer_results">
         <item quantity="other">找到 %1$d 个媒体资源</item>
     </plurals>
@@ -25,9 +29,11 @@
     <string name="jian_sniffer_download_failed">无法打开简下载器。</string>
     <string name="jian_sniffer_local_failed">无法加入浏览器下载，请重试。</string>
     <string name="jian_sniffer_download_queued">已加入浏览器下载</string>
+    <string name="jian_sniffer_download_named">在浏览器下载：%1$s</string>
     <string name="jian_sniffer_download_checking">正在核对媒体资源…</string>
     <string name="jian_sniffer_check_failed">暂时无法核对媒体资源，请重试。</string>
     <string name="jian_sniffer_result_changed">此资源已变化，请返回结果重新选择。</string>
+    <string name="jian_sniffer_row_changed">资源已变化，请重新选择。</string>
     <string name="jian_sniffer_hls">M3U8</string>
     <string name="jian_sniffer_dash">MPD</string>
     <string name="jian_sniffer_video">视频</string>

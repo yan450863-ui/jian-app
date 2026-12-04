@@ -7,6 +7,9 @@ import mozilla.components.concept.fetch.Response
 
 internal fun DownloadState.isHttpTransfer() = isHttpDownloadUrl(url)
 
+internal fun DownloadState.Status.canCancelFromQueue() =
+    this == DownloadState.Status.DOWNLOADING || this == DownloadState.Status.PAUSED
+
 internal fun isHttpDownloadUrl(url: String): Boolean =
     url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
 

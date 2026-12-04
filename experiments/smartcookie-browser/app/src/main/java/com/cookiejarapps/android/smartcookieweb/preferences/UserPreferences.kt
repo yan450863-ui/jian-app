@@ -45,6 +45,14 @@ class UserPreferences(appContext: Context): PreferencesHolder {
     var stackFromBottom by booleanPreference(STACK_FROM_BOTTOM, false)
     var showTabsInGrid by booleanPreference(SHOW_TABS_IN_GRID, false)
     var backgroundTabSleep by booleanPreference("jian_background_tab_sleep", false)
+    internal var keepAliveTabIds: Set<String>
+        get() = preferences.getStringSet("jian_keep_alive_tab_ids", null)?.toSet().orEmpty()
+        set(ids) {
+            val editor = preferences.edit()
+            if (ids.isEmpty()) editor.remove("jian_keep_alive_tab_ids") else editor.putStringSet("jian_keep_alive_tab_ids", ids)
+            editor.apply()
+        }
+    var saveSitePasswords by booleanPreference("jian_save_site_passwords", false)
     var swipeToRefresh by booleanPreference(SWIPE_TO_REFRESH, true)
     var remoteDebugging by booleanPreference(REMOTE_DEBUGGING, false)
     var promptExternalDownloader by booleanPreference(PROMPT_EXTERNAL_DOWNLOADER, false)
