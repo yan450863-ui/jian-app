@@ -21,11 +21,19 @@ public final class AutomationClient {
 
     public static void launch(Activity activity, Intent request, int requestCode, byte[] trustedHostCertificate) throws Exception {
         AutomationCodec.decode(request);
-        verifyHost(activity, trustedHostCertificate);
-        android.content.pm.PackageManager pm = activity.getPackageManager();
-        ActivityInfo endpoint = pm.getActivityInfo(new ComponentName(Protocol.HOST_PACKAGE, AutomationProtocol.COMPONENT), 0);
-        if (!endpoint.exported || !endpoint.enabled || !endpoint.applicationInfo.enabled) throw new SecurityException("Host endpoint unavailable");
+        verifyGateway(activity, trustedHostCertificate);
         activity.startActivityForResult(request, requestCode);
+    }
+
+    /** Checks the trusted host and user-authorization endpoint without opening a screen. */
+    public static void verifyGateway(Context context, byte[] trustedHostCertificate) throws Exception {
+        verifyHost(context, trustedHostCertificate);
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        ActivityInfo endpoint = pm.getActivityInfo(new ComponentName(Protocol.HOST_PACKAGE, AutomationProtocol.COMPONENT), 0);
+        if (!endpoint.exported || !endpoint.enabled || endpoint.applicationInfo == null || !endpoint.applicationInfo.enabled
+                || (endpoint.permission != null && !endpoint.permission.isEmpty())) {
+            throw new SecurityException("Host endpoint unavailable");
+        }
     }
 
     static void verifyHost(Context context, byte[] trustedHostCertificate) throws Exception {

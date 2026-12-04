@@ -64,27 +64,24 @@ public final class WirelessAdbActivity extends Activity {
         authorize.setVisibility(View.GONE);
         developerOptions.setVisibility(Build.VERSION.SDK_INT >= 30 ? View.VISIBLE : View.GONE);
         manager.setText("打开 Shizuku");
-        if (Build.VERSION.SDK_INT < 30) {
-            state.setText("无线配对需要 Android 11 或以上。");
-            return;
-        }
         if (!Shizuku.pingBinder()) {
-            state.setText("Shizuku 未连接。请在无线调试中配对，再启动 Shizuku。");
+            state.setText(Build.VERSION.SDK_INT >= 30 ? "Shizuku 未连接。请在无线调试中配对，再启动 Shizuku。"
+                    : "Shizuku 未连接。请使用电脑 ADB 或已授权的 Root 启动 Shizuku。");
             return;
         }
         try {
-            if (Shizuku.isPreV11()) { state.setText("请更新 Shizuku 后重试。"); return; }
+            if (!StorageShizuku.connected()) { state.setText("请使用 Shizuku 13 或以上版本。" ); return; }
             int uid = Shizuku.getUid();
-            if (uid != 2000) { state.setText("当前服务未以 ADB 身份运行。"); return; }
+            String service = uid == 0 ? "Shizuku（Root）" : "Shizuku（ADB）";
             boolean granted = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
             if (granted) {
-                state.setText("ADB 服务已连接，简应用已获授权。");
+                state.setText(service + " 已连接，简应用已获授权。");
                 manager.setText("在 Shizuku 管理或撤销授权");
             } else if (Shizuku.shouldShowRequestPermissionRationale()) {
                 state.setText("简应用未获授权。可在 Shizuku 的应用管理中修改。");
                 manager.setText("在 Shizuku 管理授权");
             } else {
-                state.setText(requesting ? "等待授权确认…" : "ADB 服务已连接，等待授权。");
+                state.setText(requesting ? "等待授权确认…" : service + " 已连接，等待授权。");
                 authorize.setVisibility(View.VISIBLE);
                 authorize.setEnabled(!requesting);
             }
@@ -96,7 +93,7 @@ public final class WirelessAdbActivity extends Activity {
     private void request() {
         if (requesting || !Shizuku.pingBinder()) { refresh(); return; }
         try {
-            if (Shizuku.isPreV11() || Shizuku.getUid() != 2000
+            if (!StorageShizuku.connected()
                     || Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) { refresh(); return; }
             requesting = true;
             Shizuku.requestPermission(REQUEST);

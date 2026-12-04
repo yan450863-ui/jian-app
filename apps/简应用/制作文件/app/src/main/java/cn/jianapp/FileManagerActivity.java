@@ -64,6 +64,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Two independent views of explicitly granted SAF directory trees. */
 public final class FileManagerActivity extends Activity {
     private static final int PICK_ONE = 701, PICK_TWO = 702, PICK_TARGET = 703;
+    private static final String OPEN_PHONE = "openPhone";
     private static final int ADJUST_UP = 0x00010001, ADJUST_DOWN = 0x00010002,
             EXPAND_LOWER = 0x00010003, COLLAPSE_LOWER = 0x00010004;
     private static final int MAX_DEPTH = 64;
@@ -85,9 +86,15 @@ public final class FileManagerActivity extends Activity {
     private FileManagerStore.Control operation;
 
     public static void open(Context context) {
-        Intent intent = new Intent(context, FileManagerActivity.class);
-        if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(intent);
+        StorageLevels.openSystem(context, StorageLevels.ADB);
+    }
+
+    static void openFolders(Activity activity) {
+        activity.startActivity(new Intent(activity, FileManagerActivity.class));
+    }
+
+    static void openPhone(Activity activity) {
+        activity.startActivity(new Intent(activity, FileManagerActivity.class).putExtra(OPEN_PHONE, true));
     }
 
     @Override protected void onCreate(Bundle state) {
@@ -101,10 +108,16 @@ public final class FileManagerActivity extends Activity {
         if (expanded > 0) expandedLowerShare = expanded;
         active = lowerShare > 0 && prefs.getInt("active", 1) == 0 ? 0 : 1;
         build();
+        boolean startOnPhone = getIntent().getBooleanExtra(OPEN_PHONE, false) && StorageLevels.preferPhone(this);
+        getIntent().removeExtra(OPEN_PHONE);
         for (Pane pane : panes) {
             restore(pane);
-            if (pane.location == null && StorageLevels.preferPhone(this)) pane.location = PhoneDirectories.phone();
-            if (PhoneDirectories.local(pane.location) && StorageLevels.mode(this) == StorageLevels.FOLDER) pane.location = null;
+            if (PhoneDirectories.local(pane.location)) pane.location = StorageLevels.mode(this) == StorageLevels.FOLDER
+                    ? null : PhoneDirectories.inPhone(pane.location);
+            if (StorageLevels.preferPhone(this) && (pane.location == null || startOnPhone && pane.index == active)) {
+                pane.location = PhoneDirectories.phone();
+                if (startOnPhone && pane.index == active) pane.query = "";
+            }
             if (pane.location != null) load(pane, pane.location, true, false);
             else showPane(pane);
         }
@@ -157,7 +170,7 @@ public final class FileManagerActivity extends Activity {
         final Rows rows;
         final FileManagerSelection selection = new FileManagerSelection();
         final LinkedHashMap<Uri, Scroll> scrolls = new LinkedHashMap<>();
-        FileManagerStore.Location location;
+        FileManagerStore.Location location, pendingLocation;
         FileManagerStore.Listing listing;
         CancellationSignal signal;
         String query = "", error;
@@ -292,6 +305,7 @@ public final class FileManagerActivity extends Activity {
         rememberScroll(pane);
         if (pane.signal != null) pane.signal.cancel();
         CancellationSignal signal = new CancellationSignal(); pane.signal = signal;
+        pane.pendingLocation = candidate;
         pane.loading = true; pane.error = null;
         if (resetQuery) pane.query = "";
         showPane(pane);
@@ -304,7 +318,7 @@ public final class FileManagerActivity extends Activity {
             FileManagerStore.Listing loaded = result; String message = failure;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || signal != pane.signal || signal.isCanceled()) return;
-                pane.loading = false; pane.signal = null;
+                pane.loading = false; pane.signal = null; pane.pendingLocation = null;
                 if (loaded == null) {
                     pane.error = message == null ? "无法读取此目录。" : message;
                     pane.location = candidate; pane.listing = null; pane.selection.clear();
@@ -492,10 +506,8 @@ public final class FileManagerActivity extends Activity {
         PopupMenu menu = new PopupMenu(dialogContext, anchor);
         menu.getMenu().add(pane.index == 1 ? "上层目录" : "下层目录").setEnabled(false);
         menuItem(menu, "选择文件夹", () -> pick(pane.index == 0 ? PICK_ONE : PICK_TWO, pane.location));
-        int level = StorageLevels.mode(this);
-        menuItem(menu, "手机存储", () -> load(pane, PhoneDirectories.phone(), false, true));
-        menuItem(menu, "系统根目录 /", () -> load(pane, PhoneDirectories.at(new java.io.File("/")), false, true));
-        if (level == StorageLevels.ROOT) menuItem(menu, "使用 Root 只读浏览", () -> StorageLevels.open(this, level));
+        menuItem(menu, "手机存储", () -> { chooseActive(pane.index); StorageLevels.openPhone(this); });
+        menuItem(menu, "系统根目录 /", () -> open(this));
         menuItem(menu, "文件管理权限等级", () -> StorageLevels.choose(this));
         if (pane.location != null && !pane.loading) menuItem(menu, "刷新目录", () -> load(pane, pane.location, true, false));
         if (pane.listing != null && !pane.loading) {
@@ -517,8 +529,8 @@ public final class FileManagerActivity extends Activity {
         if (pane.listing == null) {
             int level = StorageLevels.mode(this);
             if (level == StorageLevels.FOLDER) pick(pane.index == 0 ? PICK_ONE : PICK_TWO, pane.location);
-            else if (level == StorageLevels.PUBLIC) load(pane, PhoneDirectories.phone(), false, true);
-            else StorageLevels.open(this, level);
+            else if (level == StorageLevels.PUBLIC) StorageLevels.openPhone(this);
+            else StorageLevels.openSystem(this, level);
             return;
         }
         dialog().setTitle(pane.index == 1 ? "上层路径" : "下层路径").setMessage(path(pane.listing))
@@ -532,6 +544,24 @@ public final class FileManagerActivity extends Activity {
     }
 
     void showPhone() { load(panes[active], PhoneDirectories.phone(), false, true); }
+
+    void useFolderAccess() {
+        for (Pane pane : panes) {
+            if (PhoneDirectories.local(pane.location) || PhoneDirectories.local(pane.pendingLocation)) {
+                if (pane.signal != null) pane.signal.cancel();
+                pane.signal = null;
+                pane.pendingLocation = pane.location = null;
+                pane.listing = null;
+                pane.loading = false;
+                pane.error = null;
+                pane.query = "";
+                pane.selection.clear();
+                showPane(pane);
+            }
+            renderPathBar(pane);
+        }
+        persist(false);
+    }
 
     private void search() { search(panes[active]); }
 
@@ -574,6 +604,7 @@ public final class FileManagerActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == StorageLevels.REQUEST_PUBLIC) { StorageLevels.publicResult(this); return; }
         if (request != PICK_ONE && request != PICK_TWO && request != PICK_TARGET) return;
         PendingTransfer pending = pendingPicker;
         if (request == PICK_TARGET) pendingPicker = null;
@@ -728,7 +759,7 @@ public final class FileManagerActivity extends Activity {
             return;
         }
         Uri uri = pane.location.document(entry.id);
-        if (PhoneDirectories.local(pane.location)) { openLocal(pane, entry); return; }
+        if (PhoneDirectories.local(pane.location)) { openLocal(entry, false); return; }
         try {
             if (video(entry)) ModuleRegistry.open(this, "player", uri, entry.mime.startsWith("video/") ? entry.mime : "video/*");
             else ViewerEntry.open(this, uri, entry.mime);
@@ -739,11 +770,14 @@ public final class FileManagerActivity extends Activity {
         return entry.mime.startsWith("video/") || entry.name.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|mov|webm|ts|m4v|3gp|avi|mpeg|mpg|flv)$");
     }
 
-    private void openLocal(Pane pane, FileManagerStore.Entry entry) {
+    private void openLocal(FileManagerStore.Entry entry, boolean move) {
         java.io.File f = new java.io.File(entry.id);
         try {
             if (PhoneDirectories.publicFile(f) && "application/octet-stream".equals(entry.mime) && f.canRead()) {
-                startActivity(new Intent(this, IncomingFileActivity.class).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(f))); return;
+                startActivity(new Intent(this, IncomingFileActivity.Internal.class).setAction(Intent.ACTION_VIEW)
+                        .putExtra(IncomingFileActivity.PUBLIC_PATH, f.getPath())
+                        .putExtra(IncomingFileActivity.SHOW_MOVE, move));
+                return;
             }
         } catch (RuntimeException | java.io.IOException ignored) { }
         dialog().setTitle(FileManagerStore.label(entry.name)).setMessage("此文件不支持在此打开。")
@@ -778,7 +812,7 @@ public final class FileManagerActivity extends Activity {
         boolean current = pane.index == active;
         String side = pane.index == 1 ? "上层" : "下层";
         int level = StorageLevels.mode(this);
-        String title = pane.listing == null ? (level == StorageLevels.PUBLIC ? "手机存储" : level == StorageLevels.ROOT ? "系统根目录 /" : "选择文件夹") : path(pane.listing);
+        String title = pane.listing == null ? (level == StorageLevels.PUBLIC ? "手机存储" : level >= StorageLevels.ROOT ? "系统根目录 /" : "选择文件夹") : path(pane.listing);
         if (pane.location != null && pane.error != null) title = PhoneDirectories.local(pane.location) ? FileManagerStore.label(pane.location.id()) : "目录无法读取";
         pane.path.setText(title);
         pane.path.setContentDescription(side + "目录：" + title
@@ -818,7 +852,10 @@ public final class FileManagerActivity extends Activity {
         if (PhoneDirectories.local(source.location)) {
             if (!batch && items.size() == 1) {
                 var item = items.get(0);
-                if (!item.directory()) menuItem(menu, "文件操作", () -> openLocal(panes[sourceIndex], item));
+                if ("application/octet-stream".equals(item.mime)) {
+                    menuItem(menu, "文件操作", () -> openLocal(item, false));
+                    menuItem(menu, "移动到…", () -> openLocal(item, true));
+                }
                 menuItem(menu, "属性", () -> properties(source, item));
             }
             menuItem(menu, "在系统文件夹打开", () -> PhoneDirectories.openSystem(this, PhoneDirectories.hint(new java.io.File(source.location.id()))));
@@ -838,7 +875,9 @@ public final class FileManagerActivity extends Activity {
         if (copy) menuItem(menu, "复制到…", () -> chooseTarget(new PendingTransfer(source, items, FileManagerStore.Action.COPY, sourceIndex, batch)));
         else menu.getMenu().add("所选项暂不支持复制或移动").setEnabled(false);
         if (move) menuItem(menu, "移动到…", () -> chooseTarget(new PendingTransfer(source, items, FileManagerStore.Action.MOVE, sourceIndex, batch)));
-        if (!move && copy) menu.getMenu().add("移动不可用（来源不支持）").setEnabled(false);
+        if (!move && copy && !batch) menuItem(menu, "移动到…", () -> startActivity(new Intent(this, IncomingFileActivity.Internal.class)
+                .setAction(Intent.ACTION_VIEW).setData(source.location.document(items.get(0).id))
+                .putExtra(IncomingFileActivity.SHOW_MOVE, true)));
         if (store.grant(source.location.tree, false)
                 && items.stream().allMatch(item -> !item.supports(FLAG_VIRTUAL_DOCUMENT))) {
             // Capture this menu's source tree and identities, never the later active pane or selection.
@@ -987,6 +1026,7 @@ public final class FileManagerActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (resumedOnce && operation == null && StorageLevels.mode(this) == StorageLevels.FOLDER) useFolderAccess();
         for (Pane pane : panes) renderPathBar(pane);
         if (resumedOnce && operation == null) for (Pane pane : panes) {
             if (pane.location == null && StorageLevels.preferPhone(this)) load(pane, PhoneDirectories.phone(), false, true);

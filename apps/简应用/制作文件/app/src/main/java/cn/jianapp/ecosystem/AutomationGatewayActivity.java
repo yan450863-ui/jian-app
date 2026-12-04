@@ -35,6 +35,9 @@ public final class AutomationGatewayActivity extends Activity {
         submit(() -> {
             caller = AutomationCaller.verify(this);
             AutomationAccess access = new AutomationAccess(this);
+            if (Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(call.capabilityId) && !access.sameSignature(caller)) {
+                finishError("UNAUTHORIZED", "公开附件入口仅供同签名的生态应用使用"); return;
+            }
             if (AutomationProtocol.LIST.equals(call.method)) {
                 if (access.allows(caller, AutomationProtocol.CATALOG_SCOPE)) listTools();
                 else consent("读取工具目录", "读取简应用当前模块及能力说明，不会读取文件内容。", () -> {
@@ -43,8 +46,12 @@ public final class AutomationGatewayActivity extends Activity {
             } else if (AutomationProtocol.AUTHORIZE.equals(call.method)) {
                 Capability capability = findCapability();
                 if (capability == null || capability.specification == null) { finishError("MODULE_NOT_INSTALLED", "该能力尚未接入"); return; }
+                boolean delegatedDownload = cn.jianapp.BuildConfig.PRIVATE_ECOSYSTEM_SIGNING
+                        && Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(call.capabilityId)
+                        && PublicDownloadProvider.DOT.equals(caller.packageName);
                 consent(capability.specification.title, capability.specification.description
-                        + "\n\n授权后可查询或取消本应用发起的任务。每次执行仍须确认具体内容。", () -> submit(() -> {
+                        + (delegatedDownload ? "\n\n授权后，每次在 SugarDot 确认下载，简应用才会在后台下载该公开附件。"
+                                : "\n\n授权后可查询或取消本应用发起的任务。每次执行仍须确认具体内容。"), () -> submit(() -> {
                     fresh(); access.grant(caller, call.capabilityId);
                     finishResult(AutomationCodec.envelope(call.requestId, "OK", "已授权，有效期24小时"), null, true);
                 }));
@@ -105,7 +112,11 @@ public final class AutomationGatewayActivity extends Activity {
     private void listTools() throws Exception {
         fresh();
         Map<String, Object> response = AutomationCodec.envelope(call.requestId, "OK", "");
-        response.put("tools", CapabilityCenter.get(this).describeToolsFromHostUi(this));
+        List<Map<String, Object>> tools = new ArrayList<>(CapabilityCenter.get(this).describeToolsFromHostUi(this));
+        if (!new AutomationAccess(this).sameSignature(caller)) {
+            tools.removeIf(tool -> CapabilityTools.name(Protocol.DOWNLOAD_PUBLIC_ATTACHMENT).equals(tool.get("name")));
+        }
+        response.put("tools", tools);
         finishResult(response, null, true);
     }
 
@@ -219,25 +230,35 @@ public final class AutomationGatewayActivity extends Activity {
     private void finishResult(Map<String, Object> response, String uri, boolean checkIdentity) {
         runOnUiThread(() -> {
             if (delivered || isFinishing() || isDestroyed()) return;
-            try {
-                if (checkIdentity) fresh();
-                if (checkIdentity) {
+            Map<String, Object> body = response;
+            String grantUri = uri;
+            if (checkIdentity) {
+                try {
+                    fresh();
                     String scope = AutomationProtocol.LIST.equals(call.method) ? AutomationProtocol.CATALOG_SCOPE : call.capabilityId;
                     if (!new AutomationAccess(this).allows(caller, scope)) throw new SecurityException();
+                } catch (SecurityException | android.content.pm.PackageManager.NameNotFoundException failure) {
+                    body = AutomationCodec.envelope(call.requestId, "UNAUTHORIZED", "响应授权已失效");
+                    grantUri = null;
+                } catch (Exception failure) {
+                    body = AutomationCodec.envelope(call.requestId, "INTERNAL_ERROR", "无法确认响应授权状态");
+                    grantUri = null;
                 }
-                Intent result = AutomationCodec.result(response, uri);
-                setResult(RESULT_OK, result);
-                if (caller != null && call != null) {
-                    String taskId = null;
-                    if (response.get("task") instanceof Map<?, ?> task && task.get("taskId") instanceof String id) taskId = id;
-                    String finalTask = taskId;
-                    try { AutomationAccess.WORKER.execute(() -> new AutomationAccess(this).audit(caller,
-                            call.capabilityId, call.method, String.valueOf(response.get("code")), finalTask)); }
-                    catch (RejectedExecutionException busy) { /* Does not change an already committed task outcome. */ }
-                }
-            } catch (Exception failure) {
-                setResult(RESULT_OK, AutomationCodec.result(AutomationCodec.envelope(
-                        call == null ? null : call.requestId, "UNAUTHORIZED", "响应授权已失效"), null));
+            }
+            Intent result;
+            try {
+                result = AutomationCodec.result(body, grantUri);
+            } catch (RuntimeException failure) {
+                body = AutomationCodec.envelope(call == null ? null : call.requestId, "INTERNAL_ERROR", "无法封装自动化响应");
+                result = AutomationCodec.result(body, null);
+            }
+            setResult(RESULT_OK, result);
+            if (caller != null && call != null) {
+                String code = String.valueOf(body.get("code"));
+                String taskId = body.get("task") instanceof Map<?, ?> task && task.get("taskId") instanceof String id ? id : null;
+                try { AutomationAccess.WORKER.execute(() -> new AutomationAccess(this).audit(caller,
+                        call.capabilityId, call.method, code, taskId)); }
+                catch (RejectedExecutionException full) { /* Response is already available to the caller. */ }
             }
             delivered = true; finish();
         });

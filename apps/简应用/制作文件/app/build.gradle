@@ -1,7 +1,13 @@
 plugins { id 'com.android.application' }
 apply from: rootProject.file('module-base.gradle')
 android {
- defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 36; versionName '1.7.1'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
+ buildFeatures { buildConfig = true }
+ def privateEcosystem = (providers.gradleProperty('jianEcosystemSigning').getOrElse('false') == 'true').toString()
+ defaultConfig {
+  buildConfigField 'boolean', 'PRIVATE_ECOSYSTEM_SIGNING', privateEcosystem
+  manifestPlaceholders['jianBackgroundDownloads'] = privateEcosystem
+ }
+ defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 38; versionName '1.7.3'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
  sourceSets {
   main { java.srcDirs=['src/main/java']; assets.srcDirs=['src/host/assets','src/core-assets']; jniLibs.srcDirs=[];res.srcDirs=[] }
   debug { java.srcDir rootProject.file('../../../shared/android-ui/examples') }

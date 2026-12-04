@@ -34,6 +34,14 @@ public final class HttpTransport {
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .build();
+    private static final OkHttpClient PUBLIC_CLIENT = CLIENT.newBuilder()
+            .connectionPool(new okhttp3.ConnectionPool())
+            .dns(host -> PublicAttachmentNetwork.checkedAnswers(okhttp3.Dns.SYSTEM.lookup(host)))
+            .proxy(java.net.Proxy.NO_PROXY)
+            .authenticator(okhttp3.Authenticator.NONE)
+            .proxyAuthenticator(okhttp3.Authenticator.NONE)
+            .protocols(Collections.singletonList(okhttp3.Protocol.HTTP_1_1))
+            .build();
 
     private HttpTransport() {}
 
@@ -51,12 +59,17 @@ public final class HttpTransport {
             control = new DownloadEngine.Control();
         }
         validateHttpUri(target);
+        boolean publicOnly = control.publicOnly;
+        if (publicOnly) PublicAttachmentNetwork.validate(target);
         if (credentialOrigin != null) {
             validateHttpUri(credentialOrigin);
         }
         validateHeaderValue(range);
         validateHeaderValue(ifRange);
         Map<String, String> safeHeaders = copyAndValidateHeaders(authorizedHeaders);
+        if (publicOnly && !safeHeaders.isEmpty()) {
+            throw new DownloadException(DownloadException.Code.INVALID_HEADER, "public attachment credentials rejected");
+        }
         URI current = withoutFragment(target);
         String previousScheme = null;
         boolean credentialsAllowed = credentialOrigin != null;
@@ -89,7 +102,7 @@ public final class HttpTransport {
                 request.header("If-Range", ifRange);
             }
 
-            Call call = CLIENT.newCall(request.build());
+            Call call = (publicOnly ? PUBLIC_CLIENT : CLIENT).newCall(request.build());
             Closeable registration = call::cancel;
             control.addCloseable(registration);
             boolean transferred = false;
@@ -107,7 +120,9 @@ public final class HttpTransport {
                     }
                     URI next;
                     try {
-                        next = withoutFragment(current.resolve(new URI(location)));
+                        URI resolved = current.resolve(new URI(location));
+                        if (publicOnly) PublicAttachmentNetwork.validate(resolved);
+                        next = withoutFragment(resolved);
                     } catch (IllegalArgumentException | URISyntaxException e) {
                         throw new DownloadException(
                                 DownloadException.Code.MALFORMED_RESPONSE,

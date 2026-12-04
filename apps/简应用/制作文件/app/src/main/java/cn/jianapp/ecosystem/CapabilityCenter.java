@@ -271,6 +271,29 @@ public final class CapabilityCenter {
         }
     }
 
+    Response enqueueConfirmedDownload(AutomationCaller caller, String id, Map<String, Object> args) {
+        if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("Dispatch needs a worker");
+        Capability capability = cn.jianapp.downloader.DownloadModule.publicAttachment();
+        final Request request;
+        try { request = CapabilityTools.startRequest(capability, id, args); }
+        catch (IllegalArgumentException invalid) { return Response.error(1, id, ErrorCode.INVALID_INPUT, "公开附件参数无效"); }
+        synchronized (transaction) {
+            ensureStorage();
+            CapabilityRegistry registry = new CapabilityRegistry();
+            cn.jianapp.downloader.DownloadCapabilityHandler handler = new cn.jianapp.downloader.DownloadCapabilityHandler(application, true);
+            registry.register(capability, handler);
+            Response response = new CapabilityDispatcher(registry, store).dispatch(caller.taskOwner(), request);
+            TaskSnapshot task = response.task;
+            if (response.errorCode == ErrorCode.OK && task != null && task.state == TaskState.ACCEPTED && task.backendTaskId == null) {
+                // An exact replay can repair a process death between ledger admission and queue persistence.
+                // The downloader itself deduplicates on this durable task ID.
+                saveBackendUpdate(task.taskId, validateOutput(handler.start(task.taskId, request)));
+                return new Response(1, id, ErrorCode.OK, "", null, store.get(task.taskId));
+            }
+            return response;
+        }
+    }
+
     /** Read only a completed result owned by the separately authenticated automation principal. */
     Response automationSnapshot(CallerIdentity owner, Request request) {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("Snapshot needs a worker");
@@ -281,6 +304,13 @@ public final class CapabilityCenter {
             // Do not disclose whether an ID exists under another owner or capability.
             if (task == null || !owner.equals(task.owner) || !request.capabilityId.equals(task.capabilityId))
                 return Response.error(1, request.requestId, ErrorCode.TASK_NOT_FOUND, "任务不存在或不属于当前调用方");
+            if (Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(task.capabilityId) && !task.state.terminal()) {
+                TaskUpdate latest = cn.jianapp.downloader.DownloadCapabilityHandler.durableBackgroundResult(application, task.taskId);
+                if (latest != null) {
+                    saveBackendUpdate(task.taskId, validateOutput(latest));
+                    task = store.get(task.taskId);
+                }
+            }
             return new Response(1, request.requestId, ErrorCode.OK, "", null, task);
         }
     }
@@ -321,6 +351,17 @@ public final class CapabilityCenter {
         try { ensureStorage(); saveBackendUpdate(taskId, validateOutput(update)); }
         catch (RuntimeException unavailable) { /* status retries backend recovery. */ }
     }}); }
+
+    public boolean recordDurableDownloadUpdate(String taskId, TaskUpdate update) {
+        if (Looper.myLooper() == Looper.getMainLooper()) return false;
+        synchronized (transaction) {
+            ensureStorage();
+            TaskSnapshot task = store.get(taskId);
+            if (task == null || !Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(task.capabilityId) || !update.state.terminal()) return false;
+            saveBackendUpdate(taskId, validateOutput(update));
+            return store.get(taskId).state.terminal();
+        }
+    }
 
     private void saveBackendUpdate(String taskId, TaskUpdate update) {
         TaskSnapshot task = store.get(taskId);

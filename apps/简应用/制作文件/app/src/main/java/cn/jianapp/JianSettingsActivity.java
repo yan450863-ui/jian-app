@@ -90,6 +90,11 @@ public final class JianSettingsActivity extends Activity {
         Downloads.openSettings(this);
     }
 
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == StorageLevels.REQUEST_PUBLIC) StorageLevels.publicResult(this);
+    }
+
     private void systemDetails() {
         openSystem(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", getPackageName(), null)));

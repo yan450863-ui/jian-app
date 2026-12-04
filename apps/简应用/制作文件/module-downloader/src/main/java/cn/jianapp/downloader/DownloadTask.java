@@ -14,13 +14,14 @@ public final class DownloadTask {
     public boolean inSelectedFolder;
     String source, requestedName, resultPath, convertedPath, externalId;
     String destination, documentUri = "", documentVersion = "";
-    boolean cancelPending;
+    boolean cancelPending, publicOnly, background, everStarted;
     final Map<String,String> headers = new LinkedHashMap<>();
 
     DownloadTask copy() {
         DownloadTask t = new DownloadTask();
         t.id=id; t.name=name; t.mime=mime; t.error=error; t.state=state;
         t.done=done; t.total=total; t.created=created; t.hls=hls;
+        t.background=background;t.cancelPending=cancelPending;t.everStarted=everStarted;
         t.inSelectedFolder = destination != null && !destination.isEmpty();
         t.retryable=source!=null&&!source.isEmpty()&&!cancelPending;
         return t;

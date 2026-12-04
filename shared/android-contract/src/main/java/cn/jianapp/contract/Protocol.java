@@ -17,6 +17,7 @@ public final class Protocol {
     public static final String STATUS = "task.status";
     public static final String CANCEL = "task.cancel";
     public static final String DOWNLOAD_HTTP = "download.http";
+    public static final String DOWNLOAD_PUBLIC_ATTACHMENT = "download.public.attachment";
     public static final String FILE_VIEW = "file.view";
     public static final String MEDIA_PLAY = "media.play";
     public static final String VIDEO_CONVERT = "video.convert";

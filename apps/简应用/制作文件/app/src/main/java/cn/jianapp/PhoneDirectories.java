@@ -20,12 +20,22 @@ import java.util.*;
 final class PhoneDirectories {
     private static final Uri KEY = DocumentsContract.buildTreeDocumentUri("cn.jianapp.local-navigation", "/");
     static boolean local(FileManagerStore.Location l) { return l != null && KEY.equals(l.tree); }
-    static FileManagerStore.Location at(File file) {
+    static FileManagerStore.Location locationForPhone(File file) {
         LinkedList<String> path = new LinkedList<>();
-        for (File f = file.getAbsoluteFile(); f != null; f = f.getParentFile()) path.addFirst(f.getPath());
+        File primary = Environment.getExternalStorageDirectory();
+        for (File f = file.getAbsoluteFile(); f != null; f = f.getParentFile()) {
+            path.addFirst(f.getPath());
+            if (f.equals(primary)) break;
+        }
         return new FileManagerStore.Location(KEY, path);
     }
-    static FileManagerStore.Location phone() { return at(Environment.getExternalStorageDirectory()); }
+    static FileManagerStore.Location phone() { return locationForPhone(Environment.getExternalStorageDirectory()); }
+    static FileManagerStore.Location inPhone(FileManagerStore.Location location) {
+        // Old saved locations included the ancestors above primary storage.
+        int first = location.ids.indexOf(Environment.getExternalStorageDirectory().getPath());
+        if (first < 0) return phone();
+        return first == 0 ? location : new FileManagerStore.Location(KEY, location.ids.subList(first, location.ids.size()));
+    }
     static boolean restrictedShared(Path path) {
         Path android = Environment.getExternalStorageDirectory().toPath().resolve("Android");
         return path.startsWith(android.resolve("data")) || path.startsWith(android.resolve("obb"));
@@ -35,12 +45,22 @@ final class PhoneDirectories {
         return p.startsWith(base) && !p.equals(base) && !restrictedShared(p);
     }
     static FileManagerStore.Listing list(FileManagerStore.Location location, CancellationSignal cancel) throws IOException {
+        if (!IncomingSourceAccess.allFiles()) throw new IOException("请开启所有文件访问权限后再进入手机存储。");
+        Path primary = Environment.getExternalStorageDirectory().toPath();
+        Path requested = new File(location.id()).toPath();
+        if (!requested.normalize().startsWith(primary)) throw new IOException("此目录不在手机存储内。");
+        return listOrdinary(location, cancel);
+    }
+    static FileManagerStore.Listing listSystem(File directory) throws IOException {
+        return listOrdinary(locationForPhone(directory), null);
+    }
+    private static FileManagerStore.Listing listOrdinary(FileManagerStore.Location location, CancellationSignal cancel) throws IOException {
         File dir = new File(location.id()); Path p = dir.toPath();
         if (!dir.isAbsolute() || !dir.equals(dir.getCanonicalFile())) throw new IOException("不能跟随此目录链接。");
         Map<String, FileManagerStore.Entry> entries = new LinkedHashMap<>();
         try (var children = Files.newDirectoryStream(p)) {
             for (Path child : children) {
-                cancel.throwIfCanceled();
+                if (cancel != null) cancel.throwIfCanceled();
                 if (entries.size() >= FileManagerStore.LIMIT) throw new IOException("目录超过 10,000 项。");
                 String name = child.getFileName().toString();
                 BasicFileAttributes attr;

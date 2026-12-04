@@ -19,6 +19,11 @@ public final class StandardCapabilities {
                 ParameterSpec.text("userAgent", "已授权请求的 User-Agent", false, true, 24576),
                 ParameterSpec.httpUrl("referer", "已授权请求的来源地址", false),
                 ParameterSpec.text("cookie", "已授权当前资源的 Cookie，不可写入诊断日志", false, true, 24576)));
+        add(specs, new CapabilitySpec(Protocol.DOWNLOAD_PUBLIC_ATTACHMENT, "下载公开附件",
+                "仅下载无需登录的公开 HTTP/HTTPS 文件；不接受凭据、查询参数或非公网地址。",
+                CapabilitySpec.Completion.BACKGROUND_RESULT,
+                Arrays.asList(CapabilitySpec.Effect.NETWORK, CapabilitySpec.Effect.CREATE_OUTPUT),
+                ParameterSpec.fileName("fileName", "输出显示名，不能含目录或路径", false)));
         add(specs, new CapabilitySpec(Protocol.FILE_VIEW, "打开文件查看",
                 "将可读 content URI 交给查看界面。完成仅表示交接，不表示用户已读完或文件已转换。",
                 CapabilitySpec.Completion.INTERACTIVE_HANDOFF,

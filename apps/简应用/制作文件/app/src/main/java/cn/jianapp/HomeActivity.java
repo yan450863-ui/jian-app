@@ -238,7 +238,7 @@ public final class HomeActivity extends Activity {
         tools.add(new Tool("downloader", R.drawable.ic_m3_download, "下载器", JianV3.DOWNLOAD_FILL, JianV3.DOWNLOAD_INK,
                 () -> cn.jianapp.downloader.Downloads.open(this)));
         tools.add(new Tool("files", R.drawable.ic_m3_folder, "文件管理器", JianV3.FILES_FILL, JianV3.FILES_INK,
-                () -> startActivity(new Intent(this, FileManagerActivity.class))));
+                () -> FileManagerActivity.open(this)));
         addInstalled(tools, "apk", R.drawable.ic_ui_package, "安装包", JianV3.SYSTEM_FILL, JianV3.SYSTEM_INK);
         addInstalled(tools, "bili", R.drawable.ic_m3_smart_display, "B 站下载", JianV3.BILI_FILL, JianV3.BILI_INK);
         return tools;

@@ -32,7 +32,7 @@ final class HomeUsage {
         String id = switch (page.getClass().getName()) {
             case "cn.jianapp.FileWorkspaceActivity" -> "documents";
             case "cn.jianapp.DownloaderActivity" -> "downloader";
-            case "cn.jianapp.FileManagerActivity" -> "files";
+            case "cn.jianapp.FileManagerActivity", "cn.jianapp.DeviceDirectoryActivity" -> "files";
             case "cn.jianapp.ExportApkActivity" -> "apk";
             case "cn.jianapp.BiliActivity" -> "bili";
             case "cn.jianapp.CloudShareActivity" -> "cloudshare";

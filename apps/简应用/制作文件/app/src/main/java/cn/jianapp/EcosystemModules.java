@@ -55,6 +55,7 @@ public final class EcosystemModules {
         ModuleRuntime.setTaskStateReady(() -> CapabilityCenter.get(application).isLifecycleReady());
         ModuleHost host = new ModuleHost() {
             public void recordUpdate(String taskId, TaskUpdate update) { CapabilityCenter.get(application).recordUpdate(taskId, update); }
+            public boolean recordDurableUpdate(String taskId, TaskUpdate update) { return CapabilityCenter.get(application).recordDurableDownloadUpdate(taskId, update); }
             public cn.jianapp.contract.Response dispatchFromHostUi(Activity activity, Request request) {
                 return CapabilityCenter.get(application).dispatchFromHostUi(activity, request);
             }

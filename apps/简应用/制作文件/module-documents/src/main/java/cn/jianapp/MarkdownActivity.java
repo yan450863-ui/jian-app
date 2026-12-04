@@ -18,6 +18,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.webkit.*;
 import android.widget.*;
+import cn.jianapp.contract.android.EcosystemModelClient;
 import org.json.*;
 import org.commonmark.node.*;
 import org.commonmark.parser.*;
@@ -30,7 +31,7 @@ import java.util.function.Consumer;
 
 /** Offline, tabbed document workspace. No external document replaces another draft. */
 public final class MarkdownActivity extends Activity {
- private static final int OPEN=81,SAVE_AS=82,MAX_TABS=20;
+ private static final int OPEN=81,SAVE_AS=82,MODEL_RESULT=83,MAX_TABS=20;
  private static final int DOCUMENT_INK=JianV3.DOCUMENT_INK,DOCUMENT_FILL=JianV3.DOCUMENT_FILL;
  // Markdown editing reuses the host's established purple accent family.
  private static final int EDIT_INK=JianV3.VIDEO_INK,EDIT_FILL=JianV3.VIDEO_FILL;
@@ -58,6 +59,8 @@ public final class MarkdownActivity extends Activity {
  private String tabSignature="",panelKind="";
  private String markdown="",filename="未命名.md",token=UUID.randomUUID().toString(),selectedHeading="";
  private Uri document;
+ private String modelRequestId;
+ private boolean selectingForModel,foreground;
  private boolean dirty,busy,ready,sourceMode,webLoaded,outlineOpen,wide,exitAfterSave,closeAfterSave,packRejected,retainedSession,failureReported,exitSnapshotRequested;
  private AtomicFile workspace;
  private WebView editor;
@@ -185,6 +188,7 @@ public final class MarkdownActivity extends Activity {
 
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  if(state!=null)modelRequestId=state.getString("modelRequestId");
   Object retained=getLastNonConfigurationInstance();
   WorkspaceSession restored=retained instanceof WorkspaceSession?(WorkspaceSession)retained:null;
   if(restored==null&&!requireDocumentPack()){packRejected=true;rejectPendingTask(getIntent());return;}
@@ -422,10 +426,56 @@ public final class MarkdownActivity extends Activity {
   PopupMenu popup=new PopupMenu(this,moreAction,Gravity.END);
   menuAction(popup,"打开文档",this::pick);menuAction(popup,"另存为",()->beginSave(true,false,false));
   if(!sourceMode){menuAction(popup,"查找文字",this::find);menuAction(popup,"复制全文",this::copyAll);menuAction(popup,"编辑 Markdown 原文",this::toggleSource);}
+  if(EcosystemModelClient.isAvailable(this))menuAction(popup,"将选中文字发送给 SugarDot",this::sendSelectedTextToDot);
   menuAction(popup,"导出 PDF",this::print);menuAction(popup,"使用帮助",()->HelpActivity.open(this));
   popup.show();
  }
  private void menuAction(PopupMenu popup,String label,Runnable action){popup.getMenu().add(label).setOnMenuItemClickListener(item->{if(!busy)action.run();return true;});}
+ private void sendSelectedTextToDot(){
+  if(!ready||!foreground||selectingForModel||modelRequestId!=null)return;
+  final String editorToken=token;
+  selectingForModel=true;
+  // Read the current range only; never fall back to a saved range or the whole draft.
+  editor.evaluateJavascript("(()=>{const src=document.getElementById('source');let t='';"
+    +"if(src&&!src.hidden){t=src.value.slice(src.selectionStart,src.selectionEnd);}else{"
+    +"const host=document.getElementById('editor'),s=document.getSelection();"
+    +"if(host&&s&&s.rangeCount&&!s.isCollapsed&&host.contains(s.anchorNode)&&host.contains(s.focusNode))t=s.toString();}"
+    +"return t.length>8192?false:t;})()", raw->{
+   selectingForModel=false;
+   if(!foreground||isFinishing()||isDestroyed()||!editorToken.equals(token)||modelRequestId!=null)return;
+   Object value;
+   try{value=new JSONTokener(raw==null?"null":raw).nextValue();}catch(JSONException error){value=null;}
+   if(Boolean.FALSE.equals(value)){modelNotice("选中文字过长，请缩短后再试。");return;}
+   if(!(value instanceof String)||((String)value).codePoints().allMatch(Character::isWhitespace)){modelNotice("请先在文档中选中文字。");return;}
+   String text=(String)value;
+   if(!EcosystemModelClient.validInput(text)){modelNotice("选中文字超过 8 KiB，请缩短后再试。");return;}
+   UUID id=UUID.randomUUID();modelRequestId=id.toString();
+   try{EcosystemModelClient.launch(this,MODEL_RESULT,id,text);}
+   catch(RuntimeException failure){modelRequestId=null;modelNotice("SugarDot 暂不可用，请确认已安装同签名的版本。");}
+  });
+ }
+ private void receiveModelResult(int result,Intent data){
+  String expected=modelRequestId;modelRequestId=null;if(expected==null||isFinishing()||isDestroyed())return;
+  EcosystemModelClient.Reply reply=EcosystemModelClient.decode(result,data,expected);
+  if(reply==null){modelNotice("未能确认 SugarDot 的回复。");return;}
+  if("DENIED".equals(reply.status))return;
+  if(reply.text==null){
+   switch(reply.status){
+    case "BUSY":modelNotice("SugarDot 正在处理其他请求。");break;
+    case "TIMEOUT":modelNotice("SugarDot 模型响应超时。");break;
+    case "MODEL_UNAVAILABLE":modelNotice("默认文字模型暂不可用，请检查 SugarDot 的模型设置。");break;
+    case "PERMISSION":modelNotice("SugarDot 未允许此次调用。");break;
+    default:modelNotice("SugarDot 未能完成此次请求。");break;
+   }
+   return;
+  }
+  new AlertDialog.Builder(this).setTitle("SugarDot 回复").setMessage(reply.text).setNegativeButton("关闭",null)
+   .setPositiveButton("复制",(dialog,which)->{
+    ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+    if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("SugarDot 回复",reply.text));modelNotice("已复制。");}
+   }).show();
+ }
+ private void modelNotice(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
  private void find(){if(!ready||busy)return;closeToolPanel();searchBar.setVisibility(View.VISIBLE);searchInput.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(searchInput,InputMethodManager.SHOW_IMPLICIT);search("new");}
  private void search(String direction){if(ready)js("window.jian.search("+JSONObject.quote(searchInput.getText().toString())+","+JSONObject.quote(direction)+")");}
  private void closeSearch(){searchBar.setVisibility(View.GONE);if(ready)js("window.jian.search('','new')");hideKeyboard();}
@@ -552,7 +602,7 @@ public final class MarkdownActivity extends Activity {
   snapshot(text->{session.pendingSave=new PendingSave(current.id,text,exit,close);if(forceNew||document==null||checkUriPermission(document,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=PackageManager.PERMISSION_GRANTED)saveAs();else write(document,text,false);});
  }
  private void saveAs(){persistWorkspace();String name=filename.toLowerCase(Locale.ROOT).endsWith(".md")?filename:filename+".md";try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/markdown").putExtra(Intent.EXTRA_TITLE,name).putExtra(Intent.EXTRA_LOCAL_ONLY,true),SAVE_AS);}catch(Exception e){abortSave();ToolUi.error(this,"系统未提供保存窗口。");}}
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null){if(request==SAVE_AS)abortSave();return;}Uri uri=data.getData();try{getContentResolver().takePersistableUriPermission(uri,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));}catch(Exception ignored){}if(request==OPEN)load(uri,null);else if(request==SAVE_AS){if(session.pendingSave!=null)write(uri,session.pendingSave.text,true);else ToolUi.error(this,"保存请求已失效，草稿保留，请重新另存。");}}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==MODEL_RESULT){receiveModelResult(result,data);return;}if(result!=RESULT_OK||data==null||data.getData()==null){if(request==SAVE_AS)abortSave();return;}Uri uri=data.getData();try{getContentResolver().takePersistableUriPermission(uri,data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));}catch(Exception ignored){}if(request==OPEN)load(uri,null);else if(request==SAVE_AS){if(session.pendingSave!=null)write(uri,session.pendingSave.text,true);else ToolUi.error(this,"保存请求已失效，草稿保留，请重新另存。");}}
  private void write(Uri uri,String text,boolean created){
   setBusy(true);showStatus("正在保存…",StatusTone.WORKING);
   WorkspaceSession owner=session;Context context=getApplicationContext();
@@ -698,7 +748,9 @@ public final class MarkdownActivity extends Activity {
   try{JSONObject root=readJson(workspace,32*1024*1024);JSONArray array=root.getJSONArray("tabs");String selected=root.optString("active");for(int i=0;i<array.length()&&i<MAX_TABS;i++){JSONObject obj=array.getJSONObject(i);String text=obj.getString("text");if(text.length()>TextFiles.MAX_CHARS)continue;DocumentTab tab=new DocumentTab();tab.id=obj.optString("id",tab.id);tab.text=text;tab.name=obj.optString("name","未命名.md");tab.dirty=obj.optBoolean("dirty");tab.view=obj.optJSONObject("view")==null?new JSONObject():obj.optJSONObject("view");if(obj.has("uri"))tab.uri=Uri.parse(obj.getString("uri"));tabs.add(tab);if(tab.id.equals(selected))current=tab;}if(!tabs.isEmpty()){if(current==null)current=tabs.get(0);return;}}catch(Exception ignored){}
   try{JSONObject old=readJson(new AtomicFile(new File(getFilesDir(),"markdown-draft.json")),2*1024*1024);String text=old.getString("text");if(text.length()<=TextFiles.MAX_CHARS){DocumentTab tab=new DocumentTab();tab.text=text;tab.name=old.optString("name","未命名.md");tab.dirty=old.optBoolean("dirty");if(old.has("uri"))tab.uri=Uri.parse(old.getString("uri"));tabs.add(tab);current=tab;}}catch(Exception ignored){}
  }
- @Override protected void onPause(){if(!packRejected){if(ready&&!busy)snapshot(s->{});else persistWorkspace();}super.onPause();}
+ @Override protected void onResume(){super.onResume();foreground=true;}
+ @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);if(modelRequestId!=null)state.putString("modelRequestId",modelRequestId);}
+ @Override protected void onPause(){foreground=false;if(!packRejected){if(ready&&!busy)snapshot(s->{});else persistWorkspace();}super.onPause();}
  @Override protected void onDestroy(){
   handler.removeCallbacksAndMessages(null);
   WorkspaceSession owner=session;

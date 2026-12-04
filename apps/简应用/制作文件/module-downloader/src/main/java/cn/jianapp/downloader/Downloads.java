@@ -31,6 +31,9 @@ public final class Downloads {
     private final Set<String> cleaning=new HashSet<>();
     private final Map<String,AtomicBoolean> conversions=new HashMap<>();
     private final Set<String> removing=new HashSet<>();
+    private final Set<String> terminalPending=new HashSet<>(), terminalWriting=new HashSet<>(), terminalAcknowledged=new HashSet<>();
+    private TerminalUpdateListener terminalListener;
+    private boolean backgroundJobActive, backgroundJobScheduled;
     private String persistenceError="";
     private static ExecutorService pool(int count){
         ThreadPoolExecutor executor=new ThreadPoolExecutor(count,count,30,TimeUnit.SECONDS,new LinkedBlockingQueue<>());
@@ -48,8 +51,12 @@ public final class Downloads {
         if(!root.mkdirs()&&!root.isDirectory()) persistenceError="无法建立下载目录。";
         try {
             for(DownloadTask t:store.read()) {
-                if(t.active()){t.state=DownloadTask.State.PAUSED;t.error="上次进程已退出，点击继续可恢复下载。";}
+                if(t.active()){
+                    t.state=t.background?DownloadTask.State.QUEUED:DownloadTask.State.PAUSED;
+                    t.error=t.background?"等待系统继续下载。":"上次进程已退出，点击继续可恢复下载。";
+                }
                 tasks.put(t.id,t);
+                if(t.background&&t.externalId!=null&&!t.externalId.isEmpty()&&isTerminal(t))terminalPending.add(t.id);
             }
             for(DownloadTask t:tasks.values())if(t.cancelPending)scheduleCleanup(t);
         }catch(IOException e){persistenceError="下载记录不可读，原记录已保留。请勿清除应用数据。";}
@@ -68,6 +75,34 @@ public final class Downloads {
         /** Runs on a serial worker after Downloads releases its lock. Never receives credentials. */
         void onTaskUpdate(String externalId,TaskUpdate update);
     }
+    interface TerminalUpdateListener { boolean write(String externalId, TaskUpdate update); }
+    synchronized void setTerminalUpdateListener(TerminalUpdateListener listener){terminalListener=listener;flushBackgroundResults();}
+    private static boolean isTerminal(DownloadTask t){
+        return t.state==DownloadTask.State.COMPLETED||t.state==DownloadTask.State.FAILED
+                ||t.state==DownloadTask.State.CANCELLED&&!t.cancelPending;
+    }
+    private void flushBackgroundResults(){
+        if(terminalListener==null)return;
+        for(String id:terminalPending){
+            if(!terminalWriting.add(id))continue;
+            DownloadTask task=tasks.get(id);
+            if(task==null){terminalWriting.remove(id);continue;}
+            String external=task.externalId;
+            TerminalUpdateListener listener=terminalListener;
+            cleanup.execute(()->{
+                boolean recorded=false;
+                try{recorded=listener.write(external,DownloadCapabilityHandler.snapshot(this,id));}
+                catch(RuntimeException ignored){/* The next job tick retries an uncommitted report. */}
+                finally{synchronized(this){terminalWriting.remove(id);if(recorded){terminalPending.remove(id);terminalAcknowledged.add(id);}}}
+            });
+        }
+    }
+    synchronized TaskUpdate durableBackgroundResult(String externalId){
+        if(!persistenceError.isEmpty())return null;
+        for(DownloadTask task:tasks.values())if(task.background&&externalId.equals(task.externalId)&&isTerminal(task))
+            return DownloadCapabilityHandler.snapshot(this,task.id);
+        return null;
+    }
     /** Install from Application after the host's task store is ready; null detaches it.
      * Replays recovered external tasks so a missed process-lifetime callback is reconciled.
      * Replacement drops queued old callbacks; an already dispatched callback may finish. */
@@ -76,7 +111,7 @@ public final class Downloads {
         if(listener!=null)publishTaskUpdates();
     }
     private void publishTaskUpdates(){
-        for(DownloadTask task:tasks.values())if(task.externalId!=null&&!task.externalId.isEmpty())
+        for(DownloadTask task:tasks.values())if(task.externalId!=null&&!task.externalId.isEmpty()&&!(task.background&&isTerminal(task)))
             taskUpdates.publish(task.externalId,DownloadCapabilityHandler.snapshot(this,task.id));
     }
     private void publishPausedUpdates(){
@@ -95,11 +130,15 @@ public final class Downloads {
         return enqueueAuthorized(null,url,filename,headers,hls);
     }
     public synchronized String enqueueAuthorized(String externalId,String url,String filename,Map<String,String> headers,boolean hls) {
+        return enqueueAuthorized(externalId,url,filename,headers,hls,false,false);
+    }
+    synchronized String enqueueAuthorized(String externalId,String url,String filename,Map<String,String> headers,boolean hls,boolean publicOnly,boolean background) {
         if(!persistenceError.isEmpty())throw new IllegalArgumentException(persistenceError);
-        if(externalId!=null){DownloadTask prior=findExternal(externalId);if(prior!=null){ensureService();return prior.id;}}
+        if(background&&!publicOnly)throw new IllegalArgumentException("后台提交仅支持公开附件。");
+        if(externalId!=null){DownloadTask prior=findExternal(externalId);if(prior!=null)return prior.id;}
         if(tasks.size()>=1000)throw new IllegalArgumentException("下载记录已达 1000 项，请先导出并整理下载文件。");
         URI uri;
-        try{uri=new URI(url==null?"":url.trim());HttpTransport.validateHttpUri(uri);}catch(Exception e){throw new IllegalArgumentException("请输入有效的 HTTP 或 HTTPS 地址。");}
+        try{uri=new URI(url==null?"":url.trim());HttpTransport.validateHttpUri(uri);if(publicOnly)PublicAttachmentNetwork.validate(uri);}catch(Exception e){throw new IllegalArgumentException("请输入有效的 HTTP 或 HTTPS 地址。");}
         if(uri.toString().length()>32768)throw new IllegalArgumentException("下载地址过长。");
         Map<String,String> allowed=new LinkedHashMap<>();
         if(headers!=null)for(Map.Entry<String,String> e:headers.entrySet()) {
@@ -115,14 +154,26 @@ public final class Downloads {
         DownloadTask t=new DownloadTask();t.id=UUID.randomUUID().toString();t.externalId=externalId;
         t.source=uri.toString();t.requestedName=filename==null?"":filename.trim();
         t.name=safeName(t.requestedName.isEmpty()?lastName(uri):t.requestedName);
-        t.headers.putAll(allowed);t.hls=hls||uri.getPath()!=null&&uri.getPath().toLowerCase(Locale.ROOT).endsWith(".m3u8");
+        t.publicOnly=publicOnly;t.background=background;
+        if(publicOnly&&(hls||!allowed.isEmpty()))throw new IllegalArgumentException("公开附件不支持请求凭据或 HLS。");
+        t.headers.putAll(allowed);t.hls=!publicOnly&&(hls||uri.getPath()!=null&&uri.getPath().toLowerCase(Locale.ROOT).endsWith(".m3u8"));
         Uri destination = DownloadDestination.current(context);
         if (destination != null && t.hls) throw new IllegalArgumentException("所选文件夹暂不支持 HLS 下载。请在下载设置切换到应用内下载。");
         t.destination = destination == null ? "" : destination.toString();
-        t.created=System.currentTimeMillis();tasks.put(t.id,t);
+        t.created=System.currentTimeMillis();
+        // Job callbacks use this same monitor, so the OS can accept the wakeup before the queue commit.
+        if(background&&!wakeBackground()){
+            t.state=DownloadTask.State.FAILED;t.error="系统未接受后台调度，请稍后重试。";
+        }
+        tasks.put(t.id,t);
         try{store.write(tasks.values());}catch(IOException e){tasks.remove(t.id);throw new IllegalArgumentException("下载任务未保存，请检查剩余空间。");}
-        publishTaskUpdates();
-        ensureService();return t.id;
+        if(!background)ensureService();
+        else if(isTerminal(t)&&t.externalId!=null){terminalPending.add(t.id);flushBackgroundResults();}
+        publishTaskUpdates();return t.id;
+    }
+    private boolean wakeBackground(){
+        if(backgroundJobActive||backgroundJobScheduled)return true;
+        return backgroundJobScheduled=PublicDownloadJob.schedule(context);
     }
     /** Must be called from a user-visible Activity, notification, or already running service. */
     public synchronized void ensureService() {
@@ -140,7 +191,9 @@ public final class Downloads {
     public synchronized void resume(String id) {
         DownloadTask t=tasks.get(id);if(t==null||t.cancelPending||t.state!=DownloadTask.State.PAUSED)return;
         if(!persistenceError.isEmpty())throw new IllegalStateException(persistenceError);
-        t.state=DownloadTask.State.QUEUED;t.error="";persist();ensureService();
+        t.state=DownloadTask.State.QUEUED;t.error="";persist();
+        if(t.background){if(!wakeBackground()){t.state=DownloadTask.State.PAUSED;t.error="系统未接受后台调度。";persist();}}
+        else ensureService();
     }
     public synchronized void retry(String id) {
         DownloadTask t=tasks.get(id);if(t==null||running.containsKey(id)||t.cancelPending||removing.contains(id))return;
@@ -149,14 +202,16 @@ public final class Downloads {
         if(!persistenceError.isEmpty())throw new IllegalStateException(persistenceError);
         if(t.externalId!=null&&!t.externalId.isEmpty()){
             if (!t.documentUri.isEmpty()) throw new IllegalStateException("请先删除未完成文件，再重新提交下载。");
-            enqueueAuthorized(null,t.source,t.requestedName,new LinkedHashMap<>(t.headers),t.hls);return;
+            enqueueAuthorized(null,t.source,t.requestedName,new LinkedHashMap<>(t.headers),t.hls,t.publicOnly,t.background);return;
         }
-        t.state=DownloadTask.State.QUEUED;t.error="";persist();ensureService();
+        t.state=DownloadTask.State.QUEUED;t.error="";persist();
+        if(t.background){if(!wakeBackground()){t.state=DownloadTask.State.PAUSED;t.error="系统未接受后台调度。";persist();}}
+        else ensureService();
     }
     /** Explicit UI deletion only; active transfers/conversions must be stopped first. */
     public synchronized void remove(String id) {
         DownloadTask t=tasks.get(id);if(t==null)return;
-        if(t.active()||running.containsKey(id)||conversions.containsKey(id)||t.cancelPending||cleaning.contains(id))throw new IllegalStateException("请先停止任务。");
+        if(t.active()||running.containsKey(id)||conversions.containsKey(id)||t.cancelPending||cleaning.contains(id)||terminalPending.contains(id))throw new IllegalStateException("请先停止任务并等待记录保存。");
         if(!persistenceError.isEmpty())throw new IllegalStateException(persistenceError);
         if(!removing.add(id))return;t.error="正在删除本地下载文件…";
         cleanup.execute(()->{
@@ -164,7 +219,7 @@ public final class Downloads {
             synchronized(this){
                 removing.remove(id);
                 if(erased){tasks.remove(id);if(!persist()){tasks.put(id,t);t.state=DownloadTask.State.FAILED;t.error="文件已删除，但下载记录保存失败。";}
-                    else taskUpdates.publish(t.externalId,new TaskUpdate(TaskState.CANCELLED,-1,ErrorCode.OK,"本地下载已删除。",t.id,null));}
+                    else {terminalAcknowledged.remove(id);taskUpdates.publish(t.externalId,new TaskUpdate(TaskState.CANCELLED,-1,ErrorCode.OK,"本地下载已删除。",t.id,null));}}
                 else {t.error="文件删除未完成，请检查存储后重试。";persist();}
             }
         });
@@ -180,16 +235,43 @@ public final class Downloads {
         if(!running.containsKey(id)&&conversion==null)scheduleCleanup(t);
     }
     synchronized void pauseAll(String reason) {
-        for(DownloadTask t:tasks.values())if(t.active()){t.state=DownloadTask.State.PAUSED;t.error=reason;stop(t.id);}persist();
+        for(DownloadTask t:tasks.values())if(!t.background&&t.active()){t.state=DownloadTask.State.PAUSED;t.error=reason;stop(t.id);}persist();
     }
     private void stop(String id){DownloadEngine.Control c=running.get(id);if(c!=null)c.stop();}
-    synchronized boolean hasWork(){if(!running.isEmpty())return true;for(DownloadTask t:tasks.values())if(t.active())return true;return false;}
-    synchronized void pump() {
+    synchronized boolean hasWork(){return hasWork(false);}
+    private boolean hasWork(boolean background){
+        for(DownloadTask t:tasks.values())if(t.background==background&&(t.active()||running.containsKey(t.id)
+                ||background&&cleaning.contains(t.id)))return true;
+        return background&&!terminalPending.isEmpty();
+    }
+    synchronized void startBackgroundJob(){backgroundJobActive=true;backgroundJobScheduled=false;}
+    synchronized boolean stopBackgroundJob(){
+        backgroundJobActive=false;
+        boolean changed=false;
+        for(DownloadTask t:tasks.values())if(t.background&&t.state==DownloadTask.State.RUNNING){
+            t.state=DownloadTask.State.QUEUED;t.error="等待系统继续下载。";stop(t.id);changed=true;
+        }
+        if(changed)persist();
+        return backgroundJobScheduled=hasWork(true);
+    }
+    synchronized boolean backgroundTick(){
+        pump(true);
+        for(DownloadTask t:tasks.values())if(t.background&&t.active()&&t.externalId!=null)
+            taskUpdates.publish(t.externalId,DownloadCapabilityHandler.snapshot(this,t.id));
+        flushBackgroundResults();return hasWork(true);
+    }
+    synchronized boolean finishBackgroundIfIdle(Runnable finish){
+        if(hasWork(true))return false;
+        backgroundJobActive=false;backgroundJobScheduled=false;finish.run();return true;
+    }
+    synchronized void pump(){pump(false);}
+    private void pump(boolean background) {
+        if(background&&!backgroundJobActive)return;
         if(!persistenceError.isEmpty())return;
         for(DownloadTask t:tasks.values()){
             if(running.size()>=2)break;
-            if(t.state!=DownloadTask.State.QUEUED||running.containsKey(t.id)||t.cancelPending)continue;
-            DownloadEngine.Control c=new DownloadEngine.Control();running.put(t.id,c);t.state=DownloadTask.State.RUNNING;
+            if(t.background!=background||t.state!=DownloadTask.State.QUEUED||running.containsKey(t.id)||t.cancelPending)continue;
+            DownloadEngine.Control c=new DownloadEngine.Control(t.publicOnly);running.put(t.id,c);t.state=DownloadTask.State.RUNNING;t.everStarted=true;
             if(!persist()){running.remove(t.id);break;}
             workers.execute(()->perform(t,c));
         }
@@ -203,11 +285,11 @@ public final class Downloads {
             File dir=taskDirectory(t.id);if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException();
             DownloadEngine.Progress progress=(done,total)->{synchronized(this){t.done=done;t.total=total;}};
             File output;String name=t.name,mime="application/vnd.apple.mpegurl";long bytes;
-            if(t.hls){output=HlsDownloader.download(URI.create(t.source),t.headers,dir,control,progress);bytes=t.done;}
+            if(t.hls&&!t.publicOnly){output=HlsDownloader.download(URI.create(t.source),t.headers,dir,control,progress);bytes=t.done;}
             else {
                 DownloadEngine.Result result=DownloadEngine.download(URI.create(t.source),t.headers,dir,control,progress);
                 output=result.file;name=t.requestedName.isEmpty()?result.filename:t.requestedName;mime=result.mime;bytes=result.bytes;
-                if("application/vnd.apple.mpegurl".equals(mime)||"application/x-mpegurl".equals(mime)||"audio/mpegurl".equals(mime)||isPlaylist(output)){
+                if(!t.publicOnly&&("application/vnd.apple.mpegurl".equals(mime)||"application/x-mpegurl".equals(mime)||"audio/mpegurl".equals(mime)||isPlaylist(output))){
                     synchronized(this){t.hls=true;if(!persist())throw new IOException();}
                     DownloadEngine.clean(dir);
                     output=HlsDownloader.download(URI.create(t.source),t.headers,dir,control,progress);bytes=t.done;mime="application/vnd.apple.mpegurl";
@@ -222,7 +304,7 @@ public final class Downloads {
         }catch(Exception e){synchronized(this){
             if(!t.cancelPending&&t.state!=DownloadTask.State.PAUSED&&t.state!=DownloadTask.State.QUEUED){t.state=DownloadTask.State.FAILED;t.error=error(e);}
         }}finally{synchronized(this){
-            running.remove(t.id);if(t.cancelPending)scheduleCleanup(t);persist();pump();
+            running.remove(t.id);if(t.cancelPending)scheduleCleanup(t);persist();pump(t.background);
         }}
     }
 
@@ -293,7 +375,9 @@ public final class Downloads {
     }
     private boolean persist() {
         if(!persistenceError.isEmpty()){publishPausedUpdates();return false;}
-        try{store.write(tasks.values());publishTaskUpdates();return true;}catch(IOException e){
+        try{store.write(tasks.values());
+            for(DownloadTask t:tasks.values())if(t.background&&t.externalId!=null&&isTerminal(t)&&!terminalAcknowledged.contains(t.id))terminalPending.add(t.id);
+            publishTaskUpdates();flushBackgroundResults();return true;}catch(IOException e){
             persistenceError="下载记录保存失败。请释放空间并重新打开应用。";
             for(DownloadTask t:tasks.values())if(t.active()){t.state=DownloadTask.State.PAUSED;t.error=persistenceError;stop(t.id);}publishPausedUpdates();return false;
         }
@@ -305,7 +389,8 @@ public final class Downloads {
             synchronized(this){
                 cleaning.remove(t.id);t.state=DownloadTask.State.CANCELLED;
                 if(erased){t.cancelPending=false;t.error="";t.done=0;t.total=-1;t.resultPath=null;t.documentUri="";t.documentVersion="";}
-                else t.error="下载已停止，临时文件未清理完；重新打开应用将重试清理。";
+                else {t.error="下载已停止，临时文件未清理完；重新打开应用将重试清理。";
+                    if(t.background){t.cancelPending=false;t.state=DownloadTask.State.FAILED;}}
                 persist();
             }
         });

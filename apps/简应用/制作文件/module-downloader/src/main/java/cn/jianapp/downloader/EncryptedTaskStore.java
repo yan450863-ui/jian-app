@@ -53,6 +53,9 @@ final class EncryptedTaskStore {
                 t.source=o.getString("source");t.requestedName=o.optString("requestedName");t.resultPath=o.optString("resultPath");
                 t.convertedPath=o.optString("convertedPath");t.externalId=o.optString("externalId");t.cancelPending=o.optBoolean("cancelPending");
                 t.destination=o.optString("destination");t.documentUri=o.optString("documentUri");t.documentVersion=o.optString("documentVersion");
+                t.publicOnly=o.has("publicOnly")&&o.getBoolean("publicOnly");
+                t.background=o.optBoolean("background");t.everStarted=o.optBoolean("everStarted");
+                if(t.background&&!t.publicOnly)throw new IOException();
                 JSONObject h=o.getJSONObject("headers");Iterator<String> names=h.keys();
                 while(names.hasNext()){String n=names.next();t.headers.put(n,h.getString(n));}
                 tasks.add(t);
@@ -70,7 +73,8 @@ final class EncryptedTaskStore {
                 o.put("created",t.created);o.put("hls",t.hls);o.put("source",t.source);o.put("requestedName",t.requestedName);
                 o.put("resultPath",t.resultPath);o.put("convertedPath",t.convertedPath);o.put("externalId",t.externalId);
                 o.put("destination",t.destination);o.put("documentUri",t.documentUri);o.put("documentVersion",t.documentVersion);
-                o.put("cancelPending",t.cancelPending);o.put("headers",new JSONObject(t.headers));array.put(o);
+                o.put("cancelPending",t.cancelPending);o.put("publicOnly",t.publicOnly);o.put("headers",new JSONObject(t.headers));array.put(o);
+                o.put("background",t.background);o.put("everStarted",t.everStarted);
             }
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
             cipher.updateAAD(ALIAS.getBytes(StandardCharsets.UTF_8));

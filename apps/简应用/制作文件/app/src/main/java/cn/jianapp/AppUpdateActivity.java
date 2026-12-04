@@ -34,6 +34,11 @@ public final class AppUpdateActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             version = info.versionName;
         } catch (PackageManager.NameNotFoundException ignored) { }
+        if (BuildConfig.PRIVATE_ECOSYSTEM_SIGNING) {
+            ToolUi.add(this, page, ToolUi.subtitle(this, "当前版本 " + version + " · 生态联调包"), 0);
+            ToolUi.add(this, page, ToolUi.status(this, "此联调包未配置在线更新渠道。"), 12);
+            return;
+        }
         ToolUi.add(this, page, ToolUi.subtitle(this, "当前版本 " + version + " · GitHub"), 0);
         state = ToolUi.status(this, "");
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);

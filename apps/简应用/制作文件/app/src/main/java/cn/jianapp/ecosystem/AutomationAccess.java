@@ -38,6 +38,7 @@ final class AutomationAccess {
     }
 
     boolean allows(AutomationCaller caller, String scope) {
+        if (cn.jianapp.contract.Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(scope) && !sameSignature(caller)) return false;
         long now = System.currentTimeMillis();
         for (AutomationGrant grant : list()) {
             if (grant.permits(caller.packageName, caller.uid, caller.fingerprint, scope, now)) return true;
@@ -46,6 +47,7 @@ final class AutomationAccess {
     }
 
     void grant(AutomationCaller caller, String scope) {
+        if (cn.jianapp.contract.Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(scope) && !sameSignature(caller)) throw new SecurityException();
         long now = System.currentTimeMillis();
         List<AutomationGrant> grants = list();
         grants.removeIf(item -> item.expiresAt <= now || (item.packageName.equals(caller.packageName) && item.capabilityId.equals(scope)));
@@ -54,6 +56,11 @@ final class AutomationAccess {
                 now + AutomationGrant.MAX_DURATION_MS));
         save(grants, epochKey(caller, scope));
         new AutomationResources(context).forget(caller.packageName, scope);
+    }
+
+    boolean sameSignature(AutomationCaller caller) {
+        return context.getPackageManager().checkSignatures(android.os.Process.myUid(), caller.uid)
+                == android.content.pm.PackageManager.SIGNATURE_MATCH;
     }
 
     void revoke(AutomationGrant grant) {

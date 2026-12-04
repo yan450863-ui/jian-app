@@ -10,6 +10,8 @@ import cn.jianapp.contract.TaskUpdate;
 public interface ModuleHost {
     /** Fast, asynchronous status delivery. Never include credentials or raw input in a message. */
     void recordUpdate(String taskId, TaskUpdate update);
+    /** Dedicated queue worker: acknowledge only after its terminal update is on disk. */
+    default boolean recordDurableUpdate(String taskId, TaskUpdate update) { return false; }
     /** Must run on a worker after explicit host-user action; keeps real host authorization checks. */
     Response dispatchFromHostUi(Activity activity, Request request);
     /** Consumer has closed every reader of the staged input; safe before or after terminal update. */

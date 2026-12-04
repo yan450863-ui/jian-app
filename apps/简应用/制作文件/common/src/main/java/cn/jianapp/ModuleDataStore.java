@@ -1,13 +1,15 @@
 package cn.jianapp;
 
 import android.content.*;import android.content.pm.*;import android.os.*;import android.util.AtomicFile;
-import org.json.*;import java.io.*;import java.nio.charset.StandardCharsets;import java.security.cert.Certificate;import java.util.*;import java.util.jar.*;
+import org.json.*;import java.io.*;import java.nio.charset.StandardCharsets;import java.security.CodeSigner;import java.security.MessageDigest;import java.security.cert.Certificate;import java.util.*;import java.util.jar.*;
 
 /** Signed, resource-only ZIPs. No APK installation, dex loading or remote access. */
 public final class ModuleDataStore {
  /** Compatibility snapshot; install authorization always consults the immutable catalog. */
  public static final String[] IDS=ModuleCatalog.resourcePackIds().toArray(new String[0]);
  static final long MAX_ARCHIVE=512L*1024*1024,MAX_EXPANDED=1024L*1024*1024;
+ // The official module ZIP signer is independent of the host APK's distribution channel.
+ private static final String OFFICIAL_PACK_SIGNER = "4e60eaf9eb73a1aed7ad56e9cc407de7916c2dc527722c39b66c1314f24adeaa";
  public static final class Pack {public final File archive;public final JSONObject meta;public final String id,title,version;public final long bytes;Pack(File f,JSONObject m)throws Exception{archive=f;meta=m;id=m.getString("id");title=m.getString("title");version=m.getString("version");bytes=m.getLong("bytes");}}
  public static boolean known(String id){return ModuleCatalog.isResourcePack(id);}
  static File base(Context c){return new File(c.getFilesDir(),"data-modules");}
@@ -19,8 +21,35 @@ public final class ModuleDataStore {
  static void safe(String path)throws IOException{if(path==null||path.isEmpty()||path.startsWith("/")||path.contains("\\")||path.contains(":"))throw new IOException("无效数据包路径");for(String p:path.split("/"))if(p.equals("..")||p.equals("."))throw new IOException("无效数据包路径");}
  static byte[] read(InputStream input,long max)throws IOException{try(InputStream in=input;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(out.size()+n>max)throw new IOException("数据超过限制");out.write(b,0,n);}return out.toByteArray();}}
  static void copy(InputStream in,File target,long max)throws IOException{try(InputStream input=in;OutputStream out=new FileOutputStream(target)){byte[] b=new byte[65536];long size=0;int n;while((n=input.read(b))!=-1){size+=n;if(size>max)throw new IOException("数据包超过大小限制");out.write(b,0,n);}}}
- static Set<String> certificates(Context c)throws Exception{PackageInfo p=c.getPackageManager().getPackageInfo(c.getPackageName(),Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES);android.content.pm.Signature[] sig=Build.VERSION.SDK_INT>=28?p.signingInfo.getApkContentsSigners():p.signatures;Set<String> allowed=new HashSet<>();for(android.content.pm.Signature s:sig)allowed.add(android.util.Base64.encodeToString(s.toByteArray(),android.util.Base64.NO_WRAP));return allowed;}
- static void trusted(JarEntry entry,Set<String> allowed)throws IOException{Certificate[] cert=entry.getCertificates();if(cert!=null)for(Certificate c:cert)try{if(allowed.contains(android.util.Base64.encodeToString(c.getEncoded(),android.util.Base64.NO_WRAP)))return;}catch(Exception ignored){}throw new IOException("数据包签名不匹配，已停止导入。");}
+ static Set<String> certificates(Context c) throws Exception {
+  Set<String> allowed = new HashSet<>();
+  allowed.add(OFFICIAL_PACK_SIGNER);
+  if ((c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+   PackageInfo p = c.getPackageManager().getPackageInfo(c.getPackageName(),
+           Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES);
+   android.content.pm.Signature[] signers = Build.VERSION.SDK_INT >= 28 ? p.signingInfo.getApkContentsSigners() : p.signatures;
+   if (signers != null) for (android.content.pm.Signature signer : signers) allowed.add(fingerprint(signer.toByteArray()));
+  }
+  return allowed;
+ }
+ private static String fingerprint(byte[] certificate) throws java.security.NoSuchAlgorithmException {
+  byte[] digest = MessageDigest.getInstance("SHA-256").digest(certificate);
+  StringBuilder hex = new StringBuilder(64);
+  for (byte value : digest) hex.append(Character.forDigit((value >>> 4) & 15, 16)).append(Character.forDigit(value & 15, 16));
+  return hex.toString();
+ }
+ static void trusted(JarEntry entry, Set<String> allowed) throws IOException {
+  CodeSigner[] signers = entry.getCodeSigners();
+  if (signers != null) for (CodeSigner signer : signers) {
+   List<? extends Certificate> chain = signer.getSignerCertPath().getCertificates();
+   try {
+    if (!chain.isEmpty() && allowed.contains(fingerprint(chain.get(0).getEncoded()))) return;
+   } catch (java.security.GeneralSecurityException failure) {
+    throw new IOException("无法验证数据包签名。", failure);
+   }
+  }
+  throw new IOException("数据包签名不匹配，已停止导入。");
+ }
  static Pack header(Context c,File archive)throws Exception{Set<String> allowed=certificates(c);try(JarFile zip=new JarFile(archive,true)){JarEntry h=zip.getJarEntry("module.json");if(h==null)throw new IOException("请选择简应用 ZIP 数据模块，不支持 APK 安装。");JSONObject m=new JSONObject(new String(read(zip.getInputStream(h),32768),StandardCharsets.UTF_8));trusted(h,allowed);String id=m.getString("id");if(m.getInt("format")!=1||!known(id))throw new IOException("不支持此数据模块；条码扫描和文字识别已移除。");if(m.getInt("minHost")>ModuleRegistry.HOST_VERSION)throw new IOException("此功能需要更新主程序。");String abi=m.optString("abi","");if(!abi.isEmpty()&&!Arrays.asList(Build.SUPPORTED_ABIS).contains(abi))throw new IOException("数据包不适合本机处理器："+abi);if(!m.getString("version").matches("[0-9]+\\.[0-9]+\\.[0-9]+")||m.getString("title").length()>40)throw new IOException("模块信息无效");Set<String> names=new HashSet<>();long size=0;int count=0;Enumeration<JarEntry> entries=zip.entries();while(entries.hasMoreElements()){JarEntry e=entries.nextElement();safe(e.getName());if(!names.add(e.getName())||++count>8192)throw new IOException("模块目录重复或过多");if(e.isDirectory()||e.getName().startsWith("META-INF/"))continue;if(!e.getName().equals("module.json")&&!e.getName().startsWith("assets/")&&!e.getName().startsWith("lib/"))throw new IOException("数据包包含不支持的文件");String lower=e.getName().toLowerCase(Locale.ROOT);if(lower.endsWith(".apk")||lower.endsWith(".dex")||lower.endsWith(".class")||lower.endsWith(".jar"))throw new IOException("不支持程序插件，请更新主程序后使用对应数据包。");if(e.getSize()<0||(size+=e.getSize())>MAX_EXPANDED)throw new IOException("模块展开后超过大小限制");}if(size!=m.getLong("bytes"))throw new IOException("模块大小信息不一致");return new Pack(archive,m);}}
  public static List<Pack> preview(Context c,InputStream source,File temp)throws Exception{if(!temp.mkdirs()&&!temp.isDirectory())throw new IOException("无法准备导入目录");File file=new File(temp,"source.zip");try{copy(source,file,MAX_ARCHIVE);try(JarFile zip=new JarFile(file)){if(zip.getEntry("module.json")!=null)return Collections.singletonList(header(c,file));List<Pack> packs=new ArrayList<>();Set<String> ids=new HashSet<>(),paths=new HashSet<>();long total=0;int count=0;Enumeration<JarEntry> entries=zip.entries();while(entries.hasMoreElements()){JarEntry e=entries.nextElement();safe(e.getName());if(!paths.add(e.getName())||++count>64)throw new IOException("合集目录无效");if(e.isDirectory())continue;if(e.getName().endsWith(".zip")){if(packs.size()>=16||e.getSize()<0||(total+=e.getSize())>MAX_ARCHIVE)throw new IOException("功能合集过大");File nested=new File(temp,UUID.randomUUID()+".zip");copy(zip.getInputStream(e),nested,MAX_ARCHIVE);Pack p=header(c,nested);if(!ids.add(p.id))throw new IOException("合集中有重复功能");packs.add(p);}else{read(zip.getInputStream(e),65536);}}if(packs.isEmpty())throw new IOException("ZIP 内没有简应用数据模块。");return packs;}}catch(Exception e){erase(temp);throw e;}}
  public static void install(Context c,Pack pack)throws Exception{requireNoOuterMonitor();Pack checked=header(c,pack.archive);try(ModuleLifecycleGate.Lease change=ModuleRuntime.beginChange(checked.id);ModuleRuntime.PdfLease pdf=ModuleRuntime.lockPdfChange(c,checked.id)){synchronized(ModuleDataStore.class){installLocked(c,checked);}}}

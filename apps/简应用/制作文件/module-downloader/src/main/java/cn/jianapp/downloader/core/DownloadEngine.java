@@ -383,7 +383,7 @@ public final class DownloadEngine {
             Inspection inspection,
             SegmentStore store,
             Control externalControl) throws IOException {
-        Control localControl = new Control();
+        Control localControl = new Control(externalControl.publicOnly);
         Runnable bridge = localControl::stop;
         externalControl.addStopListener(bridge);
         ExecutorService executor = Executors.newFixedThreadPool(
@@ -975,6 +975,9 @@ public final class DownloadEngine {
     }
 
     public static final class Control {
+        final boolean publicOnly;
+        public Control() { this(false); }
+        public Control(boolean publicOnly) { this.publicOnly = publicOnly; }
         private final AtomicBoolean stopped = new AtomicBoolean();
         private final Set<Closeable> closeables = ConcurrentHashMap.newKeySet();
         private final Set<Runnable> stopListeners = ConcurrentHashMap.newKeySet();

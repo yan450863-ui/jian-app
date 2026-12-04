@@ -74,12 +74,19 @@ public final class CapabilityGatewayActivity extends Activity {
             caller = CallerVerifier.verify(this);
             request = IntentCodec.decodeRequest(getIntent());
             int version = Protocol.negotiate(request.protocolMin, request.protocolMax);
-            if (version != 0 && Protocol.START.equals(request.method)
+            if (version != 0 && Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(request.capabilityId)) {
+                response = Response.error(version, request.requestId, ErrorCode.CAPABILITY_UNAVAILABLE, "请使用用户授权入口下载公开附件");
+            } else if (version != 0 && Protocol.START.equals(request.method)
                     && !UriAccessPolicy.mayRead(this, caller, request)) {
                 response = Response.error(version, request.requestId,
                         ErrorCode.URI_PERMISSION_DENIED, "调用方或宿主没有文件读取授权");
             } else {
                 response = CapabilityCenter.get(this).dispatchVerified(this, caller, request);
+                if (Protocol.LIST.equals(request.method)) {
+                    java.util.List<cn.jianapp.contract.Capability> visible = new java.util.ArrayList<>(response.capabilities);
+                    visible.removeIf(capability -> Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(capability.id));
+                    response = new Response(response.protocolVersion, response.requestId, response.errorCode, response.message, visible, response.task);
+                }
             }
         } catch (SecurityException | android.content.pm.PackageManager.NameNotFoundException denied) {
             response = Response.error(0, null, ErrorCode.UNAUTHORIZED, "调用未获授权");

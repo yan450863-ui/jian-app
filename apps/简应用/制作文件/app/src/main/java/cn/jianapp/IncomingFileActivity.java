@@ -17,7 +17,10 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** A user-initiated handoff, not a general viewer or a private-path resolver. */
-public final class IncomingFileActivity extends Activity {
+public class IncomingFileActivity extends Activity {
+    public static final class Internal extends IncomingFileActivity { }
+    static final String SHOW_MOVE = "cn.jianapp.SHOW_MOVE";
+    static final String PUBLIC_PATH = "cn.jianapp.PUBLIC_PATH";
     private static final int COPY_TO=71, BROWSE=72, MOVE_TO=73, MOVE_SOURCE_FOLDER=74, STORAGE_ACCESS=75;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled=new AtomicBoolean();
@@ -44,6 +47,10 @@ public final class IncomingFileActivity extends Activity {
         buildUi();
         try {
             source=incoming(getIntent());
+            if (source == null && this instanceof Internal && Intent.ACTION_VIEW.equals(getIntent().getAction())) {
+                String path = getIntent().getStringExtra(PUBLIC_PATH);
+                if (path != null && IncomingSourceAccess.allFiles()) source = Uri.fromFile(new File(path));
+            }
             if(!allowed(source)){status.setText("未收到可访问的本地文件。请在原应用中选择一个文件，再使用“其他应用打开”或“分享”。");return;}
             if(state!=null){
                 sourceMoved=state.getBoolean("sourceMoved");
@@ -120,7 +127,12 @@ public final class IncomingFileActivity extends Activity {
                 inspected=true;refreshTransferButtons();
                 word.setVisibility(extension.matches(".*\\.docx?")?View.VISIBLE:View.GONE);
                 video.setVisibility(mime.startsWith("video/")||mime.startsWith("audio/")||extension.matches(".*\\.(mp4|mkv|mov|webm|ts|m4v|3gp|avi|mp3|flac|wav|m4a|ogg)")?View.VISIBLE:View.GONE);
-                if(status.getText().length()==0)status.setVisibility(View.GONE);            });
+                if(status.getText().length()==0)status.setVisibility(View.GONE);
+                if (this instanceof Internal && getIntent().getBooleanExtra(SHOW_MOVE, false)) {
+                    getIntent().removeExtra(SHOW_MOVE);
+                    chooseTransfer(true);
+                }
+            });
         }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())status.setText("无法读取文件，原应用可能没有授予访问权限。请返回原应用重新分享，或先下载到手机公共文件夹。");});}
     }
     static String safeName(String value){
@@ -159,9 +171,82 @@ public final class IncomingFileActivity extends Activity {
         choosing=true;refreshTransferButtons();worker.execute(()->{
             File local=IncomingSourceAccess.allFiles()?IncomingSourceAccess.publicFile(this,source):null;
             runOnUiThread(()->{if(isDestroyed())return;choosing=false;
-                if(local!=null){moveSource=Uri.fromFile(local);moveSourceTree=null;verifiedMove=true;pickFolder(true);}
-                else{status.setText("请选择原文件所在的文件夹并授权");pickTree(MOVE_SOURCE_FOLDER);}
+                if (local != null) {
+                    moveSource = Uri.fromFile(local);
+                    moveSourceTree = null;
+                    verifiedMove = true;
+                    new MaterialAlertDialogBuilder(materialContext).setTitle("选择目标位置")
+                            .setItems(new String[]{"手机存储", "系统文件夹"}, (dialog, index) -> {
+                                if (index == 0) PhoneFileMove.chooseFolder(this, materialContext, worker,
+                                        Environment.getExternalStorageDirectory(), target -> confirmPhoneMove(local, target));
+                                else pickFolder(true);
+                            }).setNegativeButton("取消", null).show();
+                } else if ("file".equals(source.getScheme()) && Build.VERSION.SDK_INT >= 30 && !IncomingSourceAccess.allFiles()) {
+                    storageAccess();
+                } else {
+                    status.setText("请选择原文件所在的文件夹并授权");
+                    pickTree(MOVE_SOURCE_FOLDER);
+                }
                 refreshTransferButtons();
+            });
+        });
+    }
+
+    private void confirmPhoneMove(File original, File target) {
+        if (busy || sourceMoved || moveUnconfirmed) return;
+        new MaterialAlertDialogBuilder(materialContext).setTitle("确认移动")
+                .setMessage(name + "\n\n来源　" + FileManagerStore.label(original.getParent())
+                        + "\n目标　" + FileManagerStore.label(target.getPath()))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("移动", (dialog, which) -> moveInPhoneStorage(original, target)).show();
+    }
+
+    private void moveInPhoneStorage(File original, File target) {
+        if (busy || sourceMoved || moveUnconfirmed) return;
+        busy = true;
+        IncomingTransfer.Control control = new IncomingTransfer.Control();
+        transferControl = control;
+        refreshTransferButtons();
+        cancel.setEnabled(true);
+        cancel.setVisibility(View.VISIBLE);
+        status.setText("正在校验来源与目标目录…");
+        worker.execute(() -> {
+            IncomingTransfer.Result result = null;
+            String reason = null;
+            try {
+                PhoneFileMove transfer = new PhoneFileMove(original, target);
+                long[] last = {0};
+                result = IncomingTransfer.move(transfer, control, (phase, bytes) -> {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - last[0] < 300) return;
+                    last[0] = now;
+                    runOnUiThread(() -> {
+                        if (!isDestroyed() && !control.isCancelled()) status.setText((phase.equals("copy") ? "正在复制" : "正在校验")
+                                + " · " + android.text.format.Formatter.formatFileSize(this, bytes));
+                    });
+                });
+            } catch (Exception failure) {
+                reason = failure instanceof IOException ? failure.getMessage() : "来源文件无法读取，或目标文件夹不可写。";
+            }
+            IncomingTransfer.Result outcome = result;
+            String error = reason;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                busy = false;
+                cancel.setVisibility(View.GONE);
+                sourceMoved = outcome != null && outcome.outcome == IncomingTransfer.Outcome.MOVED;
+                moveUnconfirmed = outcome != null && outcome.outcome == IncomingTransfer.Outcome.MOVE_UNCONFIRMED;
+                String text;
+                if (sourceMoved) text = "移动完成\n" + FileManagerStore.label(new File(target, original.getName()).getPath());
+                else if (moveUnconfirmed) text = "目标已校验，原文件删除结果未确认。请检查两处目录。";
+                else if (error != null) text = error;
+                else text = "原文件保留。请检查目标目录中是否留下了文件。";
+                status.setText(text);
+                ToolUi.statusTone(this, status, sourceMoved ? ToolUi.SUCCESS : ToolUi.WARNING,
+                        sourceMoved ? ToolUi.SUCCESS_CONTAINER : ToolUi.WARNING_CONTAINER);
+                refreshTransferButtons();
+                new MaterialAlertDialogBuilder(materialContext).setTitle(sourceMoved ? "移动完成" : "移动未完成")
+                        .setMessage(text).setPositiveButton("知道了", null).show();
             });
         });
     }

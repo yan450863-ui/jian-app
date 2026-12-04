@@ -8,7 +8,7 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 
 | 项目 / Item | 下载 / Download |
 | --- | --- |
-| 简应用 1.7.1 / Jian App 1.7.1 | [手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.1/jian-app-1.7.1.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.1) |
+| 简应用 1.7.3 / Jian App 1.7.3 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.3/jian-app-1.7.3.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.3/SHA256.txt) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
 | 简浏览器 2.18 / Jian Browser 2.18 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18) |
 
@@ -26,11 +26,11 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 
 ## 安装和更新 / Install and update
 
-1. 覆盖安装简应用 1.5；已有同签名版本不要先卸载。
+1. 公开发行版用户可从「设置 → 应用更新」检查新版，也可直接覆盖安装 1.7.3 完整 APK。保留原应用以继续使用现有数据。
 2. 打开「模块管理器 → 导入 ZIP」。单模块和模块整包均可直接选择，不用解压。导入整包后按需勾选模块，已经安装的同版模块不必重导。
 3. 简浏览器需要时单独安装。网盘登录、提取码和权限由各平台网页处理；只允许官方客户端下载的分享暂不能交接。
 
-1. Install Jian App 1.5. If you already have a version signed with the same key, update it in place.
+1. If you use a public build of Jian App, check **Settings → App updates** or install the full 1.7.3 APK over your current version to keep your data.
 2. Go to **Module Manager (模块管理器) → Import ZIP (导入 ZIP)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
 3. Install Jian Browser separately if needed. Cloud services handle sign-in, access codes, and permissions on their own pages. Downloads available only through a provider's official app cannot be handed off.
 
@@ -48,6 +48,15 @@ Starting with Jian Browser 2.18, use **Settings → About → Check for updates*
 - [简应用正式发布 / Jian App stable release](https://github.com/yan450863-ui/jian-app/releases/latest)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
 
 三款公开包均可独立使用。SugarDot 与浏览器的直接任务联动需要兼容接口和三端统一签名的联调包；公开签名版不启用该任务桥，联调包不能覆盖公开版。The public APKs work on their own. Direct SugarDot browser integration requires compatible interfaces and all three apps signed with the same ecosystem certificate. The public browser does not enable this bridge, and the ecosystem APK cannot update it in place.
+
+### 简应用配套应用 / Jian App companion apps
+
+- **SugarDot** 是 Android AI Agent，支持自选模型、项目文件和工具操作。 [正式下载 / Official download](https://github.com/yan450863-ui/SugarDot/releases/latest)
+- **简浏览器**使用 Gecko 浏览网页，也能把支持的下载交给简下载器。兼容联动版支持 SugarDot 授权读页和独立后台标签。 [简浏览器发行入口 / Jian Browser releases](https://github.com/yan450863-ui/jian-app/releases?q=browser-v)
+
+各应用的公开包可独立使用。SugarDot 直接在后台调用简下载器，以及三端的联动功能，需要兼容的接口和同一套生态签名。生态联调包和公开发行包须沿各自渠道升级。
+
+SugarDot is an Android AI agent with user-selected models, project files, and tool actions. Jian Browser uses Gecko and can hand supported downloads to Jian App. Compatible integration builds support user-authorized page reading and separate background tabs through SugarDot. Public APKs work independently. Direct background calls from SugarDot to the downloader and three-app integration require compatible interfaces and a shared ecosystem signing certificate. Update each build through its own channel.
 
 ## 许可 / License
 

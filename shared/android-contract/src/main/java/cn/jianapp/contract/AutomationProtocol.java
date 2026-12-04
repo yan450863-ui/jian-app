@@ -9,6 +9,9 @@ public final class AutomationProtocol {
     public static final String COMPONENT = "cn.jianapp.ecosystem.AutomationGatewayActivity";
     public static final String TASK_AUTHORITY = "cn.jianapp.offline.automation.tasks";
     public static final String TASK_PROVIDER = "cn.jianapp.ecosystem.AutomationTaskProvider";
+    public static final String PUBLIC_DOWNLOAD_AUTHORITY = "cn.jianapp.offline.automation.downloads";
+    public static final String PUBLIC_DOWNLOAD_PROVIDER = "cn.jianapp.ecosystem.PublicDownloadProvider";
+    public static final String ENQUEUE_CONFIRMED_DOWNLOAD = "downloads.enqueueConfirmed";
     public static final String REQUEST_JSON = "cn.jianapp.automation.REQUEST_JSON";
     public static final String RESPONSE_JSON = "cn.jianapp.automation.RESPONSE_JSON";
     public static final String LIST = "tools.list";

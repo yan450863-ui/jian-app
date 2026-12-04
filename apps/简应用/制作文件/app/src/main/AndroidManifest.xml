@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
  <permission android:name="cn.jianapp.permission.USE_CAPABILITIES" android:protectionLevel="signature" />
  <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
+ <uses-permission android:name="io.github.jackwener.dsh.linux.standalone.permission.JIAN_MODEL_BRIDGE" />
+ <queries><package android:name="io.github.jackwener.dsh.linux.standalone" /></queries>
  <uses-permission android:name="android.permission.INTERNET" />
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
  <queries><package android:name="moe.shizuku.privileged.api" /></queries>
@@ -16,6 +18,7 @@
   <activity android:name="cn.jianapp.ecosystem.AutomationGatewayActivity" android:exported="true" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden" />
   <activity android:name="cn.jianapp.ecosystem.AutomationSettingsActivity" android:exported="false" />
   <provider android:name="cn.jianapp.ecosystem.AutomationTaskProvider" android:authorities="${applicationId}.automation.tasks" android:exported="true" />
+  <provider android:name="cn.jianapp.ecosystem.PublicDownloadProvider" android:authorities="${applicationId}.automation.downloads" android:enabled="${jianBackgroundDownloads}" android:exported="true" android:permission="cn.jianapp.permission.USE_CAPABILITIES" />
   <provider android:name="cn.jianapp.ecosystem.AutomationOutputProvider" android:authorities="${applicationId}.automation.outputs" android:exported="false" android:grantUriPermissions="true" />
   <provider android:name="cn.jianapp.ecosystem.TaskInputProvider" android:authorities="${applicationId}.ecosystem.inputs" android:exported="false" android:grantUriPermissions="true" />
   <provider android:name="cn.jianapp.UpdateFileProvider" android:authorities="${applicationId}.updatefiles" android:exported="false" android:grantUriPermissions="true">
@@ -25,6 +28,7 @@
   <activity android:name="cn.jianapp.HomeActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
   <activity android:name="cn.jianapp.FileManagerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
   <activity android:name="cn.jianapp.DeviceDirectoryActivity" android:exported="false" />
+  <activity android:name="cn.jianapp.IncomingFileActivity$Internal" android:exported="false" android:configChanges="orientation|screenSize" />
   <activity android:name="cn.jianapp.JianSettingsActivity" android:exported="false" />
   <activity android:name="cn.jianapp.AppUpdateActivity" android:exported="false" android:configChanges="orientation|screenSize" />
   <activity android:name="cn.jianapp.WirelessAdbActivity" android:exported="false" />
