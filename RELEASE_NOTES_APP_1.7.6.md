@@ -36,7 +36,7 @@ This release reuses the existing SugarDot 2.7.0 release certificate, matching Ji
 
 ## 配套应用 / Companion apps
 
-- [SugarDot 3.1.0](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.0) · [正式下载 / Official releases](https://github.com/yan450863-ui/SugarDot/releases/latest)：Android AI Agent，支持自选模型、项目文件和工具操作。An Android AI agent for your choice of model, project files, and tool operations.
+- [SugarDot · 最新正式版 / Latest release](https://github.com/yan450863-ui/SugarDot/releases/latest)：Android AI Agent，支持自选模型、项目文件和工具操作。An Android AI agent for your choice of model, project files, and tool operations.
 - [简浏览器 / Jian Browser releases](https://github.com/yan450863-ui/jian-app/releases?q=browser-v)：Gecko 网页浏览，可将支持的下载交给简下载器；兼容联通版支持 SugarDot 授权读页和独立后台标签。Gecko browsing, supported download handoffs, authorized page reading, and separate background task tabs in compatible releases.
 
 公开包可独立使用。直接后台联动需要兼容接口、同签名、各端开启联通及相应授权。旧配套版本没有状态接口时会提示更新，不会把「已安装」当作「已授权」。The apps work independently. Direct integration requires compatible interfaces, matching signatures, enabled connection settings, and applicable consent.
