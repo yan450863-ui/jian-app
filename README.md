@@ -54,7 +54,7 @@ Jian Browser works independently, with M3U8 playback from media detection, pictu
 ### 简应用配套应用 / Jian App companion apps
 
 - **SugarDot** 是 Android AI Agent，支持自选模型、项目文件和工具操作。 [正式下载 / Official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [联通版 3.1.0 / Integrated 3.1.0](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.0)
-- **简浏览器**使用 Gecko 浏览网页，也能把支持的下载交给简下载器。联通版支持 SugarDot 授权读页和独立后台标签。 [简浏览器 2.19 / Jian Browser 2.19](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.19)
+- **简浏览器**使用 Gecko 浏览网页，也能把支持的下载交给简下载器。联通版支持 SugarDot 授权读页和独立后台标签。 [简浏览器 2.21 / Jian Browser 2.21](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21)
 
 简应用只维护以 SugarDot 2.7.0 发行证书为基准的联通版。历史独立签名版保留在[历史发行页](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3)。直接后台下载和文档选区交接需要兼容版本、同签名和相应的用户授权。
 

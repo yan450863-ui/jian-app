@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "versionCode": 39,
-  "versionName": "1.7.4",
-  "tag": "app-v1.7.4",
-  "notes": "本版使用 SugarDot 2.7.0 发行证书。已装同证书版本可直接更新。旧公开签名版及使用旧生态证书的联通包无法覆盖，请先查阅 GitHub 发行页的首次迁移说明。本次提供完整安装包。",
+  "versionCode": 41,
+  "versionName": "1.7.6",
+  "tag": "app-v1.7.6",
+  "notes": "文件管理器上下双窗默认手机存储，补齐导航、新建及文件操作；新增多应用联通设置。沿用SugarDot 2.7既有证书，同签版本可覆盖。完整安装包，无增量补丁。",
   "apk": {
-    "size": 14289120,
-    "sha256": "3510d3c0348693b2691da398e6f93bec0b78c6c268831f4bc6bff6cc348d5b91"
+    "size": 14296324,
+    "sha256": "9e0cbd48d9bc10ee6ed8fd57c166d7383fb0b219899c2c5d4b2bb7d8fc1b0223"
   },
   "patches": []
 }
