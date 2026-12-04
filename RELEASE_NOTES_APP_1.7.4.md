@@ -11,7 +11,7 @@
 ## 配套应用 / Companion apps
 
 - SugarDot 是支持自选模型、项目文件和工具操作的 Android AI Agent。[正式下载 / Official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [联通版 3.0.0 / Integrated 3.0.0](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.0.0)
-- 简浏览器使用 Gecko 提供网页浏览。兼容同签版可与 SugarDot 联动，支持授权读页和独立后台标签。[简浏览器发布 / Jian Browser releases](https://github.com/yan450863-ui/jian-app/releases?q=browser-v)
+- 简浏览器使用 Gecko 提供网页浏览。兼容同签版可与 SugarDot 联动，支持授权读页和独立后台标签。[简浏览器 2.19 / Jian Browser 2.19](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.19)
 
 ## English
 
