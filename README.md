@@ -42,6 +42,13 @@ Starting with Jian Browser 2.18, use **Settings → About → Check for updates*
 
 简浏览器源码和构建说明 / Jian Browser source and build instructions: [experiments/smartcookie-browser](experiments/smartcookie-browser/README.md).
 
+### 简浏览器配套应用 / Jian Browser companion apps
+
+- [SugarDot 正式下载 / Stable downloads](https://github.com/yan450863-ui/SugarDot/releases/latest)：Android AI Agent，支持自选模型、项目文件与任务操作。An Android AI agent for your choice of model, project files, and tasks.
+- [简应用正式发布 / Jian App stable release](https://github.com/yan450863-ui/jian-app/releases/latest)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
+
+三款公开包均可独立使用。SugarDot 与浏览器的直接任务联动需要兼容接口和三端统一签名的联调包；公开签名版不启用该任务桥，联调包不能覆盖公开版。The public APKs work on their own. Direct SugarDot browser integration requires compatible interfaces and all three apps signed with the same ecosystem certificate. The public browser does not enable this bridge, and the ecosystem APK cannot update it in place.
+
 ## 许可 / License
 
 简系列自有代码（含简播放自有代码）统一采用 [Apache License 2.0](LICENSE)。第三方组件沿用原许可，详见[许可范围](LICENSE_SCOPE.md)。
