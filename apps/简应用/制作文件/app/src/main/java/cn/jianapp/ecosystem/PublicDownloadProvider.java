@@ -21,7 +21,7 @@ public final class PublicDownloadProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
-        if (!cn.jianapp.BuildConfig.PRIVATE_ECOSYSTEM_SIGNING)
+        if (!cn.jianapp.BuildConfig.ECOSYSTEM_INTEGRATION)
             return reply(null, "CAPABILITY_UNAVAILABLE", "此版本未启用生态后台下载");
         Context context = getContext();
         final int uid = Binder.getCallingUid();

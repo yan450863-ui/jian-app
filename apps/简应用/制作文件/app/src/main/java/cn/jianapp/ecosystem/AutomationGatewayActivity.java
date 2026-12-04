@@ -46,7 +46,7 @@ public final class AutomationGatewayActivity extends Activity {
             } else if (AutomationProtocol.AUTHORIZE.equals(call.method)) {
                 Capability capability = findCapability();
                 if (capability == null || capability.specification == null) { finishError("MODULE_NOT_INSTALLED", "该能力尚未接入"); return; }
-                boolean delegatedDownload = cn.jianapp.BuildConfig.PRIVATE_ECOSYSTEM_SIGNING
+                boolean delegatedDownload = cn.jianapp.BuildConfig.ECOSYSTEM_INTEGRATION
                         && Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(call.capabilityId)
                         && PublicDownloadProvider.DOT.equals(caller.packageName);
                 consent(capability.specification.title, capability.specification.description

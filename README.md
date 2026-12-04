@@ -8,7 +8,7 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 
 | 项目 / Item | 下载 / Download |
 | --- | --- |
-| 简应用 1.7.3 / Jian App 1.7.3 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.3/jian-app-1.7.3.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.3/SHA256.txt) |
+| 简应用 1.7.4 / Jian App 1.7.4 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.4/jian-app-1.7.4.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.4) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.4/SHA256.txt) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
 | 简浏览器 2.18 / Jian Browser 2.18 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18) |
 
@@ -26,11 +26,11 @@ Jian App is a local toolbox for Android. It includes a downloader, file manager,
 
 ## 安装和更新 / Install and update
 
-1. 公开发行版用户可从「设置 → 应用更新」检查新版，也可直接覆盖安装 1.7.3 完整 APK。保留原应用以继续使用现有数据。
+1. 1.7.4 使用 SugarDot 2.7.0 的发行证书。已装同证书的简应用可直接覆盖，之后可在「设置 → 应用更新」检查新版。原公开签名版和使用旧生态证书的联通包均不能直接覆盖，首次迁移前请导出能备份的文件和设置。见 [1.7.4 安装说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.4)。
 2. 打开「模块管理器 → 导入 ZIP」。单模块和模块整包均可直接选择，不用解压。导入整包后按需勾选模块，已经安装的同版模块不必重导。
 3. 简浏览器需要时单独安装。网盘登录、提取码和权限由各平台网页处理；只允许官方客户端下载的分享暂不能交接。
 
-1. If you use a public build of Jian App, check **Settings → App updates** or install the full 1.7.3 APK over your current version to keep your data.
+1. Jian App 1.7.4 uses the SugarDot 2.7.0 release certificate. Install it over an existing build with that certificate, then use **Settings → App updates**. Earlier public builds and integration builds signed with the previous ecosystem key cannot be upgraded in place. Export what you can before migrating. See the [1.7.4 release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.4).
 2. Go to **Module Manager (模块管理器) → Import ZIP (导入 ZIP)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
 3. Install Jian Browser separately if needed. Cloud services handle sign-in, access codes, and permissions on their own pages. Downloads available only through a provider's official app cannot be handed off.
 
@@ -51,12 +51,12 @@ Starting with Jian Browser 2.18, use **Settings → About → Check for updates*
 
 ### 简应用配套应用 / Jian App companion apps
 
-- **SugarDot** 是 Android AI Agent，支持自选模型、项目文件和工具操作。 [正式下载 / Official download](https://github.com/yan450863-ui/SugarDot/releases/latest)
+- **SugarDot** 是 Android AI Agent，支持自选模型、项目文件和工具操作。 [正式下载 / Official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [联通版 3.0.0 / Integrated 3.0.0](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.0.0)
 - **简浏览器**使用 Gecko 浏览网页，也能把支持的下载交给简下载器。联通版支持 SugarDot 授权读页和独立后台标签。 [简浏览器 2.18 历史公开版 / Jian Browser 2.18 archive](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)
 
-后续只维护三端同签名联通版，公开下载入口待发布。已公开的独立签名版本保留供下载和单独使用。切换到联通版需要单独的迁移流程。 Future maintenance will focus on the three compatible builds signed with the shared ecosystem certificate. Existing public downloads remain available as archives.
+简应用只维护以 SugarDot 2.7.0 发行证书为基准的联通版。历史独立签名版保留在[历史发行页](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3)。直接后台下载和文档选区交接需要兼容版本、同签名和相应的用户授权。
 
-SugarDot is an Android AI agent with user-selected models, project files, and tool actions. Jian Browser uses Gecko and can hand supported downloads to Jian App. Compatible integration builds support user-authorized page reading and separate background tabs through SugarDot. Public APKs work independently. Direct background calls from SugarDot to the downloader and three-app integration require compatible interfaces and a shared ecosystem signing certificate. Update each build through its own channel.
+The current Jian App release uses the SugarDot 2.7.0 release certificate. The previous separately signed build remains in the [release archive](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3). Direct background downloads and document handoffs require compatible builds, the shared certificate, and the applicable user authorization.
 
 ## 许可 / License
 
