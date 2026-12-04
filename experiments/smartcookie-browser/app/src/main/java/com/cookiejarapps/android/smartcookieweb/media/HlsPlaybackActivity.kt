@@ -77,6 +77,8 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private lateinit var timelineRow: LinearLayout
     private lateinit var timeline: AppCompatSeekBar
     private lateinit var elapsed: TextView
+    private lateinit var seekBack: View
+    private lateinit var seekForward: View
     private lateinit var liveRow: LinearLayout
     private lateinit var liveStatus: TextView
     private lateinit var goLive: MaterialButton
@@ -237,8 +239,8 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         val stream = HlsMediaSource.Factory(DefaultHttpDataSource.Factory())
             .createMediaSource(MediaItem.fromUri(source))
         val engine = ExoPlayer.Builder(this)
-            .setSeekBackIncrementMs(PIP_SEEK_INTERVAL_MS)
-            .setSeekForwardIncrementMs(PIP_SEEK_INTERVAL_MS)
+            .setSeekBackIncrementMs(SEEK_INTERVAL_MS)
+            .setSeekForwardIncrementMs(SEEK_INTERVAL_MS)
             .build()
         player = engine
         if (pip.isVisible) pipActions = PipActions()
@@ -322,6 +324,10 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         }
         render()
     }
+
+    private fun canSkipOnDemand(current: Player): Boolean =
+        !failed && isOnDemand(current) && current.isCurrentMediaItemSeekable && current.duration > 0 &&
+            current.isCommandAvailable(Player.COMMAND_SEEK_BACK) && current.isCommandAvailable(Player.COMMAND_SEEK_FORWARD)
 
     private fun enterPip(): Boolean {
         val current = player ?: return false
@@ -415,9 +421,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
 
         private fun availableControls(current: Player): List<PlaybackControl> {
             val primary = playbackControl(current)
-            val canSkip = supportsSkipButtons && !failed && current.playbackState == Player.STATE_READY &&
-                isOnDemand(current) && current.isCurrentMediaItemSeekable && current.duration > 0 &&
-                current.isCommandAvailable(Player.COMMAND_SEEK_BACK) && current.isCommandAvailable(Player.COMMAND_SEEK_FORWARD)
+            val canSkip = supportsSkipButtons && current.playbackState == Player.STATE_READY && canSkipOnDemand(current)
             return if (canSkip) listOf(PlaybackControl.Back, primary, PlaybackControl.Forward) else listOf(primary)
         }
 
@@ -454,7 +458,18 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     }
 
     private fun createTimeline(size: Int): LinearLayout {
+        fun skipButton(control: PlaybackControl) = JianChromeStyle.icon(
+            this, control.icon, getString(control.label), JianChromeStyle.Tone.Reading,
+        ) {
+            val current = player ?: return@icon
+            if (!dragging && seekableDuration(current) != null && canSkipOnDemand(current)) {
+                performPlaybackControl(current, control)
+            }
+        }.apply { isVisible = false }
+        seekBack = skipButton(PlaybackControl.Back)
+        seekForward = skipButton(PlaybackControl.Forward)
         elapsed = TextView(this).apply {
+            gravity = Gravity.END
             setTextColor(getColor(R.color.jian_browser_muted))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -500,8 +515,10 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             val padding = JianChromeStyle.dp(this@HlsPlaybackActivity, 16)
             setPaddingRelative(padding, 0, padding, 0)
-            addView(timeline, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(elapsed, -2, -2)
+            addView(seekBack, size, size)
+            addView(timeline, LinearLayout.LayoutParams(0, -2, 3f))
+            addView(elapsed, LinearLayout.LayoutParams(0, -2, 2f))
+            addView(seekForward, size, size)
             isVisible = false
         }
     }
@@ -579,6 +596,9 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         }
         val duration = seekableDuration(current)
         timelineRow.isVisible = duration != null
+        val canSkip = duration != null && current != null && canSkipOnDemand(current)
+        seekBack.isVisible = canSkip
+        seekForward.isVisible = canSkip
         if (duration == null) {
             cancelledDrag = true
         } else if (current != null && !dragging) {
@@ -935,7 +955,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         private const val SPEED = "hls_speed"
         private const val SUBTITLES_OFF = "hls_subtitles_off"
         private const val PIP_CONTROL = "hls_pip_control"
-        private const val PIP_SEEK_INTERVAL_MS = 10_000L
+        private const val SEEK_INTERVAL_MS = 10_000L
         private const val TIMELINE_STEPS = 10_000
         private const val LIVE_POSITION_TOLERANCE_MS = 3_000L
         private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
