@@ -15,7 +15,7 @@ Android 8.0+ · `versionCode 44` · [ARM64 APK](https://github.com/yan450863-ui/
 
 ## 配套应用
 
-- [SugarDot 3.0.0](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.0.0)：Android AI Agent，支持自选模型、项目文件与任务操作。
+- [SugarDot 3.0.0](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.0.0) · [发行列表 / Releases](https://github.com/yan450863-ui/SugarDot/releases)：Android AI Agent，支持自选模型、项目文件与任务操作。
 - [简应用 1.7.4](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.4)：包含简下载器、文件、文档和可选模块。
 
 简浏览器可独立使用。SugarDot 直接联动须使用兼容接口并匹配签名；三端联通请配套安装使用共同签名的版本。
