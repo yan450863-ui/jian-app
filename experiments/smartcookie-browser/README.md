@@ -6,8 +6,8 @@
 
 ## 配套应用 / Companion apps
 
-- [SugarDot 3.1.0](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.0) · [发行列表 / Releases](https://github.com/yan450863-ui/SugarDot/releases)：Android AI Agent，支持自选模型、项目文件与任务操作。An Android AI agent for your choice of model, project files, and tasks.
-- [简应用发行页 / Jian App releases](https://github.com/yan450863-ui/jian-app/releases?q=app-v)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
+- [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [发行列表 / Releases](https://github.com/yan450863-ui/SugarDot/releases)：Android AI Agent，支持自选模型、项目文件与任务操作。An Android AI agent for your choice of model, project files, and tasks.
+- [简应用 1.7.6 / Jian App 1.7.6](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
 
 简浏览器可独立使用。可从「设置 → 多应用联通」检查配套版本和签名、停用新调用或管理授权。SugarDot 可独立打开公开 HTTPS 后台任务页；未提供网址则新建隔离空白页。读取已有普通标签须用户选择，受控点击仍须逐次确认；旁观和接管待配套设备复验。本版沿用 SugarDot 2.7.0 发布证书，支持覆盖同证书的 2.19 或 2.20，不能覆盖不同证书的 [2.18 历史公开版](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)或旧联调候选。
 

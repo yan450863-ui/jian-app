@@ -45,7 +45,7 @@ Jian Browser 2.21 uses the SugarDot 2.7.0 release certificate and can upgrade sa
 ### 简浏览器配套应用 / Jian Browser companion apps
 
 - [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [发行列表 / Releases](https://github.com/yan450863-ui/SugarDot/releases)：Android AI Agent，支持自选模型、项目文件与任务操作。An Android AI agent for your choice of model, project files, and tasks.
-- [简应用发行页 / Jian App releases](https://github.com/yan450863-ui/jian-app/releases?q=app-v)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
+- [简应用 1.7.6 / Jian App 1.7.6](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
 
 简浏览器可独立使用，支持从媒体嗅探打开 M3U8 播放器，使用画中画、选择可用清晰度和在可定位点播前后跳 10 秒。多应用联通需要兼容版本、匹配签名和相应授权。SugarDot 可打开独立后台任务标签；未指定网址时创建空白页。读取已有普通标签需要用户选择，受控点击仍需确认。
 
