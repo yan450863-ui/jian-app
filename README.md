@@ -52,9 +52,9 @@ Starting with Jian Browser 2.18, use **Settings → About → Check for updates*
 ### 简应用配套应用 / Jian App companion apps
 
 - **SugarDot** 是 Android AI Agent，支持自选模型、项目文件和工具操作。 [正式下载 / Official download](https://github.com/yan450863-ui/SugarDot/releases/latest)
-- **简浏览器**使用 Gecko 浏览网页，也能把支持的下载交给简下载器。兼容联动版支持 SugarDot 授权读页和独立后台标签。 [简浏览器发行入口 / Jian Browser releases](https://github.com/yan450863-ui/jian-app/releases?q=browser-v)
+- **简浏览器**使用 Gecko 浏览网页，也能把支持的下载交给简下载器。联通版支持 SugarDot 授权读页和独立后台标签。 [简浏览器 2.18 历史公开版 / Jian Browser 2.18 archive](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)
 
-各应用的公开包可独立使用。SugarDot 直接在后台调用简下载器，以及三端的联动功能，需要兼容的接口和同一套生态签名。生态联调包和公开发行包须沿各自渠道升级。
+后续只维护三端同签名联通版，公开下载入口待发布。已公开的独立签名版本保留供下载和单独使用。切换到联通版需要单独的迁移流程。 Future maintenance will focus on the three compatible builds signed with the shared ecosystem certificate. Existing public downloads remain available as archives.
 
 SugarDot is an Android AI agent with user-selected models, project files, and tool actions. Jian Browser uses Gecko and can hand supported downloads to Jian App. Compatible integration builds support user-authorized page reading and separate background tabs through SugarDot. Public APKs work independently. Direct background calls from SugarDot to the downloader and three-app integration require compatible interfaces and a shared ecosystem signing certificate. Update each build through its own channel.
 
