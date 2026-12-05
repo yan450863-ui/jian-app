@@ -1,38 +1,74 @@
 # 简浏览器 2.21 | Jian Browser 2.21
 
-基于 GeckoView 的 Android 浏览器。可以独立安装，也可以把支持的媒体链接交给简应用下载。浏览器源码基于 [SmartCookieWeb Preview](https://github.com/CookieJarApps/SmartCookieWeb-Preview/tree/0da126c0dff9b39dc82704f3a6ee1477fe9fdd8b)。
+一款基于 GeckoView 的 Android 浏览器：搜索和浏览网页、翻译与查找页面内容、管理书签和下载，也能从媒体嗅探打开 M3U8 独立播放器。简浏览器可独立使用；支持的下载任务可交给简应用。
 
-[联通版下载与说明 / Download and release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21) · [APK 校验值 / Checksums](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/SHA256.txt) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
+An Android browser built on GeckoView for web browsing, page translation and search, bookmarks, downloads, and M3U8 playback. It works independently and can hand supported downloads off to Jian App.
 
-## 配套应用 / Companion apps
+**Android 8.0+ · versionCode 46**
 
-- [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [发行列表 / Releases](https://github.com/yan450863-ui/SugarDot/releases)：Android AI Agent，支持自选模型、项目文件与任务操作。An Android AI agent for your choice of model, project files, and tasks.
-- [简应用 1.7.6 / Jian App 1.7.6](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
+[ARM64 手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/jian-browser-2.21-arm64.apk) · [x86_64 模拟器 APK / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/jian-browser-2.21-x86_64.apk) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/SHA256.txt) · [发行说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
 
-简浏览器可独立使用。可从「设置 → 多应用联通」检查配套版本和签名、停用新调用或管理授权。SugarDot 可独立打开公开 HTTPS 后台任务页；未提供网址则新建隔离空白页。读取已有普通标签须用户选择，受控点击仍须逐次确认；旁观和接管待配套设备复验。本版沿用 SugarDot 2.7.0 发布证书，支持覆盖同证书的 2.19 或 2.20，不能覆盖不同证书的 [2.18 历史公开版](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)或旧联调候选。
+## 看图了解常用场景 / Common tasks at a glance
 
-Jian Browser works independently. Multi-App Connectivity settings expose connection status and authorization management. Compatible, same-signed SugarDot builds can read an authorized background task tab or open an isolated blank tab when no URL is supplied. Existing tabs require explicit selection, and controlled clicks require confirmation. Observation and takeover still await device validation. The SugarDot 2.7.0 certificate enables in-place upgrades from same-signed 2.19 or 2.20, not from differently signed builds.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/home.png" alt="简浏览器主页：搜索栏、搜索引擎和快捷方式" width="300">
+      <p><strong>搜索或打开网页</strong><br>从首页输入关键词或网址，也可添加常用网站快捷方式。<br>Search or enter a web address from the home page, or add a shortcut to a frequently used site.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/main-menu.png" alt="简浏览器主菜单：书签、历史、下载、翻译和隐私模式" width="300">
+      <p><strong>找到常用工具</strong><br>从主菜单进入书签、历史、下载、翻译和隐私浏览。<br>Open bookmarks, history, downloads, translation, and private browsing from the main menu.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/find-in-page.png" alt="简浏览器页内查找：显示匹配次数与上一处、下一处按钮" width="300">
+      <p><strong>在长网页里找内容</strong><br>搜索关键词，并逐处查看匹配位置。<br>Search a long page for a word and move between matches.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/video.png" alt="简浏览器中的网页视频及播放控件" width="300">
+      <p><strong>在网页中观看视频</strong><br>网页视频留在浏览器内播放；可从媒体嗅探打开 M3U8 独立播放器。可定位点播支持前后跳 10 秒及画中画。<br>Play web video in the browser. Open detected M3U8 media in the standalone player; seekable on-demand streams support 10-second skips and picture-in-picture.</p>
+    </td>
+  </tr>
+</table>
 
-An Android browser based on GeckoView and SmartCookieWeb Preview. It runs independently and can hand supported download links off to Jian App.
+截图来自 Android x86_64 验收环境；网页查找和视频画面使用演示内容与 MDN CC0 视频素材，不含账号或个人数据。Images are from the Android x86_64 acceptance environment. The page and video use demo content and an MDN CC0 sample, with no account or personal data.
 
-[完整安装包与新功能 / Full APKs and what's new](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21)
+## 功能 / Features
+
+- **网页浏览：** GeckoView 内核、搜索引擎切换、快捷方式、书签、历史、下载、阅读模式与离线阅读。**Browse:** GeckoView, selectable search engines, shortcuts, bookmarks, history, downloads, reader mode, and offline reading.
+- **页面工具：** 网页翻译、页内查找、站点信息、跟踪保护，以及普通与隐私标签。**Page tools:** translation, find in page, site information, tracking protection, and normal or private tabs.
+- **媒体：** 媒体嗅探可查找页面媒体；独立 M3U8 播放器提供可用的清晰度、字幕和音轨选项、画中画，以及可定位点播的前后跳转。来源是否提供这些选项取决于网页和媒体流。**Media:** detect page media and open M3U8 streams in a standalone player with available quality, subtitle and audio-track options, picture-in-picture, and seeking for on-demand streams. Options depend on the source.
+- **配套联通：** 浏览器可独立使用。需要跨应用协作时，需兼容版本、匹配签名和用户授权。**Companion apps:** the browser works on its own; cross-app features require compatible builds, matching signatures, and user authorization.
+
+## 安装与升级 / Install and update
+
+2.21 沿用 SugarDot 2.7.0 发行证书，可覆盖同签名的 2.19 或 2.20。不同证书的历史包不能原位升级；切换前请备份可导出的数据。安装包和校验值见上方链接。
+
+Version 2.21 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19 or 2.20 builds in place. Differently signed builds cannot be upgraded in place. Back up exportable data before switching; download links and checksums are above.
+
+### 配套应用 / Companion apps
+
+- [简应用 1.7.6 / Jian App 1.7.6](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6)：简下载器可接收浏览器交接的支持下载。Jian Downloader can receive supported browser download handoffs.
+- [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest)：Android AI Agent。An Android AI agent.
 
 ## 构建 / Build
 
 需要 JDK 17、Android SDK 37.2 和 SDK Build-Tools 37.0.0。本工程附带 Gradle 9.6.0 Wrapper，依赖从已配置的公开仓库下载。
 
-Use JDK 17, Android SDK 37.2 and SDK Build-Tools 37.0.0. The included Gradle 9.6.0 wrapper resolves dependencies from the configured public repositories.
+Use JDK 17, Android SDK 37.2, and SDK Build-Tools 37.0.0. The included Gradle 9.6.0 wrapper resolves dependencies from the configured public repositories.
 
 ```sh
 ./gradlew :app:assembleDebug
 ```
 
-Windows: `gradlew.bat :app:assembleDebug`. APKs are generated in `app/build/outputs/apk/debug/` for ARM64 and x86_64. Local builds use your own signing key and cannot overwrite packages signed with a different key.
+Windows: `gradlew.bat :app:assembleDebug`. Debug APKs for ARM64 and x86_64 are generated in `app/build/outputs/apk/debug/`. Local builds use your own signing key and cannot overwrite packages signed with a different key.
 
 ## 许可 / License
 
-SmartCookieWeb Preview 及基于其文件的修改适用 [MPL-2.0](LICENSE)，独立自有代码适用 [Apache-2.0](LICENSE-APACHE-2.0.txt)。第三方组件保留各自许可与公告。
+本项目基于 [SmartCookieWeb Preview](https://github.com/CookieJarApps/SmartCookieWeb-Preview/tree/0da126c0dff9b39dc82704f3a6ee1477fe9fdd8b)。上游文件及其修改适用 [MPL-2.0](LICENSE)；独立编写的简浏览器代码适用 [Apache-2.0](LICENSE-APACHE-2.0.txt)。第三方组件保留各自许可与公告。
 
-Upstream SmartCookieWeb Preview files and modifications to those files remain MPL-2.0. Independently authored Jian code is Apache-2.0. Third-party components retain their own licenses and notices.
+This project is based on [SmartCookieWeb Preview](https://github.com/CookieJarApps/SmartCookieWeb-Preview/tree/0da126c0dff9b39dc82704f3a6ee1477fe9fdd8b). Upstream files and modifications to them remain under [MPL-2.0](LICENSE); independently authored Jian Browser code is under [Apache-2.0](LICENSE-APACHE-2.0.txt). Third-party components retain their own licenses and notices.
 
 [依赖版本 / Dependency versions](DEPENDENCIES.md) · [第三方许可与源码 / Third-party notices and source](../../THIRD_PARTY.md)
