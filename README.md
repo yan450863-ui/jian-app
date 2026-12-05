@@ -1,8 +1,22 @@
 # 简应用 | Jian App
 
-简应用是 Android 本地工具箱。下载、文件管理、文件查看和压缩解压随主程序提供；其他功能按需导入。简浏览器可单独安装，也可把支持的下载任务交给简应用。
+简应用是一款 Android 手机工具箱，可以下载资料、在上下双窗里整理文件、查看文档和解压文件，还能按需导入 ZIP 模块。
 
-Jian App is a local toolbox for Android. It includes a downloader, file manager, file viewer, and archive tools. Other features are available as optional modules. Jian Browser can be installed separately and can hand supported downloads off to Jian App.
+Jian App is an Android toolbox for downloading files, organizing them in two stacked panes, reading documents, and unpacking archives. Add tools as you need them by importing ZIP modules.
+
+[下载安装包 / Get the APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.6/jian-app-1.7.6.apk) · [选装模块 / Browse modules](#单独下载模块--individual-modules) · [SugarDot](https://github.com/yan450863-ui/SugarDot) · [简浏览器 / Jian Browser](experiments/smartcookie-browser/README.md)
+
+## 准备一次周末散步 / Plan a weekend walk
+
+| 下载资料 · Download | 整理文件 · Organize | 编辑路线 · Edit |
+| --- | --- | --- |
+| [![下载器中已完成的路线、清单和站点表](docs/images/jian-app/downloads.png)](docs/images/jian-app/downloads.png) | [![上窗打开周末出行，下窗打开路线收藏](docs/images/jian-app/files.png)](docs/images/jian-app/files.png) | [![Markdown 编辑器中的沿河散步路线和出门清单](docs/images/jian-app/editor.png)](docs/images/jian-app/editor.png) |
+| 把链接粘贴到下载器，在「已完成」里找到路线、随身清单和站点表。 | 上窗打开「周末出行」，下窗打开「路线收藏」，把想再走的路线复制到下窗。 | 导入[文档编辑模块](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-documents-0.4.2.zip)，从文档助手打开路线，点「编辑 Markdown」补充沿途站点。 |
+| Paste each link into the downloader. Find the route, packing list, and table of stops under **Completed**. | Open the trip folder above your collection of saved walks. Copy a favorite route to the lower pane. | Import the [Document Editor](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-documents-0.4.2.zip), open the route in Document Assistant, and tap **Edit Markdown** to add a stop. |
+
+截图来自简应用 1.7.6 正式版，使用 Android 15 模拟器和虚构行程。点图可放大。
+
+Captured in Jian App 1.7.6 on an Android 15 emulator with a fictional itinerary. Select a screenshot for the full image.
 
 ## 下载 / Downloads
 
