@@ -1,12 +1,12 @@
-# 简浏览器 2.21 | Jian Browser 2.21
+# 简浏览器 2.22 | Jian Browser 2.22
 
 一款基于 GeckoView 的 Android 浏览器：搜索和浏览网页、翻译与查找页面内容、管理书签和下载，也能从媒体嗅探打开 M3U8 独立播放器。简浏览器可独立使用；支持的下载任务可交给简应用。
 
 An Android browser built on GeckoView for web browsing, page translation and search, bookmarks, downloads, and M3U8 playback. It works independently and can hand supported downloads off to Jian App.
 
-**Android 8.0+ · versionCode 46**
+**Android 8.0+ · versionCode 47**
 
-[ARM64 手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/jian-browser-2.21-arm64.apk) · [x86_64 模拟器 APK / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/jian-browser-2.21-x86_64.apk) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.21/SHA256.txt) · [发行说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
+[ARM64 手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.22/jian-browser-2.22-arm64.apk) · [x86_64 模拟器 APK / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.22/jian-browser-2.22-x86_64.apk) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.22/SHA256.txt) · [发行说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.22) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
 
 ## 看图了解常用场景 / Common tasks at a glance
 
@@ -33,24 +33,25 @@ An Android browser built on GeckoView for web browsing, page translation and sea
   </tr>
 </table>
 
-截图来自 Android x86_64 验收环境；网页查找和视频画面使用演示内容与 MDN CC0 视频素材，不含账号或个人数据。Images are from the Android x86_64 acceptance environment. The page and video use demo content and an MDN CC0 sample, with no account or personal data.
+截图来自 2.21 的 Android x86_64 验收环境，2.22 沿用该界面；网页和视频使用演示内容与 MDN CC0 素材，不含个人数据。Screenshots show the retained 2.21 interface on Android x86_64, using demo content and an MDN CC0 video without personal data.
 
 ## 功能 / Features
 
 - **网页浏览：** GeckoView 内核、搜索引擎切换、快捷方式、书签、历史、下载、阅读模式与离线阅读。**Browse:** GeckoView, selectable search engines, shortcuts, bookmarks, history, downloads, reader mode, and offline reading.
+- **下载：** 下载前编辑名称，完成后同步重命名文件和记录；嗅探传递媒体类型与实际来源，未完成任务跨进程保留来源。无后缀未加密 HLS 交接需简应用 1.7.7。**Downloads:** edit names before downloading, rename completed files and records together, and preserve detected MIME and source metadata, including sources for unfinished downloads across process restarts. Extensionless unencrypted HLS handoffs require Jian App 1.7.7.
 - **页面工具：** 网页翻译、页内查找、站点信息、跟踪保护，以及普通与隐私标签。**Page tools:** translation, find in page, site information, tracking protection, and normal or private tabs.
 - **媒体：** 媒体嗅探可查找页面媒体；独立 M3U8 播放器提供可用的清晰度、字幕和音轨选项、画中画，以及可定位点播的前后跳转。来源是否提供这些选项取决于网页和媒体流。**Media:** detect page media and open M3U8 streams in a standalone player with available quality, subtitle and audio-track options, picture-in-picture, and seeking for on-demand streams. Options depend on the source.
 - **配套联通：** 浏览器可独立使用。需要跨应用协作时，需兼容版本、匹配签名和用户授权。**Companion apps:** the browser works on its own; cross-app features require compatible builds, matching signatures, and user authorization.
 
 ## 安装与升级 / Install and update
 
-2.21 沿用 SugarDot 2.7.0 发行证书，可覆盖同签名的 2.19 或 2.20。不同证书的历史包不能原位升级；切换前请备份可导出的数据。安装包和校验值见上方链接。
+2.22 沿用 SugarDot 2.7.0 发行证书，可覆盖同签名的 2.19 至 2.21。不同证书的历史包不能原位升级；切换前请备份可导出的数据。安装包和校验值见上方链接。
 
-Version 2.21 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19 or 2.20 builds in place. Differently signed builds cannot be upgraded in place. Back up exportable data before switching; download links and checksums are above.
+Version 2.22 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19–2.21 builds in place. Differently signed builds cannot be upgraded in place. Back up exportable data before switching; download links and checksums are above.
 
 ### 配套应用 / Companion apps
 
-- [简应用 1.7.6 / Jian App 1.7.6](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6)：简下载器可接收浏览器交接的支持下载。Jian Downloader can receive supported browser download handoffs.
+- [简应用 1.7.7 / Jian App 1.7.7](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.7)：简下载器可接收浏览器交接的支持下载。Jian Downloader can receive supported browser download handoffs.
 - [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest)：Android AI Agent。An Android AI agent.
 
 ## 构建 / Build

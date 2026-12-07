@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "versionCode": 41,
-  "versionName": "1.7.6",
-  "tag": "app-v1.7.6",
-  "notes": "文件管理器上下双窗默认手机存储，补齐导航、新建及文件操作；新增多应用联通设置。沿用SugarDot 2.7既有证书，同签版本可覆盖。完整安装包，无增量补丁。",
+  "versionCode": 42,
+  "versionName": "1.7.7",
+  "tag": "app-v1.7.7",
+  "notes": "接收简浏览器的文件名、媒体类型和实际来源，无后缀 M3U8 可按媒体类型识别；沿用现有界面与发行证书。",
   "apk": {
-    "size": 14296324,
-    "sha256": "9e0cbd48d9bc10ee6ed8fd57c166d7383fb0b219899c2c5d4b2bb7d8fc1b0223"
+    "size": 14296820,
+    "sha256": "247ec4a7f50b26626b93b02ec74a6e3a381f06f1eef26130bba6530f005d6781"
   },
   "patches": []
 }
