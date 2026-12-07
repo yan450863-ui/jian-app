@@ -7,8 +7,10 @@ import mozilla.components.concept.engine.translate.TranslationPair
 internal class JianTranslationAttempt(
     private val pair: TranslationPair?,
     private val initialError: TranslationError?,
+    allowDownload: Boolean = false,
 ) {
     val restoring get() = pair == null
+    val approvedDownloadPair = pair.takeIf { allowDownload }
     var timedOut = false
         private set
     private var observed = false

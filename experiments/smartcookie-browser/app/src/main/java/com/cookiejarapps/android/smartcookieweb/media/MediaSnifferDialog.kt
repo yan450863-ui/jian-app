@@ -25,6 +25,8 @@ import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.databinding.JianSnifferResultRowBinding
 import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadHandoff
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadNames
+import com.cookiejarapps.android.smartcookieweb.downloads.showDownloadConfirmation
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -65,7 +67,7 @@ internal object MediaSnifferDialog {
             } else null
 
         fun hlsQuickDownloadUrl(item: MediaSniffer.Candidate): String? =
-            if (downloaderAvailable && JianDownloadHandoff.hasHlsExtension(Uri.parse(item.url))) hlsPlaybackUrl(item) else null
+            if (downloaderAvailable) hlsPlaybackUrl(item) else null
 
         lateinit var openResult: (MediaSniffer.Candidate) -> Unit
         lateinit var playResult: (MediaSniffer.Candidate) -> Unit
@@ -299,15 +301,46 @@ internal object MediaSnifferDialog {
             if (started) dialog.dismiss()
             return started
         }
-        fun handoffDownload(url: String): Boolean {
-            val started = JianDownloadHandoff.launch(context, url, privateMode = tab.content.private)
-            if (started) dialog.dismiss()
-            return started
-        }
-        fun saveLocally(url: String): Boolean {
-            val started = enqueueLocal(context, url, tab.id)
-            if (started) completeLocalDownload(context, dialog)
-            return started
+        fun confirmDownload(item: MediaSniffer.Candidate): Boolean {
+            val url = JianDownloadHandoff.publicUrl(item.url, tab.content.private) ?: return false
+            val hls = item.kind == MediaSniffer.Kind.HLS
+            val type = if (hls) "application/vnd.apple.mpegurl" else item.contentType
+            val download = DownloadState(url = url, sessionId = tab.id, contentType = type,
+                fileName = DownloadNames.suggestion(url, item.fileName, tab.content.title, type, hls),
+                referrerUrl = item.referrerUrl,
+                directoryPath = context.components.downloadFileUtils.currentDownloadLocation)
+            detail?.dismiss()
+            var submitting = false
+            fun submit(named: DownloadState, prompt: AlertDialog, handoff: Boolean) {
+                if (submitting) return
+                submitting = true
+                scope.launch {
+                    val checked = recheck(item, false, R.string.jian_sniffer_row_changed)
+                    if (!prompt.isShowing) return@launch
+                    if (checked == null) {
+                        if (handoff) {
+                            if (JianDownloadHandoff.launch(context, named.url, tab.content.private,
+                                    named.fileName, type, named.referrerUrl)) dialog.dismiss()
+                            else Toast.makeText(context, R.string.jian_sniffer_download_failed, Toast.LENGTH_SHORT).show()
+                        } else {
+                            context.components.store.dispatch(DownloadAction.AddDownloadAction(named))
+                            completeLocalDownload(context, dialog)
+                        }
+                    } else Toast.makeText(context, checked, Toast.LENGTH_SHORT).show()
+                    prompt.dismiss()
+                }
+            }
+            val confirmation = showDownloadConfirmation(context, download,
+                valid = { dialog.isShowing && isCurrentResult(item) },
+                local = if (localDownloadUrl(context, item, tab.content.private) == null) null else { named, prompt ->
+                    submit(named, prompt, false)
+                },
+                host = if (!downloaderAvailable) null else { named, prompt ->
+                    submit(named, prompt, true)
+                })
+            detail = confirmation
+            confirmation.setOnDismissListener { if (detail === confirmation) { detail = null; renderLatest() } }
+            return true
         }
         playResult = quickPlay@{ item ->
             val url = hlsPlaybackUrl(item) ?: return@quickPlay
@@ -316,10 +349,10 @@ internal object MediaSnifferDialog {
         downloadResult = quickDownload@{ item ->
             val hlsUrl = hlsQuickDownloadUrl(item)
             if (hlsUrl != null) {
-                runQuickAction(item, R.string.jian_sniffer_download_failed) { handoffDownload(hlsUrl) }
+                runQuickAction(item, R.string.jian_sniffer_download_failed) { confirmDownload(item) }
             } else if (playbackDownload == null) {
-                val url = localDownloadUrl(context, item, tab.content.private) ?: return@quickDownload
-                runQuickAction(item, R.string.jian_sniffer_local_failed) { saveLocally(url) }
+                localDownloadUrl(context, item, tab.content.private) ?: return@quickDownload
+                runQuickAction(item, R.string.jian_sniffer_local_failed) { confirmDownload(item) }
             }
         }
         openResult = showDetails@{ item ->
@@ -336,8 +369,6 @@ internal object MediaSnifferDialog {
             body.findViewById<TextView>(R.id.sniffer_detail_hint).apply {
                 val hint = when {
                     !canSave && !canHandoff -> R.string.jian_sniffer_copy_only
-                    canHandoff && item.kind == MediaSniffer.Kind.HLS && !JianDownloadHandoff.hasHlsExtension(uri) ->
-                        R.string.jian_sniffer_hls_download_hint
                     else -> null
                 }
                 isVisible = hint != null
@@ -387,7 +418,7 @@ internal object MediaSnifferDialog {
                 val url = publicUrl ?: return
                 val failure = if (handoff) R.string.jian_sniffer_download_failed else R.string.jian_sniffer_local_failed
                 runCheckedAction(allowPieces = false, failure = failure) {
-                    if (handoff) handoffDownload(url) else saveLocally(url)
+                    confirmDownload(item)
                 }
             }
             hlsPlaybackUrl(item)?.let { url ->
@@ -456,18 +487,6 @@ internal object MediaSnifferDialog {
     private fun canSaveLocally(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
         context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
-    private fun enqueueLocal(context: Context, url: String, tabId: String): Boolean {
-        if (!canSaveLocally(context)) return false
-        val components = context.components
-        val download = DownloadState(
-            url = url,
-            directoryPath = components.downloadFileUtils.currentDownloadLocation,
-            sessionId = tabId,
-        )
-        components.store.dispatch(DownloadAction.AddDownloadAction(download))
-        return true
-    }
-
     private fun MediaSniffer.Candidate.sameResource(other: MediaSniffer.Candidate) =
         url == other.url && kind == other.kind
 
@@ -475,7 +494,7 @@ internal object MediaSnifferDialog {
         !protected && (media.any { it.sameResource(item) } || allowPieces && pieces.any { it.sameResource(item) })
 
     private fun title(context: Context, item: MediaSniffer.Candidate, uri: Uri): String =
-        uri.lastPathSegment.orEmpty().filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+        (item.fileName ?: uri.lastPathSegment).orEmpty().filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
             .trim().take(160).ifEmpty { context.getString(kindLabel(item.kind)) }
 
     private fun metadata(context: Context, item: MediaSniffer.Candidate, uri: Uri): String =

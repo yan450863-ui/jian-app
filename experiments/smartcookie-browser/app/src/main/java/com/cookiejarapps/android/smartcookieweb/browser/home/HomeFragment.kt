@@ -39,6 +39,7 @@ import com.cookiejarapps.android.smartcookieweb.browser.CUSTOM_SEARCH_ID
 import com.cookiejarapps.android.smartcookieweb.browser.applySelectedSearchEngine
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageBackgroundChoice
 import com.cookiejarapps.android.smartcookieweb.browser.toolbar.ToolbarGestureHandler
+import com.cookiejarapps.android.smartcookieweb.browser.toolbar.ToolbarTabsGestureHandler
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutDatabase
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutEntity
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutGridAdapter
@@ -398,6 +399,9 @@ class HomeFragment : Fragment() {
             isHomePage = true
         )
 
+        binding.gestureLayout.addGestureListener(
+            ToolbarTabsGestureHandler(binding.jianHomeToolbar, components.store) { browser.openJianTabs() }
+        )
         binding.gestureLayout.addGestureListener(
             ToolbarGestureHandler(
                 activity = browser,

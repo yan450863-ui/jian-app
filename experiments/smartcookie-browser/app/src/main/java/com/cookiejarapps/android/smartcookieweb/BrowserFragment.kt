@@ -3,6 +3,7 @@ package com.cookiejarapps.android.smartcookieweb
 import android.util.Log
 import android.view.View
 import com.cookiejarapps.android.smartcookieweb.browser.toolbar.ToolbarGestureHandler
+import com.cookiejarapps.android.smartcookieweb.browser.toolbar.ToolbarTabsGestureHandler
 import com.cookiejarapps.android.smartcookieweb.browser.toolbar.WebExtensionToolbarFeature
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentBrowserBinding
 import com.cookiejarapps.android.smartcookieweb.ext.components
@@ -34,6 +35,12 @@ class BrowserFragment : BaseBrowserFragment(), UserInteractionHandler {
         val components = context.components
         val browser = requireActivity() as BrowserActivity
 
+        binding.gestureLayout.addGestureListener(
+            ToolbarTabsGestureHandler(browserToolbarView.view, components.store) {
+                thumbnailsFeature.get()?.requestScreenshot("tabs-tray")
+                browser.openJianTabs()
+            }
+        )
         binding.gestureLayout.addGestureListener(
             ToolbarGestureHandler(
                 activity = browser,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.cookiejarapps.android.smartcookieweb.browser.tabs
 
+import android.util.Log
 import androidx.annotation.MainThread
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -25,7 +26,7 @@ import mozilla.components.concept.engine.mediasession.MediaSession
 import mozilla.components.concept.engine.permission.PermissionRequest
 import mozilla.components.concept.engine.prompt.PromptRequest
 import mozilla.components.concept.engine.window.WindowRequest
-import mozilla.components.support.base.log.logger.Logger
+import org.mozilla.geckoview.GeckoSession
 
 internal class BackgroundTabSleep(
     private val store: BrowserStore,
@@ -35,7 +36,6 @@ internal class BackgroundTabSleep(
     private val taskTabId: () -> String?,
     private val enabled: () -> Boolean,
 ) : DefaultLifecycleObserver {
-    private val logger = Logger("JianTabSleep")
     private var job: Job? = null
 
     override fun onStop(owner: LifecycleOwner) {
@@ -45,12 +45,20 @@ internal class BackgroundTabSleep(
             delay(BACKGROUND_DELAY_MS)
             if (!enabled()) return@launch
             val candidates = TabSleepPolicy.candidates(store.state, System.currentTimeMillis(), protectedIds())
+            trace("Background inspection: tabs=${store.state.tabs.size}, candidates=${candidates.size}, restored=${store.state.restoreComplete}")
+            if (Log.isLoggable(TAG, Log.DEBUG) && candidates.isEmpty()) {
+                store.state.tabs.forEach { tab ->
+                    trace("Eligibility: selected=${tab.id == store.state.selectedTabId}, engine=${tab.engineState.engineSession != null}, " +
+                        "snapshot=${tab.engineState.engineSessionState != null}, visible=${tab.lastVisibleAt > 0}, " +
+                        "paint=${tab.content.firstContentfulPaint}, idle=${TabSleepPolicy.pageIsIdle(tab)}")
+                }
+            }
             var suspended = 0
             for (tab in candidates) {
                 if (!enabled()) break
                 if (trySleep(tab.id)) suspended++
             }
-            if (candidates.isNotEmpty()) logger.info("Background tabs inspected=${candidates.size}, suspended=$suspended")
+            trace("Background tabs inspected=${candidates.size}, suspended=$suspended")
         }
     }
 
@@ -70,27 +78,39 @@ internal class BackgroundTabSleep(
         try {
             session.register(probe)
             session.flushSessionState()
-            val fresh = withTimeoutOrNull(PROBE_TIMEOUT_MS) { probe.snapshot.await() } ?: return false
-            if (fresh !is GeckoEngineSessionState || probe.invalidated) return false
-            val valid = withContext(Dispatchers.IO) {
-                matchesHistory(fresh, url, tab.content.canGoBack, tab.content.canGoForward)
-            }
-            if (!valid || probe.invalidated || !enabled()) return false
+            val fresh = withTimeoutOrNull(PROBE_TIMEOUT_MS) { probe.snapshot.await() }
+                ?: return skip("Snapshot timeout")
+            if (fresh !is GeckoEngineSessionState || probe.invalidated) return skip("Snapshot invalidated")
+            val history = withContext(Dispatchers.IO) { fresh.readHistory() }
+                ?: return skip("Snapshot unreadable")
+            val valid = matchesHistory(history, url, tab.content.canGoBack, tab.content.canGoForward)
+            if (!valid || probe.invalidated || !enabled()) return skip("History mismatch or changed page")
             probe.checkingForm = true
             session.checkForFormData(adjustPriority = false)
-            if (withTimeoutOrNull(PROBE_TIMEOUT_MS) { probe.formClean.await() } != true) return false
+            if (withTimeoutOrNull(PROBE_TIMEOUT_MS) { probe.formClean.await() } != true) return skip("Form check unconfirmed")
+
+            // Gecko creates a separate wrapper for each observer of the same snapshot callback.
+            // Check its full content, then guard the store's own wrapper against subsequent updates.
+            val storedSnapshot = store.state.findTab(id)?.engineState?.engineSessionState as? GeckoEngineSessionState
+                ?: return skip("Stored snapshot unavailable")
+            val matches = withContext(Dispatchers.IO) {
+                storedSnapshot.readHistory()?.toString() == history.toString()
+            }
+            if (!matches) return skip("Stored snapshot differs from probe")
 
             return synchronized(store) {
                 val currentState = store.state
                 val current = currentState.findTab(id) ?: return@synchronized false
                 if (probe.invalidated || !enabled() ||
-                    current.engineState.engineSession !== session || current.engineState.engineSessionState !== fresh ||
+                    current.engineState.engineSession !== session || current.engineState.engineSessionState !== storedSnapshot ||
                     current.content.url != url || current.content.history != tab.content.history ||
                     current.content.canGoBack != tab.content.canGoBack || current.content.canGoForward != tab.content.canGoForward ||
                     current.content.loadRequest != tab.content.loadRequest ||
-                    !TabSleepPolicy.maySleep(currentState, current, System.currentTimeMillis(), protectedIds())) return@synchronized false
+                    !TabSleepPolicy.maySleep(currentState, current, System.currentTimeMillis(), protectedIds())) {
+                    return@synchronized skip("State changed before suspend")
+                }
                 store.dispatch(EngineAction.SuspendEngineSessionAction(id))
-                status.recordSuspended(store.state.findTab(id), fresh)
+                status.recordSuspended(store.state.findTab(id), storedSnapshot)
             }
         } catch (e: CancellationException) {
             throw e
@@ -102,6 +122,15 @@ internal class BackgroundTabSleep(
     }
 
     private fun protectedIds(): Set<String> = keepAlive.ids + listOfNotNull(taskTabId())
+
+    private fun skip(reason: String): Boolean {
+        trace(reason)
+        return false
+    }
+
+    private fun trace(message: String) {
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, message)
+    }
 
     private class SleepProbe : EngineSession.Observer {
         val snapshot = CompletableDeferred<EngineSessionState>()
@@ -138,12 +167,12 @@ internal class BackgroundTabSleep(
     }
 
     companion object {
+        private const val TAG = "JianTabSleep"
         private const val BACKGROUND_DELAY_MS = 30_000L
         private const val PROBE_TIMEOUT_MS = 2_500L
 
         // Confirm the fresh Gecko state has the displayed URL and both history bounds before closing its engine.
-        private fun matchesHistory(state: GeckoEngineSessionState, url: String, back: Boolean, forward: Boolean): Boolean {
-            val history = state.readHistory() ?: return false
+        private fun matchesHistory(history: GeckoSession.SessionState, url: String, back: Boolean, forward: Boolean): Boolean {
             val index = history.currentIndex
             return index in history.indices && history[index].uri == url &&
                 (index > 0) == back && (index < history.lastIndex) == forward

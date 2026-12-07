@@ -1,12 +1,16 @@
 package com.cookiejarapps.android.smartcookieweb.utils
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.PersistableBundle
 import android.view.textclassifier.TextClassifier
+import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.getSystemService
+import com.cookiejarapps.android.smartcookieweb.R
 import mozilla.components.support.utils.SafeUrl
 import mozilla.components.support.utils.WebURLFinder
 import mozilla.components.support.base.utils.MAX_URI_LENGTH
@@ -80,4 +84,26 @@ class ClipboardHandler(val context: Context) {
     @VisibleForTesting
     internal val firstSafePrimaryClipItemText: String?
         get() = SafeUrl.stripUnsafeUrlSchemes(context, clipboard.firstPrimaryClipItem?.text)
+}
+
+internal fun Context.copyCleanLink(url: String, privatePage: Boolean) = copyBrowserLink(url, privatePage, clean = true)
+
+internal fun Context.copyBrowserLink(url: String, privatePage: Boolean, clean: Boolean = false) {
+    val label = if (clean) R.string.jian_browser_copy_clean_link else R.string.copy
+    val clip = ClipData.newPlainText(getString(label), url)
+    if (privatePage) {
+        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    }
+    val copied = try {
+        getSystemService<ClipboardManager>()?.setPrimaryClip(clip) != null
+    } catch (_: SecurityException) {
+        false
+    }
+    val status = when {
+        !copied -> R.string.jian_browser_copy_clean_link_failed
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> return
+        clean -> R.string.jian_browser_clean_link_copied
+        else -> R.string.copied
+    }
+    Toast.makeText(this, status, Toast.LENGTH_SHORT).show()
 }

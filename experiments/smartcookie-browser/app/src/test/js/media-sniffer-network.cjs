@@ -15,7 +15,7 @@ const browser = {
     ...events(['onBeforeNavigate', 'onCommitted', 'onHistoryStateUpdated', 'onReferenceFragmentUpdated']),
     getAllFrames: async () => { beforeFrames(); return currentFrames; },
   },
-  webRequest: events(['onBeforeRequest', 'onResponseStarted', 'onErrorOccurred']),
+  webRequest: events(['onBeforeRequest', 'onBeforeSendHeaders', 'onResponseStarted', 'onErrorOccurred']),
   tabs: {...events(['onRemoved']), sendMessage: async (tabId, message, {frameId}) => sendToFrame(tabId, frameId, message)},
   runtime: events(['onMessage']),
 };
@@ -67,7 +67,7 @@ const playback = (kind, fields = {}) => hooks.get('onMessage')({kind, page, ...f
   request(selectedUrl, 'video/mp4');
   assert.equal((await snapshot([pausedVideo])).media.some(item => item.url === selectedUrl), false);
   assert.equal(JSON.stringify((await snapshot([anotherVideo, pausedVideo], selectedUrl)).media),
-    JSON.stringify([{url: selectedUrl, kind: 'Video', playing: false}]));
+    JSON.stringify([{url: selectedUrl, kind: 'Video', playing: false, contentType: 'video/mp4'}]));
   assert.equal((await snapshot([anotherVideo], selectedUrl)).media.length, 0);
   assert.equal((await snapshot([{...pausedVideo, ready: false}], selectedUrl)).media.length, 0);
   assert.equal((await snapshot([{...pausedVideo, audio: true}], selectedUrl)).media.length, 0);
@@ -208,4 +208,33 @@ const playback = (kind, fields = {}) => hooks.get('onMessage')({kind, page, ...f
   assert.equal(blocked.error, 'downloadUnavailable');
   assert.equal(blocked.downloadUrl, undefined);
   console.log('PASS: a protected page suppresses the exact-player download response');
+
+  populate();
+  const namedUrl = 'https://fixture.invalid/asset?ticket=a%2Fb';
+  const named = {tabId: 1, frameId: 0, documentUrl: page, requestId: 'named', url: namedUrl,
+    method: 'GET', statusCode: 200, type: 'media',
+    requestHeaders: [{name: 'Referer', value: page}, {name: 'Cookie', value: 'not-exported'}],
+    responseHeaders: [{name: 'Content-Type', value: 'video/mp4'},
+      {name: 'Content-Disposition', value: "inline; filename*=UTF-8''%E6%BC%94%E7%A4%BA%20Film.MP4"}]};
+  hooks.get('onBeforeRequest')(named);
+  hooks.get('onBeforeSendHeaders')(named);
+  hooks.get('onResponseStarted')(named);
+  const namedResult = (await snapshot([{src: namedUrl, ready: true, playing: true, duration: 60}], namedUrl)).media[0];
+  assert.equal(namedResult.url, namedUrl);
+  assert.equal(namedResult.fileName, '演示 Film.MP4');
+  assert.equal(namedResult.contentType, 'video/mp4');
+  assert.equal(namedResult.referrerUrl, page);
+  assert.equal(JSON.stringify(namedResult).includes('not-exported'), false);
+  console.log('PASS: response names retain case and Unicode, query and observed Referer reach downloads without cookies');
+
+  populate();
+  hooks.get('onBeforeRequest')({...named, incognito: true});
+  hooks.get('onBeforeSendHeaders')({...named, incognito: true});
+  hooks.get('onResponseStarted')({...named, incognito: true});
+  assert.equal((await snapshot()).media.some(item => item.url === namedUrl), false);
+  request(namedUrl, 'video/mp4', 'Fresh.mp4');
+  const fresh = (await snapshot([{src: namedUrl, ready: true, playing: true}], namedUrl)).media[0];
+  assert.equal(fresh.fileName, 'Fresh.mp4');
+  assert.equal(fresh.referrerUrl, undefined);
+  console.log('PASS: private requests are excluded and absent Referer is not invented or reused');
 })().catch(error => { console.error(error); process.exitCode = 1; });

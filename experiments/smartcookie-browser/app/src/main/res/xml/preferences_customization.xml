@@ -35,6 +35,12 @@
         app:defaultValue="false" />
 
     <SwitchPreferenceCompat
+        app:key="jian_swipe_toolbar_tabs"
+        app:title="@string/jian_tabs_toolbar_swipe"
+        app:singleLineTitle="false"
+        app:defaultValue="true" />
+
+    <SwitchPreferenceCompat
         app:key="@string/key_hide_url_bar"
         app:title="@string/hide_url_bar"
         app:singleLineTitle="false"

@@ -30,6 +30,10 @@ import com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui.BookmarkFrag
 import androidx.lifecycle.lifecycleScope
 import com.cookiejarapps.android.smartcookieweb.browser.home.HomeFragmentDirections
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabsTrayFragment
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.canDuplicateTab
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.canReuseDuplicateHistory
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.duplicateSnapshot
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.matchesDuplicateSource
 import com.cookiejarapps.android.smartcookieweb.databinding.ActivityMainBinding
 import com.cookiejarapps.android.smartcookieweb.ext.alreadyOnDestination
 import com.cookiejarapps.android.smartcookieweb.ext.components
@@ -43,13 +47,16 @@ import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivi
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.utils.Utils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import mozilla.components.browser.icons.IconRequest
 import mozilla.components.browser.state.action.ContentAction
 import mozilla.components.browser.state.search.SearchEngine
+import mozilla.components.browser.state.selector.findTab
 import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.SessionState
@@ -345,6 +352,27 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     @MainThread
+    internal fun duplicateJianTab(source: TabSessionState, stillRequested: () -> Boolean, onOpened: (Boolean) -> Unit) {
+        val app = components
+        changeJianTab(onOpened = onOpened) {
+            val snapshot = withContext(Dispatchers.Default) { source.duplicateSnapshot() }
+            if (!stillRequested() || isFinishing || supportFragmentManager.isStateSaved) return@changeJianTab null
+            val state = app.store.state
+            val live = state.findTab(source.id) ?: return@changeJianTab null
+            val task = if (BuildConfig.JIAN_ECOSYSTEM) app.ecosystemPageRead.taskTab.value else null
+            if (!state.restoreComplete || !live.matchesDuplicateSource(source) || !live.canDuplicateTab(task)) {
+                return@changeJianTab null
+            }
+            val currentSnapshot = snapshot?.takeIf {
+                live.engineState.engineSessionState === it && live.canReuseDuplicateHistory() &&
+                    live.content.canGoBack == source.content.canGoBack &&
+                    live.content.canGoForward == source.content.canGoForward
+            }
+            app.tabsUseCases.duplicateTab(live.copy(engineState = live.engineState.copy(engineSessionState = currentSnapshot)))
+        }
+    }
+
+    @MainThread
     internal fun restoreJianTab(tab: RecoverableTab, onOpened: (Boolean) -> Unit) {
         val app = components
         val id = tab.state.id
@@ -356,7 +384,14 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
             if (opened) app.recentlyClosed.remove(tab)
             onOpened(opened)
         }) {
-            if (app.store.state.tabs.none { it.id == id }) app.tabsUseCases.restore(listOf(tab))
+            val recovery = withContext(Dispatchers.Default) { tab.withCurrentPageSnapshot() }
+            val state = app.store.state
+            if (!app.recentlyClosed.contains(tab) || !state.restoreComplete ||
+                isFinishing || supportFragmentManager.isStateSaved
+            ) {
+                return@changeJianTab null
+            }
+            if (state.tabs.none { it.id == id }) app.tabsUseCases.restore(listOf(recovery))
             app.tabsUseCases.selectTab(id)
             id
         }
@@ -380,14 +415,13 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     private fun changeJianTab(
         rememberHomeSource: Boolean = false,
         onOpened: ((Boolean) -> Unit)? = null,
-        requestTab: () -> String,
+        requestTab: suspend () -> String?,
     ) {
         if (jianTabChangeInProgress || isFinishing || supportFragmentManager.isStateSaved) {
             onOpened?.invoke(false)
             return
         }
         jianTabChangeInProgress = true
-        jianHomeReturn = null
         lifecycleScope.launch {
             val store = components.store
             val navigation = navHost.navController
@@ -395,11 +429,13 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
                 store.state.selectedTab?.takeUnless { it.content.url == "about:homepage" }
             } else null
             val selected = try {
-                val tabId = requestTab()
-                withTimeoutOrNull(5000) {
-                    store.flow(this@BrowserActivity).first { it.selectedTabId == tabId }
+                requestTab()?.let { tabId ->
+                    jianHomeReturn = null
+                    withTimeoutOrNull(5000) {
+                        store.flow(this@BrowserActivity).first { it.selectedTabId == tabId }
+                    }
+                    store.state.selectedTab?.takeIf { it.id == tabId }
                 }
-                store.state.selectedTab?.takeIf { it.id == tabId }
             } finally {
                 jianTabChangeInProgress = false
             }

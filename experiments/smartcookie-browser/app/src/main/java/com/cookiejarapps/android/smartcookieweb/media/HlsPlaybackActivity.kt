@@ -19,11 +19,14 @@ import android.os.Bundle
 import android.text.Layout
 import android.text.format.DateUtils
 import android.util.Rational
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -72,6 +75,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private lateinit var stage: FrameLayout
     private lateinit var surface: SurfaceView
     private lateinit var subtitles: SubtitleView
+    private lateinit var seekFeedback: ImageView
     private lateinit var status: TextView
     private lateinit var controls: LinearLayout
     private lateinit var timelineRow: LinearLayout
@@ -86,6 +90,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private lateinit var download: View
     private lateinit var more: View
     private lateinit var toggle: android.widget.ImageButton
+    private lateinit var mute: android.widget.ImageButton
     private lateinit var pip: View
     private var player: ExoPlayer? = null
     private var videoSize = VideoSize.UNKNOWN
@@ -93,6 +98,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private var position = 0L
     private var playOnStart = true
     private var preferredSpeed = 1f
+    private var muted = false
     private var restoreSpeed = false
     private var failure: HlsPlaybackFailure? = null
     private val failed get() = failure != null
@@ -101,6 +107,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private var cancelledDrag = false
     private var qualityAvailable = false
     private var speedAvailable = false
+    private var muteAvailable = false
     private var audioAvailable = false
     private var subtitleAvailable = false
     private var downloadAvailable = false
@@ -116,6 +123,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private var subtitlesOff = false
     private var pipActions: PipActions? = null
     private val liveWindow = Timeline.Window()
+    private val hideSeekFeedback = Runnable { seekFeedback.isVisible = false }
     private val timelineTick = Runnable { renderTimeline() }
     private val speedFormatter by lazy { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
 
@@ -138,6 +146,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         position = savedInstanceState?.getLong(POSITION) ?: 0L
         playOnStart = savedInstanceState?.getBoolean(PLAY, true) ?: true
         preferredSpeed = savedInstanceState?.getFloat(SPEED, 1f)?.takeIf { it in SPEEDS } ?: 1f
+        muted = savedInstanceState?.getBoolean(MUTED) ?: false
         subtitlesOff = savedInstanceState?.getBoolean(SUBTITLES_OFF) ?: false
         val size = JianChromeStyle.dp(this, 48)
         surface = SurfaceView(this)
@@ -145,12 +154,22 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
             setUserDefaultStyle()
             setUserDefaultTextSize()
         }
+        val seekTone = JianChromeStyle.Tone.Reading
+        seekFeedback = ImageView(this).apply {
+            background = JianChromeStyle.background(this@HlsPlaybackActivity, radius = 16, tone = seekTone)
+            imageTintList = ColorStateList.valueOf(getColor(seekTone.ink))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            isVisible = false
+        }
         stage = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(surface, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
             addView(subtitles, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+            addView(seekFeedback, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitVideo() }
         }
+        attachVideoSeekGesture()
         status = TextView(this).apply {
             gravity = Gravity.CENTER
             setTextColor(getColor(R.color.jian_browser_ink))
@@ -165,6 +184,8 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
             val current = player ?: return@icon
             performPlaybackControl(current, playbackControl(current))
         }
+        mute = icon(Icons.drawable.mozac_ic_audio_24, R.string.jian_playback_mute, ::toggleMute)
+            .apply { isVisible = false }
         pip = icon(R.drawable.jian_video_pip, R.string.jian_playback_pip) {
             if (!enterPip()) {
                 Toast.makeText(this, R.string.jian_playback_pip_unavailable, Toast.LENGTH_SHORT).show()
@@ -187,19 +208,25 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
                 if (qualityAvailable) quality.measure(naturalSize, naturalSize)
                 val primaryWidth = size * if (pip.isVisible) 3 else 2
                 val menuRequired = speedAvailable || audioAvailable || subtitleAvailable
-                val requiredWidth = primaryWidth + (if (menuRequired) size else 0) + (if (downloadAvailable) size else 0) +
+                val secondaryWidth = (if (downloadAvailable) size else 0) +
                     (if (qualityAvailable) quality.measuredWidth + qualitySpacing else 0)
-                val compact = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
-                    requiredWidth > MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+                val availableWidth = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+                    else MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+                val showMute = muteAvailable && primaryWidth + secondaryWidth + size +
+                    (if (menuRequired) size else 0) <= availableWidth
+                val needsMenu = menuRequired || muteAvailable && !showMute
+                val compact = primaryWidth + secondaryWidth + (if (needsMenu) size else 0) > availableWidth
+                mute.isVisible = showMute
                 download.isVisible = downloadAvailable && !compact
                 quality.isVisible = qualityAvailable && !compact
-                more.isVisible = menuRequired || compact && (downloadAvailable || qualityAvailable)
+                more.isVisible = needsMenu || compact && (downloadAvailable || qualityAvailable)
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
         }.apply {
             gravity = Gravity.CENTER
             addView(icon(Icons.drawable.mozac_ic_cross_24, R.string.jian_playback_close) { finish() }, size, size)
             addView(toggle, size, size)
+            addView(mute, size, size)
             addView(pip, size, size)
             addView(download, size, size)
             addView(quality, LinearLayout.LayoutParams(-2, -2).apply {
@@ -266,6 +293,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
             }
         })
         engine.setAudioAttributes(AudioAttributes.DEFAULT, true)
+        if (muted) engine.mute()
         if (videoOverride != null || audioOverride != null || subtitleOverride != null || subtitlesOff) {
             val parameters = engine.trackSelectionParameters.buildUpon()
             videoOverride?.let { parameters.setOverrideForType(it) }
@@ -328,6 +356,70 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private fun canSkipOnDemand(current: Player): Boolean =
         !failed && isOnDemand(current) && current.isCurrentMediaItemSeekable && current.duration > 0 &&
             current.isCommandAvailable(Player.COMMAND_SEEK_BACK) && current.isCommandAvailable(Player.COMMAND_SEEK_FORWARD)
+
+    private fun doubleTapPlayer(): Player? = player?.takeIf {
+        hasVideoFrame && !dragging && seekableDuration(it) != null && canSkipOnDemand(it) &&
+            (it.playbackState == Player.STATE_READY || it.playbackState == Player.STATE_ENDED)
+    }
+
+    private fun attachVideoSeekGesture() {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val listener = object : GestureDetector.SimpleOnGestureListener() {
+            private var tapPlayer: Player? = null
+            var doubleTapPlayer: Player? = null
+            private var firstX = 0f
+            private var secondX = 0f
+            private var secondY = 0f
+
+            override fun onDown(event: MotionEvent): Boolean {
+                tapPlayer = this@HlsPlaybackActivity.doubleTapPlayer()
+                return true
+            }
+
+            override fun onDoubleTap(event: MotionEvent): Boolean {
+                firstX = event.x
+                doubleTapPlayer = tapPlayer
+                return true
+            }
+
+            override fun onDoubleTapEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        secondX = event.x
+                        secondY = event.y
+                    }
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                        val deltaX = event.x - secondX
+                        val deltaY = event.y - secondY
+                        if (deltaX * deltaX + deltaY * deltaY > touchSlop * touchSlop) doubleTapPlayer = null
+                        if (event.actionMasked == MotionEvent.ACTION_UP) {
+                            val current = doubleTapPlayer
+                            doubleTapPlayer = null
+                            if (current != null && current === this@HlsPlaybackActivity.doubleTapPlayer() &&
+                                event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
+                                secondY in 0f..<surface.height.toFloat() && event.y in 0f..<surface.height.toFloat()
+                            ) {
+                                hlsDoubleTapForward(surface.width, firstX, secondX, event.x)?.let { forward ->
+                                    val control = if (forward) PlaybackControl.Forward else PlaybackControl.Back
+                                    performPlaybackControl(current, control)
+                                    seekFeedback.setImageResource(control.icon)
+                                    seekFeedback.isVisible = true
+                                    seekFeedback.removeCallbacks(hideSeekFeedback)
+                                    seekFeedback.postDelayed(hideSeekFeedback, 650)
+                                }
+                            }
+                        }
+                    }
+                }
+                return true
+            }
+        }
+        val detector = GestureDetector(this, listener)
+        surface.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.pointerCount > 1) listener.doubleTapPlayer = null
+            detector.onTouchEvent(event)
+        }
+    }
 
     private fun enterPip(): Boolean {
         val current = player ?: return false
@@ -776,6 +868,42 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
+    private fun canToggleMute(current: Player): Boolean =
+        !failed && !isInPictureInPictureMode && current.isCommandAvailable(Player.COMMAND_GET_TRACKS) &&
+            current.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) &&
+            current.isCommandAvailable(Player.COMMAND_GET_VOLUME) && current.isCommandAvailable(Player.COMMAND_SET_VOLUME)
+
+    private fun toggleMute() {
+        val current = player?.takeIf(::canToggleMute) ?: return
+        muted = current.volume > 0f
+        if (muted) current.mute() else current.unmute()
+        renderMute(current)
+    }
+
+    private fun muteLabel(current: Player) =
+        if (current.volume == 0f) R.string.jian_playback_unmute else R.string.jian_playback_mute
+
+    private fun renderMute(current: Player?) {
+        val available = current != null && canToggleMute(current)
+        if (muteAvailable != available) {
+            muteAvailable = available
+            moreMenu?.dismiss()
+            controls.requestLayout()
+        }
+        if (available && current != null) {
+            val silent = current.volume == 0f
+            val label = getString(muteLabel(current))
+            if (mute.contentDescription != label || ViewCompat.getStateDescription(mute) == null) {
+                mute.setImageResource(if (silent) Icons.drawable.mozac_ic_audio_muted_24 else Icons.drawable.mozac_ic_audio_24)
+                mute.contentDescription = label
+                mute.tooltipText = label
+                ViewCompat.setStateDescription(mute, getString(
+                    if (silent) R.string.jian_playback_muted else R.string.jian_playback_not_muted,
+                ))
+            }
+        }
+    }
+
     private fun showMoreControls() {
         if (!more.isVisible || isInPictureInPictureMode) return
         moreMenu?.dismiss()
@@ -788,6 +916,9 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
             if (subtitleAvailable) menu.add(0, R.string.jian_hls_subtitles, 2, R.string.jian_hls_subtitles)
             if (qualityAvailable && !quality.isVisible) menu.add(0, R.string.jian_playback_quality, 3, quality.contentDescription)
             if (downloadAvailable && !download.isVisible) menu.add(0, R.string.jian_playback_download, 4, R.string.jian_playback_download)
+            player?.takeIf { !mute.isVisible && canToggleMute(it) }?.let {
+                menu.add(0, R.string.jian_playback_mute, 5, muteLabel(it))
+            }
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     R.string.jian_playback_choose_rate -> chooseSpeed()
@@ -795,6 +926,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
                     R.string.jian_hls_subtitles -> chooseSubtitles()
                     R.string.jian_playback_quality -> chooseQuality()
                     R.string.jian_playback_download -> offerDownload()
+                    R.string.jian_playback_mute -> toggleMute()
                 }
                 true
             }
@@ -844,9 +976,14 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         if (!::controls.isInitialized) return
         val current = player
         val inPip = isInPictureInPictureMode
+        if (inPip || failed) {
+            seekFeedback.removeCallbacks(hideSeekFeedback)
+            seekFeedback.isVisible = false
+        }
         controls.isVisible = !inPip
         renderTimeline()
         renderSpeed(current, inPip)
+        renderMute(current)
         val hasAudioChoices = !inPip && !failed && current != null && audioChoices(current).size > 1
         if (audioAvailable != hasAudioChoices) {
             audioAvailable = hasAudioChoices
@@ -926,6 +1063,10 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         subtitleDialog?.dismiss()
         subtitleDialog = null
         if (::subtitles.isInitialized) subtitles.setCues(emptyList())
+        if (::seekFeedback.isInitialized) {
+            seekFeedback.removeCallbacks(hideSeekFeedback)
+            seekFeedback.isVisible = false
+        }
         downloadDialog?.dismiss()
         downloadDialog = null
         if (::timeline.isInitialized) timeline.removeCallbacks(timelineTick)
@@ -945,6 +1086,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         outState.putLong(POSITION, if (current?.isCurrentMediaItemLive == true) 0L else current?.currentPosition ?: position)
         outState.putBoolean(PLAY, current?.playWhenReady ?: playOnStart)
         outState.putFloat(SPEED, preferredSpeed)
+        outState.putBoolean(MUTED, muted)
         outState.putBoolean(SUBTITLES_OFF, subtitlesOff)
         super.onSaveInstanceState(outState)
     }
@@ -953,6 +1095,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         private const val POSITION = "hls_position"
         private const val PLAY = "hls_play"
         private const val SPEED = "hls_speed"
+        private const val MUTED = "hls_muted"
         private const val SUBTITLES_OFF = "hls_subtitles_off"
         private const val PIP_CONTROL = "hls_pip_control"
         private const val SEEK_INTERVAL_MS = 10_000L
@@ -965,6 +1108,14 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
             true
         } catch (_: ActivityNotFoundException) { false }
     }
+}
+
+internal fun hlsDoubleTapForward(width: Int, firstX: Float, secondX: Float, releaseX: Float): Boolean? {
+    val rightEdge = width.toFloat()
+    if (firstX !in 0f..<rightEdge || secondX !in 0f..<rightEdge || releaseX !in 0f..<rightEdge) return null
+    val midpoint = rightEdge / 2f
+    val forward = firstX >= midpoint
+    return forward.takeIf { (secondX >= midpoint) == forward && (releaseX >= midpoint) == forward }
 }
 
 internal const val HLS_PIP_ASPECT_SCALE = 1_000

@@ -20,13 +20,15 @@ internal class DownloadRecovery(
     private val files: DownloadFileUtils,
 ) : Middleware<BrowserState, BrowserAction> {
     private val storage by lazy { DownloadStorage(context) }
+    private val sources by lazy { DownloadRequestSources.create(context) }
 
     override fun invoke(store: Store<BrowserState, BrowserAction>, next: (BrowserAction) -> Unit, action: BrowserAction) {
         if (action is DownloadAction.RestoreDownloadsStateAction) {
             scope.launch(Dispatchers.IO) {
                 HttpDownloadPart.clearPreviousPrivateParts(context)
-                for (old in storage.getDownloadsList()) {
-                    if (old.private || store.state.downloads.containsKey(old.id)) continue
+                for (stored in storage.getDownloadsList()) {
+                    if (stored.private || store.state.downloads.containsKey(stored.id)) continue
+                    val old = sources.restore(stored)
                     val part = if (old.isHttpTransfer()) runCatching { HttpDownloadPart(context, old) }.getOrNull() else null
                     val restored = when (old.status) {
                         Status.COMPLETED -> {
@@ -55,5 +57,12 @@ internal class DownloadRecovery(
             }
         }
         next(action)
+        when (action) {
+            is DownloadAction.AddDownloadAction -> store.state.downloads[action.download.id]?.let(sources::remember)
+            is DownloadAction.UpdateDownloadAction -> store.state.downloads[action.download.id]?.let(sources::remember)
+            is DownloadAction.RemoveDownloadAction -> sources.remove(action.downloadId)
+            is DownloadAction.RemoveAllDownloadsAction -> sources.removeAll()
+            else -> Unit
+        }
     }
 }

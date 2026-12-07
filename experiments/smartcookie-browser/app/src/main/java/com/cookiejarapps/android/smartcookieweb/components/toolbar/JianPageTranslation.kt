@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.net.Uri
 import android.text.format.Formatter
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -11,6 +12,8 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.browser.SwipeGestureLayout
+import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +45,11 @@ internal class JianPageTranslation(
     private val currentSession: () -> SessionState?,
 ) {
     private val context = anchor.context
+    private val preferences = context.getSharedPreferences("jian_translation", Context.MODE_PRIVATE)
+    private val approvals = JianTranslationModelApprovals(
+        read = { preferences.getBoolean(it, false) },
+        write = { preferences.edit().putBoolean(it, true).apply() },
+    )
     private var dialog: AlertDialog? = null
     private var targetPicker: AlertDialog? = null
     private var lookup: Job? = null
@@ -49,6 +57,8 @@ internal class JianPageTranslation(
     private var operation: JianTranslationAttempt? = null
     private var operationTimeout: Job? = null
     private var feedback: Snackbar? = null
+    private var feedbackPage: Page? = null
+    private var feedbackHost: SwipeGestureLayout? = null
     private var bubble: JianTranslationBubble? = null
     private var autoScope: CoroutineScope? = null
     private var autoPage: Page? = null
@@ -62,6 +72,7 @@ internal class JianPageTranslation(
         val ready = document.accepts(session?.engineState?.engineSession, session?.content?.url,
             session?.content?.loading == true, session?.translationsState?.translationEngineState)
         val visiblePage = pageFor(session)
+        if (feedback != null && feedbackPage != visiblePage) dismissFeedback()
         if (page != null && page != visiblePage) {
             clearPage()
         }
@@ -69,8 +80,12 @@ internal class JianPageTranslation(
         val pending = operation ?: return
         val state = session?.translationsState ?: return
         val result = when (pending.observe(state)) {
-            JianTranslationAttempt.Outcome.Success ->
+            JianTranslationAttempt.Outcome.Success -> {
+                visiblePage?.let { selected ->
+                    pending.approvedDownloadPair?.let { approvals.remember(it, selected.privateMode) }
+                }
                 if (pending.restoring) R.string.jian_translation_restored else R.string.jian_translation_done
+            }
             JianTranslationAttempt.Outcome.Failure ->
                 if (pending.restoring) R.string.jian_translation_restore_failed else R.string.jian_translation_failed
             null -> return
@@ -156,6 +171,7 @@ internal class JianPageTranslation(
     fun detach() {
         autoScope = null
         autoPage = null
+        approvals.clearPrivate()
         targetPicker?.dismiss()
         targetPicker = null
         bubble?.close()
@@ -213,7 +229,7 @@ internal class JianPageTranslation(
                 autoAttempted = false
                 return@load
             }
-            val source = findLanguage(languages.fromLanguages.orEmpty(), detected)
+            val source = findTranslationLanguage(languages.fromLanguages.orEmpty(), detected)
             val target = targetLanguage(context, languages.toLanguages.orEmpty())
             when {
                 source == null || target == null -> notify(R.string.jian_translation_languages_failed)
@@ -222,6 +238,8 @@ internal class JianPageTranslation(
                 source.code.equals(target.code, true) -> {
                     if (live.isTranslated) submit(scope, selected) else notify(R.string.jian_translation_same_language)
                 }
+                approvals.allows(TranslationPair(source.code, target.code), selected.privateMode) ->
+                    submit(scope, selected, source.code, target.code, allowDownload = true)
                 else -> {
                     val size = awaitResult<Long?> { success, error ->
                         engine().getTranslationsPairDownloadSize(source.code, target.code, success, error)
@@ -289,7 +307,7 @@ internal class JianPageTranslation(
         } else {
             TranslationsAction.TranslateRestoreAction(page.tabId)
         }
-        val attempt = JianTranslationAttempt(pair, state.translationError)
+        val attempt = JianTranslationAttempt(pair, state.translationError, allowDownload)
         operation = attempt
         store.dispatch(action)
         notify(operationStatus(attempt))
@@ -364,19 +382,48 @@ internal class JianPageTranslation(
                 R.string.jian_translation_model_skipped -> return
             }
         }
-        feedback = Snackbar.make(anchor, resource, Snackbar.LENGTH_LONG).apply {
-            if (resource == R.string.jian_translation_detection_missing && selected != null) {
+        val canRetry = resource == R.string.jian_translation_detection_missing && selected != null
+        val notice = Snackbar.make(anchor, resource, if (canRetry) Snackbar.LENGTH_LONG else Snackbar.LENGTH_SHORT).apply {
+            if (anchor.isVisible && UserPreferences(context).toolbarPosition == ToolbarPosition.BOTTOM.ordinal) {
+                setAnchorView(anchor)
+                setAnchorViewLayoutListenerEnabled(true)
+            }
+            if (canRetry && selected != null) {
                 setAction(R.string.jian_translation_retry) {
                     if (isCurrent(selected) && pendingDetection?.isCompleted == true) autoScope?.let(::request)
                 }
             }
-            show()
+            addCallback(object : Snackbar.Callback() {
+                override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
+                    if (feedback === transientBottomBar) clearFeedback()
+                }
+            })
         }
+        feedback = notice
+        feedbackPage = pageFor(currentSession())
+        feedbackHost = generateSequence(anchor) { it.parent as? View }.filterIsInstance<SwipeGestureLayout>().firstOrNull()
+        val location = IntArray(2)
+        feedbackHost?.onFeedbackTouchDown = { event: MotionEvent ->
+            val view = notice.view
+            view.getLocationOnScreen(location)
+            if (!notice.isShown || event.rawX < location[0] || event.rawX >= location[0] + view.width ||
+                event.rawY < location[1] || event.rawY >= location[1] + view.height) {
+                dismissFeedback()
+            }
+        }
+        notice.show()
     }
 
     private fun dismissFeedback() {
         feedback?.dismiss()
+        clearFeedback()
+    }
+
+    private fun clearFeedback() {
         feedback = null
+        feedbackPage = null
+        feedbackHost?.onFeedbackTouchDown = null
+        feedbackHost = null
     }
 
     private fun isCurrent(selected: Page) = anchor.isAttachedToWindow && page == selected && selected == pageFor(currentSession())
@@ -400,10 +447,6 @@ internal class JianPageTranslation(
 
         fun isWebPage(url: String): Boolean = Uri.parse(url).scheme in listOf("http", "https")
 
-        private fun findLanguage(languages: List<Language>, tag: String): Language? =
-            languages.firstOrNull { it.code.equals(tag, true) }
-                ?: languages.firstOrNull { it.code.substringBefore('-').equals(tag.substringBefore('-'), true) }
-
         private fun savedTarget(context: Context): String? =
             context.getSharedPreferences("jian_translation", Context.MODE_PRIVATE).getString(LAST_TARGET, null)
 
@@ -417,7 +460,7 @@ internal class JianPageTranslation(
 
         private fun targetLanguage(context: Context, languages: List<Language>): Language? {
             val tag = preferredTarget(context)
-            return findLanguage(languages, tag) ?: findLanguage(languages, "en") ?: languages.firstOrNull()
+            return findTranslationLanguage(languages, tag) ?: findTranslationLanguage(languages, "en") ?: languages.firstOrNull()
         }
 
         fun showTargetPicker(
@@ -475,7 +518,7 @@ internal class JianPageTranslation(
                         status.isVisible = false
                         val saved = savedTarget(context)
                         val checkedIndex = if (saved == null) 0 else {
-                            targets.indexOf(findLanguage(targets, saved)).takeIf { it >= 0 }?.plus(1) ?: -1
+                            targets.indexOf(findTranslationLanguage(targets, saved)).takeIf { it >= 0 }?.plus(1) ?: -1
                         }
                         if (checkedIndex >= 0) {
                             picker.listView.setItemChecked(checkedIndex, true)

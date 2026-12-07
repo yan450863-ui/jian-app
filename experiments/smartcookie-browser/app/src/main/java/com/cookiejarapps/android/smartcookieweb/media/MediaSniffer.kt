@@ -26,7 +26,8 @@ import java.util.WeakHashMap
 internal class MediaSniffer(private val scope: CoroutineScope) {
     enum class Kind { HLS, DASH, Video, Audio, Segment }
 
-    data class Candidate(val url: String, val kind: Kind, val playing: Boolean)
+    data class Candidate(val url: String, val kind: Kind, val playing: Boolean,
+        val fileName: String? = null, val contentType: String? = null, val referrerUrl: String? = null)
 
     data class Snapshot(
         val media: List<Candidate>,
@@ -204,7 +205,10 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
             val item = values.optJSONObject(index) ?: continue
             val url = item.optString("url")
             val kind = Kind.entries.firstOrNull { it.name == item.optString("kind") } ?: continue
-            if (isHttp(url)) add(Candidate(url, kind, item.optBoolean("playing")))
+            if (isHttp(url)) add(Candidate(url, kind, item.optBoolean("playing"),
+                item.optString("fileName").takeIf { it.isNotBlank() && it.length <= 4096 },
+                item.optString("contentType").takeIf { it.matches(Regex("[a-z0-9!#\\$&^_.+-]+/[a-z0-9!#\\$&^_.+-]+")) },
+                item.optString("referrerUrl").takeIf(::isHttp)))
         }
     }
 

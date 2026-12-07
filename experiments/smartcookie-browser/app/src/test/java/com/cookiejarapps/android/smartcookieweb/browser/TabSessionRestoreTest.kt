@@ -5,8 +5,10 @@ import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.ContentState
 import mozilla.components.browser.state.state.TabSessionState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TabSessionRestoreTest {
@@ -36,5 +38,13 @@ class TabSessionRestoreTest {
         assertNull(BrowserState().tabForRestore())
         val selected = tabs.copy(selectedTabId = normal.id)
         assertEquals(normal.id, selected.forSessionSnapshot().selectedTabId)
+    }
+
+    @Test fun currentPageSnapshotIsReusedOnlyWhenItsAddressMatchesTheClosedPage() {
+        val pageUrl = "https://example.test/article"
+
+        assertTrue(snapshotMatchesCurrentPage(pageUrl, pageUrl))
+        assertFalse(snapshotMatchesCurrentPage("https://example.test/previous", pageUrl))
+        assertFalse(snapshotMatchesCurrentPage(null, pageUrl))
     }
 }

@@ -13,6 +13,7 @@ import mozilla.components.browser.state.selector.privateTabs
 import mozilla.components.browser.toolbar.BrowserToolbar
 import mozilla.components.browser.toolbar.display.DisplayToolbar
 import mozilla.components.concept.engine.Engine
+import mozilla.components.concept.engine.EngineView
 import mozilla.components.concept.storage.HistoryStorage
 import mozilla.components.feature.tabs.toolbar.TabCounterToolbarButton
 import mozilla.components.feature.toolbar.ToolbarAutocompleteFeature
@@ -86,7 +87,8 @@ class DefaultToolbarIntegration(
     sessionId: String? = null,
     isPrivate: Boolean,
     interactor: BrowserToolbarViewInteractor,
-    engine: Engine
+    engine: Engine,
+    pageEngineView: EngineView?,
 ) : ToolbarIntegration(
     context = context,
     toolbar = toolbar,
@@ -96,7 +98,8 @@ class DefaultToolbarIntegration(
     renderStyle = if (UserPreferences(context).showUrlProtocol) ToolbarFeature.RenderStyle.UncoloredUrl
         else ToolbarFeature.RenderStyle.ColoredUrl
 ) {
-    private val chrome = JianBrowserChrome(context, toolbar, store, lifecycleOwner, interactor, sessionId)
+    private val chrome = JianBrowserChrome(context, toolbar, store, lifecycleOwner, interactor, sessionId,
+        pageEngineView = pageEngineView)
 
     override fun start() {
         super.start()

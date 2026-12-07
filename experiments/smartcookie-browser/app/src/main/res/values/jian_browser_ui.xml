@@ -36,6 +36,7 @@
     <string name="jian_context_open_private_background">无痕后台打开</string>
     <string name="jian_browser_search">搜索或输入网址</string>
     <string name="jian_browser_tabs">标签页，共 %1$d 个</string>
+    <string name="jian_tabs_toolbar_swipe">纵滑工具栏打开标签</string>
     <string name="jian_tabs_recent">最近关闭</string>
     <string name="jian_tabs_recent_empty">暂无最近关闭的标签</string>
     <string name="jian_tabs_recent_restoring">正在恢复标签…</string>
@@ -75,6 +76,8 @@
     <string name="jian_tabs_sort_save_failed">顺序已调整，暂时无法保存</string>
     <string name="jian_tabs_keep_alive">标签保活</string>
     <string name="jian_tabs_context_actions">标签操作</string>
+    <string name="jian_tab_duplicate">复制标签页</string>
+    <string name="jian_tab_duplicate_failed">未能打开副本</string>
     <string name="jian_tab_keep_alive_enable">保持运行</string>
     <string name="jian_tab_keep_alive_disable">取消保活</string>
     <string name="jian_tab_keep_alive_enabled">已开启此标签的保活</string>
@@ -92,6 +95,7 @@
     <string name="jian_browser_page">第 %1$d 页，共 %2$d 页</string>
     <string name="jian_browser_space_needed">可用空间不足，请收起键盘或切回竖屏</string>
     <string name="jian_browser_reload">刷新</string>
+    <string name="jian_browser_reload_bypass_cache">强制刷新</string>
     <string name="jian_browser_stop">停止</string>
     <string name="jian_browser_new_tab">新建标签</string>
     <string name="jian_browser_new_private_tab">隐私标签</string>
@@ -149,6 +153,11 @@
     <string name="jian_downloads_resume">继续下载</string>
     <string name="jian_downloads_action_unavailable">暂时无法操作，请稍后再试</string>
     <string name="jian_download_confirm_title">下载文件</string>
+    <string name="jian_download_file_name">文件名</string>
+    <string name="jian_download_name_invalid">文件名无效</string>
+    <string name="jian_download_rename">重命名</string>
+    <string name="jian_download_rename_failed">无法重命名</string>
+    <string name="jian_download_name_exists">文件已存在</string>
     <string name="jian_download_confirm_source">来源：%1$s</string>
     <string name="jian_download_confirm_cancel">取消</string>
     <string name="jian_download_confirm_local">在浏览器下载</string>
@@ -156,6 +165,8 @@
     <string name="jian_download_handoff_sent">已发送到简下载器</string>
     <string name="jian_download_handoff_unavailable">无法打开简下载器，可以在浏览器下载。</string>
     <string name="jian_browser_find">页内查找</string>
+    <string name="jian_browser_page_top">回到顶部</string>
+    <string name="jian_browser_page_bottom">跳到底部</string>
     <string name="jian_find_counting">查找中</string>
     <string name="jian_find_no_matches">无匹配</string>
     <string name="jian_find_count_unknown">未计数</string>
@@ -197,6 +208,9 @@
     <string name="jian_page_crashed">网页进程已停止</string>
     <string name="jian_page_restore">恢复网页</string>
     <string name="jian_browser_share">分享</string>
+    <string name="jian_browser_copy_clean_link">复制去跟踪链接</string>
+    <string name="jian_browser_clean_link_copied">去跟踪链接已复制</string>
+    <string name="jian_browser_copy_clean_link_failed">无法复制链接，请重试。</string>
     <string name="jian_browser_desktop">桌面模式</string>
     <string name="jian_site_mode_title">网站显示</string>
     <string name="jian_site_mode_default">跟随设置</string>

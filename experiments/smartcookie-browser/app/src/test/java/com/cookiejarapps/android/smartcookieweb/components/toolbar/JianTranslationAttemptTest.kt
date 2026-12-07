@@ -27,6 +27,12 @@ class JianTranslationAttemptTest {
         assertEquals(JianTranslationAttempt.Outcome.Success, attempt.observe(translated.copy(translationEngineState = requested)))
     }
 
+    @Test fun onlyDownloadEnabledTranslationCarriesAnApprovalCandidate() {
+        assertNull(JianTranslationAttempt(pair, null).approvedDownloadPair)
+        assertNull(JianTranslationAttempt(null, null, allowDownload = true).approvedDownloadPair)
+        assertEquals(pair, JianTranslationAttempt(pair, null, allowDownload = true).approvedDownloadPair)
+    }
+
     @Test fun unchangedOldErrorIsIgnoredUntilTheEngineHasProcessedTheAttempt() {
         val error = TranslationError.CouldNotTranslateError(IllegalStateException())
         val attempt = JianTranslationAttempt(pair, error)

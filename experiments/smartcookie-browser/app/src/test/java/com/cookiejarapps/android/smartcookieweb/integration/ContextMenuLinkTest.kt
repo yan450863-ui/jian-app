@@ -25,4 +25,19 @@ class ContextMenuLinkTest {
             assertNull(HitResult.UNKNOWN(address).webLinkForNewTab())
         }
     }
+
+    @Test fun cleanCopyKeepsTheLinkDestinationWhenAnImageIsLinked() {
+        val image = "https://example.com/image.webp?utm_source=image"
+        val page = "https://example.com/read?id=1&utm_source=mail#part"
+
+        assertEquals("https://example.com/read?id=1#part", HitResult.IMAGE_SRC(image, page).cleanLinkForCopy())
+        assertNull(HitResult.IMAGE_SRC(image, "https://example.com/read?id=1").cleanLinkForCopy())
+        assertNull(HitResult.IMAGE(image, null).cleanLinkForCopy())
+    }
+
+    @Test fun cleanCopyAppearsOnlyForLinksThatCanBeCleaned() {
+        assertEquals("https://example.com/", HitResult.UNKNOWN("https://example.com/?fbclid=one").cleanLinkForCopy())
+        assertNull(HitResult.UNKNOWN("https://example.com/?fbclid=one&sig=opaque").cleanLinkForCopy())
+        assertNull(HitResult.UNKNOWN("https://example.com/?article=one").cleanLinkForCopy())
+    }
 }

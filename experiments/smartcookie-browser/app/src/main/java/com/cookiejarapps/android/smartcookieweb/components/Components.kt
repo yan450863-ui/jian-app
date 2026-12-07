@@ -43,6 +43,7 @@ import mozilla.components.browser.storage.sync.PlacesHistoryStorage
 import mozilla.components.browser.thumbnails.ThumbnailsMiddleware
 import mozilla.components.browser.thumbnails.storage.ThumbnailStorage
 import mozilla.components.concept.engine.DefaultSettings
+import mozilla.components.concept.engine.DownloadDelegate
 import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.mediaquery.PreferredColorScheme
 import mozilla.components.concept.fetch.Client
@@ -131,7 +132,7 @@ open class Components(private val applicationContext: Context) {
         TabKeepAlive(read = { preferences.keepAliveTabIds }, write = { preferences.keepAliveTabIds = it })
     }
     internal val tabSleepStatus = TabSleepStatus()
-    internal val recentlyClosed = JianRecentlyClosed()
+    internal val recentlyClosed by lazy { JianRecentlyClosed.create(applicationContext) }
     internal val siteMode = JianSiteMode(applicationContext)
     internal val offlineLibrary by lazy { OfflineLibrary(applicationContext) }
     internal val offlineCapture by lazy { OfflineCapture(applicationScope, offlineLibrary) }
@@ -175,6 +176,10 @@ open class Components(private val applicationContext: Context) {
     private val engineSettings by lazy {
         DefaultSettings().apply {
             historyTrackingDelegate = HistoryDelegate(lazyHistoryStorage)
+            downloadDelegate = object : DownloadDelegate {
+                override fun guessFileName(contentDisposition: String?, url: String?, mimeType: String?): String =
+                    downloadFileUtils.guessFileName(contentDisposition, url, mimeType)
+            }
             requestInterceptor = appRequestInterceptor
             remoteDebuggingEnabled = UserPreferences(applicationContext).remoteDebugging
             supportMultipleWindows = true

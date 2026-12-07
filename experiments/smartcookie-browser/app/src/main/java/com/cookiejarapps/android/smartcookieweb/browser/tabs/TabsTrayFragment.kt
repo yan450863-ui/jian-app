@@ -7,6 +7,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
@@ -451,6 +452,9 @@ class TabsTrayFragment : BrowserBottomSheet() {
             components.tabKeepAlive.canChoose(tab)
     }
 
+    private fun canShowTabActions(tab: TabSessionState): Boolean =
+        tab.canDuplicateTab(activeTaskTabId()) || canShowTabKeepAlive(tab)
+
     private fun openTabActions(anchor: View, shown: TabSessionState): Boolean {
         val ui = _binding ?: return false
         val app = components
@@ -458,22 +462,28 @@ class TabsTrayFragment : BrowserBottomSheet() {
         if (!anchor.isAttachedToWindow || !state.restoreComplete || tabActionDialog?.isShowing == true) return false
         if (!canActOnTab(shown)) return false
         val live = state.findTab(shown.id) ?: return false
-        if (!canShowTabKeepAlive(live)) return false
+        val canDuplicate = live.canDuplicateTab(activeTaskTabId())
+        val canKeepAlive = canShowTabKeepAlive(live)
+        if (!canDuplicate && !canKeepAlive) return false
 
         val enable = live.id !in app.tabKeepAlive.ids
+        val keepAliveAction = if (enable) R.string.jian_tab_keep_alive_enable else R.string.jian_tab_keep_alive_disable
         tabActionsPopup?.dismiss()
         val popup = PopupMenu(ui.root.context, anchor, Gravity.END)
-        popup.menu.add(if (enable) R.string.jian_tab_keep_alive_enable else R.string.jian_tab_keep_alive_disable)
-        popup.setOnMenuItemClickListener {
-            val current = app.store.state.findTab(live.id)
-            if (_binding === ui && canActOnTab(shown) && current != null && canShowTabKeepAlive(current) &&
-                app.tabKeepAlive.setProtected(app.store, current.id, enable)
-            ) {
-                listAdapter?.refreshTabActions(current.id)
-                updateTabMenuAvailability()
-                checkpointTabKeepAlive(ui)
-                val feedback = if (enable) R.string.jian_tab_keep_alive_enabled else R.string.jian_tab_keep_alive_disabled
-                Toast.makeText(ui.root.context, feedback, Toast.LENGTH_SHORT).show()
+        if (canDuplicate) popup.menu.add(Menu.NONE, R.string.jian_tab_duplicate, Menu.NONE, R.string.jian_tab_duplicate)
+        if (canKeepAlive) popup.menu.add(Menu.NONE, keepAliveAction, Menu.NONE, keepAliveAction)
+        popup.setOnMenuItemClickListener { item ->
+            if (_binding !== ui || !canActOnTab(shown)) return@setOnMenuItemClickListener true
+            val current = app.store.state.findTab(live.id) ?: return@setOnMenuItemClickListener true
+            when (item.itemId) {
+                R.string.jian_tab_duplicate -> duplicateTab(ui, live, current)
+                keepAliveAction -> if (canShowTabKeepAlive(current) && app.tabKeepAlive.setProtected(app.store, current.id, enable)) {
+                    listAdapter?.refreshTabActions(current.id)
+                    updateTabMenuAvailability()
+                    checkpointTabKeepAlive(ui)
+                    val feedback = if (enable) R.string.jian_tab_keep_alive_enabled else R.string.jian_tab_keep_alive_disabled
+                    Toast.makeText(ui.root.context, feedback, Toast.LENGTH_SHORT).show()
+                }
             }
             true
         }
@@ -481,6 +491,22 @@ class TabsTrayFragment : BrowserBottomSheet() {
         tabActionsPopup = popup
         popup.show()
         return true
+    }
+
+    private fun duplicateTab(ui: FragmentTabstrayBinding, shown: TabSessionState, current: TabSessionState) {
+        if (!current.matchesDuplicateSource(shown) || !current.canDuplicateTab(activeTaskTabId())) {
+            Toast.makeText(ui.root.context, R.string.jian_tabs_close_targets_changed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val group = configuration
+        val browser = requireActivity() as BrowserActivity
+        fun stillRequested(): Boolean = _binding === ui && configuration == group && dialog?.isShowing == true &&
+            listAdapter?.matchesCurrentFilter(current) == true
+        browser.duplicateJianTab(current, ::stillRequested) { opened ->
+            if (!stillRequested()) return@duplicateJianTab
+            if (opened) closeTabsTray()
+            else Toast.makeText(ui.root.context, R.string.jian_tab_duplicate_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun checkpointTabKeepAlive(ui: FragmentTabstrayBinding) {
@@ -653,10 +679,10 @@ class TabsTrayFragment : BrowserBottomSheet() {
         clearCloseFeedback()
         val selected = state.selectedTab
         val app = components
-        val saved = app.recentlyClosed.remember(closing)
+        val task = activeTaskTabId()
+        val saved = app.recentlyClosed.remember(closing, task)
         val undo = saved.singleOrNull()?.takeIf { offerUndo && closing.size == 1 && !isSheetPrivate }
         if (selected != null && selected.id in idSet) {
-            val task = if (BuildConfig.JIAN_ECOSYSTEM) app.ecosystemPageRead.taskTab.value else null
             val nextId = tabAfterClosingSelection(state.tabs, selected, idSet + listOfNotNull(task)) ?: app.tabsUseCases.addTab(
                 "about:homepage", selectTab = false, startLoading = false,
             )
@@ -840,7 +866,7 @@ class TabsTrayFragment : BrowserBottomSheet() {
                     closeTabs(listOf(tab.id), offerUndo = true)
                 }
             },
-            canOpenTabActions = ::canShowTabKeepAlive,
+            canOpenTabActions = ::canShowTabActions,
             onOpenTabActions = ::openTabActions,
         )
         adapter.setPrivateGroup(configuration.browserTabType == BrowserTabType.PRIVATE)

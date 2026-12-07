@@ -204,13 +204,13 @@
   <string name="show_addons_in_bar">Show add-ons in navbar</string>
   <string name="bar_addon_list">Navbar add-on list</string>
 
-  <string name="shortcuts">Shortcuts</string>
-  <string name="add_shortcut">Add shortcut</string>
+  <string name="shortcuts">快捷方式</string>
+  <string name="add_shortcut">新增快捷方式</string>
   <string name="edit_shortcut">Edit shortcut</string>
   <string name="delete_shortcut">Delete shortcut</string>
   
   <string name="homepage_type">Homepage type</string>
-  <string name="homepage_title">Homepage</string>
+  <string name="homepage_title">首页</string>
   <string name="default_word">Default</string>
   <string name="blank_page">Blank page</string>
   <string name="custom_page">Custom page</string>

@@ -220,11 +220,12 @@ abstract class JianFetchDownloadService : Service() {
                     }
 
                     ACTION_OPEN -> {
+                        val latest = store.state.downloads[currentDownloadJobState.state.id] ?: currentDownloadJobState.state
                         if (
                             !downloadFileUtils.openFile(
-                                fileName = currentDownloadJobState.state.fileName,
-                                directoryPath = currentDownloadJobState.state.directoryPath,
-                                contentType = currentDownloadJobState.state.contentType,
+                                fileName = latest.fileName,
+                                directoryPath = latest.directoryPath,
+                                contentType = latest.contentType,
                             )
                         ) {
                             val fileExt = MimeTypeMap.getFileExtensionFromUrl(currentDownloadJobState.state.filePath)

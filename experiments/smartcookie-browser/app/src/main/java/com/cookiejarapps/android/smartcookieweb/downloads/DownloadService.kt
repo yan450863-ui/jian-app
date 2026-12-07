@@ -10,7 +10,7 @@ import com.cookiejarapps.android.smartcookieweb.ext.components
 import mozilla.components.support.base.android.NotificationsDelegate
 
 class DownloadService : JianFetchDownloadService() {
-    override val httpClient by lazy { components.client }
+    override val httpClient: mozilla.components.concept.fetch.Client by lazy { JianDownloadClient(components.client) }
     override val store: BrowserStore by lazy { components.store }
     override val style: Style by lazy { Style(R.color.photonBlue40) }
     override val fileSizeFormatter by lazy { components.fileSizeFormatter }

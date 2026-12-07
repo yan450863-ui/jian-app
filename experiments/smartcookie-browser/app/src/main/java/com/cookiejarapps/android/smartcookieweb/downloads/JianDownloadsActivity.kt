@@ -24,6 +24,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
@@ -67,6 +68,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     private lateinit var rows: DownloadRows
     private val privateMode by lazy { intent.getBooleanExtra(EXTRA_PRIVATE, false) }
     private val pendingRequests = MutableStateFlow<Map<String, TransferRequest>>(emptyMap())
+    private val renamingIds = MutableStateFlow<Set<String>>(emptySet())
     private val searchState = MutableStateFlow(DownloadSearch())
     private var restoredScroll: Parcelable? = null
     private var shownQuery = ""
@@ -232,13 +234,13 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                             it.isHttpTransfer(), source = sources[it.id])
                     }
             }.distinctUntilChanged()
-            combine(queue, pendingRequests, searchState) { downloads, pending, search ->
+            combine(queue, pendingRequests, searchState, renamingIds) { downloads, pending, search, renaming ->
                 val matches = downloadFilenameFilter(search.query)
                 search to downloads.asSequence()
                     .filter { matches(displayName(it.name)) }
                     .map { row ->
                         val request = pending[row.id]?.kind?.takeIf { it.accepts(row.status) }
-                        if (request != null) row.copy(requested = request) else row
+                        row.copy(requested = request, renaming = row.id in renaming)
                     }.toList()
             }.collect { (search, downloads) ->
                 val pending = pendingRequests.value
@@ -278,8 +280,11 @@ internal class JianDownloadsActivity : AppCompatActivity() {
 
     private fun showTaskMenu(anchor: View, id: String) {
         val task = currentDownload(id) ?: return
-        if (id in pendingRequests.value) return
+        if (id in pendingRequests.value || id in renamingIds.value) return
         val popup = PopupMenu(this, anchor)
+        if (task.status == Status.COMPLETED && task.fileName != null) {
+            popup.menu.add(R.string.jian_download_rename).setOnMenuItemClickListener { showRename(id); true }
+        }
         if (task.isHttpTransfer() && task.status.canCancelFromQueue()) {
             popup.menu.add(R.string.jian_downloads_cancel_transfer).setOnMenuItemClickListener {
                 confirmCancel(id)
@@ -294,6 +299,67 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             }
         } else return
         popup.show()
+    }
+
+    private fun showRename(id: String) {
+        val task = currentDownload(id)?.takeIf { it.status == Status.COMPLETED } ?: return
+        val old = task.fileName ?: return
+        val field = androidx.appcompat.widget.AppCompatEditText(this).apply {
+            setSingleLine(true)
+            setText(old)
+            setSelection(0, old.lastIndexOf('.').takeIf { it > 0 } ?: old.length)
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                if (privateMode) EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING else 0
+            doAfterTextChanged { error = null }
+        }
+        val body = FrameLayout(this).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(field, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        }
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.jian_download_rename).setView(body)
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null).create()
+        if (privateMode) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.show()
+        fun submit() {
+            if (id in renamingIds.value) return
+            if (DownloadNames.edited(field.text.toString(), old) == null) {
+                field.error = getString(R.string.jian_download_name_invalid)
+                return
+            }
+            val requested = field.text.toString()
+            renamingIds.value += id
+            field.isEnabled = false
+            dialog.setCancelable(false)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val result = DownloadRenamer.rename(applicationContext, components.store, components.downloadFileUtils,
+                        task, requested)
+                    if (isFinishing || isDestroyed) return@launch
+                    if (result == DownloadRenameResult.Done) dialog.dismiss()
+                    else field.error = getString(when (result) {
+                        DownloadRenameResult.Invalid -> R.string.jian_download_name_invalid
+                        DownloadRenameResult.Missing -> R.string.jian_downloads_missing
+                        DownloadRenameResult.Exists -> R.string.jian_download_name_exists
+                        else -> R.string.jian_download_rename_failed
+                    })
+                } finally {
+                    renamingIds.value -= id
+                    field.isEnabled = true
+                    dialog.setCancelable(true)
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled = true
+                }
+            }
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }
+        field.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_DONE) { submit(); true } else false
+        }
     }
 
     private fun confirmCancel(id: String) {
@@ -361,6 +427,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     }
 
     private fun openDownload(id: String) {
+        if (id in renamingIds.value) return
         val download = currentDownload(id)?.takeIf { it.status == Status.COMPLETED } ?: return
         try {
             val open = components.downloadFileUtils.createOpenFileIntent(
@@ -478,9 +545,9 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             holder.source.text = source
             holder.source.isVisible = source != null
             bindProgress(holder, row)
-            val canOpen = row.status == Status.COMPLETED
+            val canOpen = row.status == Status.COMPLETED && !row.renaming
             holder.menu.isVisible = row.status in REMOVABLE || row.http && row.status.canCancelFromQueue()
-            holder.menu.isEnabled = row.requested == null
+            holder.menu.isEnabled = row.requested == null && !row.renaming
             holder.menu.setOnClickListener { anchor -> showTaskMenu(anchor, row.id) }
             holder.menu.contentDescription = getString(R.string.jian_downloads_named_action,
                 getString(R.string.jian_downloads_task_actions), description ?: name)
@@ -585,7 +652,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     private data class DownloadSearch(val active: Boolean = false, val query: String = "")
     private data class SectionRow(val section: QueueSection) : QueueRow
     private data class DownloadRow(val id: String, val name: String?, val bytes: Long, val total: Long?, val status: Status,
-        val http: Boolean, val source: String?, val requested: RequestKind? = null) : QueueRow
+        val http: Boolean, val source: String?, val requested: RequestKind? = null, val renaming: Boolean = false) : QueueRow
     private object ProgressChanged
 
     companion object {

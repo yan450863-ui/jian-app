@@ -5,7 +5,10 @@ import android.os.Environment
 import android.view.View
 import androidx.fragment.app.FragmentManager
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianCleanLink
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentBrowserBinding
+import com.cookiejarapps.android.smartcookieweb.utils.copyCleanLink
+import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.concept.engine.HitResult
 import mozilla.components.feature.app.links.AppLinksUseCases
@@ -88,11 +91,24 @@ class ContextMenuIntegration(
                     },
                 )
             }
-            listOfNotNull(foreground) + defaults.map { candidate ->
+            listOfNotNull(foreground) + defaults.flatMap { candidate ->
                 when (candidate.id) {
-                    BACKGROUND -> candidate.copy(label = context.getString(R.string.jian_context_open_background))
-                    PRIVATE_BACKGROUND -> candidate.copy(label = context.getString(R.string.jian_context_open_private_background))
-                    else -> candidate
+                    BACKGROUND -> listOf(candidate.copy(label = context.getString(R.string.jian_context_open_background)))
+                    PRIVATE_BACKGROUND -> listOf(candidate.copy(label = context.getString(R.string.jian_context_open_private_background)))
+                    COPY_LINK -> listOf(candidate, candidate.copy(
+                        id = "jian.copy_clean_link",
+                        label = context.getString(R.string.jian_browser_copy_clean_link),
+                        showFor = { source, hit -> candidate.showFor(source, hit) && hit.cleanLinkForCopy() != null },
+                        action = { source, hit ->
+                            val current = browserStore.state.selectedTab
+                            if (current?.id == source.id && current.content.url == source.content.url &&
+                                current.content.private == source.content.private && candidate.showFor(source, hit)
+                            ) {
+                                hit.cleanLinkForCopy()?.let { context.copyCleanLink(it, current.content.private) }
+                            }
+                        },
+                    ))
+                    else -> listOf(candidate)
                 }
             } + appLinksCandidate
         }
@@ -113,8 +129,11 @@ class ContextMenuIntegration(
     private companion object {
         const val BACKGROUND = "mozac.feature.contextmenu.open_in_new_tab"
         const val PRIVATE_BACKGROUND = "mozac.feature.contextmenu.open_in_private_tab"
+        const val COPY_LINK = "mozac.feature.contextmenu.copy_link"
     }
 }
+
+internal fun HitResult.cleanLinkForCopy(): String? = webLinkForNewTab()?.let(JianCleanLink::withoutTracking)
 
 internal fun HitResult.webLinkForNewTab(): String? {
     val address = when (this) {

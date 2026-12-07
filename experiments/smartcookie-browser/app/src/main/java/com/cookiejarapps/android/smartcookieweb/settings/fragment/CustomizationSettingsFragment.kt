@@ -86,6 +86,12 @@ class CustomizationSettingsFragment : BaseSettingsFragment() {
         )
 
         switchPreference(
+            preference = "jian_swipe_toolbar_tabs",
+            isChecked = UserPreferences(requireContext()).swipeToolbarForTabs,
+            onCheckChange = { UserPreferences(requireContext()).swipeToolbarForTabs = it }
+        )
+
+        switchPreference(
             preference = requireContext().resources.getString(R.string.key_hide_url_bar),
             isChecked = UserPreferences(requireContext()).hideBarWhileScrolling,
             onCheckChange = {

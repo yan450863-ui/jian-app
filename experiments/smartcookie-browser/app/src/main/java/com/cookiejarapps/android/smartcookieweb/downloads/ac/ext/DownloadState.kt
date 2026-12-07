@@ -49,7 +49,7 @@ internal fun DownloadState.withResponse(
             fileName
         }
     return copy(
-        fileName = newFileName?.decodeIfNeeded()?.sanitizeFileName(),
+        fileName = (if (fileName.isNullOrBlank()) newFileName?.decodeIfNeeded() else newFileName)?.sanitizeFileName(),
         contentType = contentType,
         contentLength = resolveContentLength(headers),
         etag = headers[E_TAG],

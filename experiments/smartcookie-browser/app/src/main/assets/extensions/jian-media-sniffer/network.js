@@ -49,10 +49,10 @@
   function filenameOf(disposition) {
     const extended = /(?:^|;)\s*filename\*\s*=\s*utf-8'[^']*'([^;]+)/i.exec(disposition)?.[1];
     if (extended) {
-      try { return decodeURIComponent(extended.trim()).toLowerCase(); } catch (_) {}
+      try { return decodeURIComponent(extended.trim()); } catch (_) {}
     }
     const plain = /(?:^|;)\s*filename\s*=\s*(?:"([^"\r\n]*)"|([^;\r\n]*))/i.exec(disposition);
-    return (plain?.[1] ?? plain?.[2] ?? "").trim().toLowerCase();
+    return (plain?.[1] ?? plain?.[2] ?? "").trim();
   }
 
   function isHlsMime(mime) {
@@ -63,7 +63,7 @@
     if (isHlsMime(mime)) return "HLS";
     if (mime === "application/dash+xml") return "DASH";
     if (/^(?:video|audio|application)\/(?:mp2t|iso\.segment)$/.test(mime)) return "Segment";
-    const byName = extensionKind(name);
+    const byName = extensionKind(name.toLowerCase());
     const byPath = extensionKind(path);
     if (/^(?:video|audio)\//.test(mime)) {
       if (byName === "Segment" || byPath === "Segment") return "Segment";
@@ -125,7 +125,8 @@
         kind = hint.kind;
         authority = hint.authority;
       }
-      boundedSet(page.responseHints, key, {kind, authority}, 128);
+      boundedSet(page.responseHints, key, {kind, authority, fileName: response.name,
+        contentType: mime, referrerUrl: response.referrerUrl}, 128);
       page.rejected.delete(key);
     } else {
       if (rejected && !plainHls) return;
@@ -143,7 +144,7 @@
     const playerConfirmed = inPlayer || previous?.playerConfirmed || false;
     const duration = Math.max(player?.duration || 0, previous?.duration || 0);
     const fragmentHint = previous?.fragmentHint || (response && response.type !== "media" &&
-      /(?:^|[\-_.\/])(?:init(?:ialization)?|(?:segment|chunk|frag(?:ment)?|part)[-_.]?\d+)[^/]*\.(?:mp4|m4a|m4v)$/.test(name || path));
+      /(?:^|[\-_.\/])(?:init(?:ialization)?|(?:segment|chunk|frag(?:ment)?|part)[-_.]?\d+)[^/]*\.(?:mp4|m4a|m4v)$/.test(name.toLowerCase() || path));
     const advert = /(?:^|[.\-/_])(?:ads?|advert(?:ising)?|preroll|midroll|promo|doubleclick|googleads)([.\-/_]|$)/i.test(url.hostname + path);
     if (!playerConfirmed && fragmentHint && (kind === "Video" || kind === "Audio") &&
         [...page.media.values()].some(item => item.directory && key.startsWith(item.directory))) kind = "Segment";
@@ -151,7 +152,10 @@
     const score = baseRank[originalKind] + (maxAuthority > 1 ? 10 : 0) + (playerConfirmed ? 22 : 0) +
       (duration >= 60 ? 12 : 0) - (advert ? 55 : 0);
     const directory = isManifest(kind) ? new URL(".", url).href : "";
-    const candidate = {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, advert, score};
+    const candidate = {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, advert, score,
+      fileName: response?.name || previous?.fileName || hint?.fileName || "",
+      contentType: mime || previous?.contentType || hint?.contentType || "",
+      referrerUrl: response ? response.referrerUrl : previous?.referrerUrl || hint?.referrerUrl || ""};
     if (plainHls) return candidate;
     putCandidate(page, candidate);
     if (directory) {
@@ -182,17 +186,27 @@
     const document = pageKey(event.documentUrl);
     const page = pages.get(event.tabId) || (event.frameId === 0 && document && reset(event.tabId, document));
     if (!page || (event.frameId === 0 && document && document !== page.url)) return;
-    boundedSet(page.pending, event.requestId, true, 256);
+    boundedSet(page.pending, event.requestId, {referrerUrl: ""}, 256);
   }, filter);
+
+  browser.webRequest.onBeforeSendHeaders.addListener(event => {
+    if (event.tabId < 0 || event.incognito) return;
+    const pending = pages.get(event.tabId)?.pending.get(event.requestId);
+    if (!pending) return;
+    const raw = event.requestHeaders?.find(entry => entry.name.toLowerCase() === "referer")?.value || "";
+    pending.referrerUrl = httpUrl(raw)?.href || "";
+  }, filter, ["requestHeaders"]);
 
   browser.webRequest.onResponseStarted.addListener(event => {
     if (event.tabId < 0 || event.incognito) return;
     const page = pages.get(event.tabId);
-    if (!page?.pending.delete(event.requestId) || event.statusCode < 200 || event.statusCode >= 300 ||
+    const pending = page?.pending.get(event.requestId);
+    if (!pending || !page.pending.delete(event.requestId) || event.statusCode < 200 || event.statusCode >= 300 ||
         [204, 205].includes(event.statusCode)) return;
     const header = name => event.responseHeaders?.find(entry => entry.name.toLowerCase() === name)?.value || "";
     const mime = header("content-type").toLowerCase().split(";", 1)[0].trim();
-    add(page, event.url, {mime, name: filenameOf(header("content-disposition").slice(0, 4096)), type: event.type});
+    add(page, event.url, {mime, name: filenameOf(header("content-disposition").slice(0, 4096)),
+      referrerUrl: pending.referrerUrl, type: event.type});
   }, filter, ["responseHeaders"]);
   browser.webRequest.onErrorOccurred.addListener(event => pages.get(event.tabId)?.pending.delete(event.requestId), filter);
 
@@ -282,7 +296,8 @@
         if (sample.playing) playing.add(item.url);
       }
     }
-    const serialize = ({url, kind}) => ({url, kind, playing: playing.has(url)});
+    const serialize = ({url, kind, fileName, contentType, referrerUrl}) => ({url, kind, playing: playing.has(url),
+      ...(fileName ? {fileName} : {}), ...(contentType ? {contentType} : {}), ...(referrerUrl ? {referrerUrl} : {})});
     if (focusUrl) {
       const match = playerMedia.get(focusUrl);
       return {media: match && ["Video", "HLS"].includes(match.kind) ? [serialize(match)] : [], pieces: [],

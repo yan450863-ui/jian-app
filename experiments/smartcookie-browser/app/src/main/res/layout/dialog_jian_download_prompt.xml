@@ -17,11 +17,15 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <TextView
+            <androidx.appcompat.widget.AppCompatEditText
                 android:id="@+id/download_prompt_name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:breakStrategy="simple"
+                android:hint="@string/jian_download_file_name"
+                android:singleLine="true"
+                android:minHeight="48dp"
+                android:saveEnabled="false"
+                android:importantForAutofill="noExcludeDescendants"
                 android:textAppearance="?attr/textAppearanceTitleSmall"
                 android:textColor="@color/jian_browser_ink" />
 

@@ -175,6 +175,12 @@ class ToolbarGestureHandler(
         }
     }
 
+    override fun onSwipeCancelled() {
+        swipeStartTabId = null
+        contentLayout.translationX = 0f
+        tabPreview.isVisible = false
+    }
+
     private fun preparePreview(destination: Destination) {
         val thumbnailId = when (destination) {
             is Destination.Tab -> destination.tab.id

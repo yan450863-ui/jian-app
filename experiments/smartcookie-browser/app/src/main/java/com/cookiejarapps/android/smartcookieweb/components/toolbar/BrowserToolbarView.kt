@@ -23,7 +23,6 @@ import mozilla.components.concept.engine.EngineView
 import mozilla.components.ui.widgets.behavior.DependencyGravity
 import mozilla.components.ui.widgets.behavior.EngineViewScrollingBehavior
 import mozilla.components.ui.widgets.behavior.EngineViewScrollingBehaviorFactory
-import java.lang.ref.WeakReference
 
 interface BrowserToolbarViewInteractor {
     fun onBrowserToolbarPaste(text: String)
@@ -71,12 +70,11 @@ class BrowserToolbarView(
 
         view.display.setOnUrlLongClickListener {
             ToolbarPopupWindow.show(
-                WeakReference(view),
+                view,
                 customTabSession?.id,
                 interactor::onBrowserToolbarPasteAndGo,
                 interactor::onBrowserToolbarPaste
             )
-            true
         }
 
         with(container.context) {
@@ -160,7 +158,8 @@ class BrowserToolbarView(
                     sessionId = null,
                     isPrivate = components.store.state.selectedTab?.content?.private ?: false,
                     interactor = interactor,
-                    engine = components.engine
+                    engine = components.engine,
+                    pageEngineView = engineView.takeUnless { isCustomTabSession },
                 )
         }
     }

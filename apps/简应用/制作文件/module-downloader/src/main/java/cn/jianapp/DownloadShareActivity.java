@@ -39,10 +39,24 @@ public final class DownloadShareActivity extends Activity {
     private TextView startButton;
     private boolean notificationPermissionRequested;
     private DownloadNameSuggestion nameSuggestion;
+    private String suggestedName;
+    private String sourceReferer;
+    private boolean sourceHls;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         try{sourceUrl = extractSourceUrl(getIntent());}catch(RuntimeException ignored){sourceUrl=null;}
+        try {
+            Intent intent = getIntent();
+            String name = intent.getStringExtra(Intent.EXTRA_TITLE);
+            if (name != null && !name.isBlank() && name.length() <= 240
+                    && !name.matches("(?s).*[\\p{Cc}\\p{Cf}<>:\"/\\\\|?*].*")
+                    && !name.equals(".") && !name.equals("..")) suggestedName = name.trim();
+            String mime = intent.getType();
+            sourceHls = mime != null && mime.toLowerCase(Locale.ROOT).matches("(?:application|audio|video)/(?:vnd\\.apple\\.mpegurl|x-mpegurl|mpegurl)");
+            Object referrer = intent.getParcelableExtra(Intent.EXTRA_REFERRER);
+            if (referrer instanceof Uri) sourceReferer = validHttpUrl((Uri) referrer);
+        } catch (RuntimeException ignored) { suggestedName = null; sourceReferer = null; sourceHls = false; }
         buildUi();
     }
 
@@ -76,13 +90,14 @@ public final class DownloadShareActivity extends Activity {
         nameInput.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         nameInput.setSaveEnabled(false);
         nameInput.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        if (suggestedName != null) nameInput.setText(suggestedName);
         DownloadUi.label(this, page, "文件名（可选）", nameInput, 16);
         ToolUi.add(this, page, nameInput, 4);
         nameSuggestion=new DownloadNameSuggestion(this,page,nameInput);
         nameSuggestion.lookup(sourceUrl,0);
 
         hlsInput = DownloadUi.checkBox(theme, "按未加密 M3U8 下载");
-        hlsInput.setChecked(looksLikeHls(sourceUrl));
+        hlsInput.setChecked(sourceHls || looksLikeHls(sourceUrl));
         ToolUi.add(this, page, hlsInput, 4);
         ToolUi.add(this, page, ToolUi.subtitle(this, "不会从分享内容读取登录信息。"), 4);
         status = ToolUi.subtitle(this, "");
@@ -101,7 +116,8 @@ public final class DownloadShareActivity extends Activity {
         try {
             Downloads.get(this).enqueue(sourceUrl,
                     requestedName.isEmpty() ? null : requestedName,
-                    Collections.emptyMap(), hlsInput.isChecked());
+                    sourceReferer == null ? Collections.emptyMap() : Collections.singletonMap("Referer", sourceReferer),
+                    hlsInput.isChecked());
         } catch (IllegalArgumentException error) {
             showError("链接或文件名无效。");
             return;

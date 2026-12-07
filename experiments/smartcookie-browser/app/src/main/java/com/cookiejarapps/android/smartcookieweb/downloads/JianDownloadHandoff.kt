@@ -56,11 +56,18 @@ internal object JianDownloadHandoff {
 
     fun isAvailable(context: Context): Boolean = MultiAppAccess.enabled(context) && hasCompatiblePeer(context)
 
-    fun launch(context: Context, link: String, privateMode: Boolean): Boolean {
+    fun launch(context: Context, link: String, privateMode: Boolean, fileName: String? = null,
+        contentType: String? = null, referrerUrl: String? = null): Boolean {
         val url = publicUrl(link, privateMode) ?: return false
         if (!isAvailable(context)) return false
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setComponent(target))
+            val intent = Intent(Intent.ACTION_VIEW).setComponent(target)
+                .setDataAndType(Uri.parse(url), contentType)
+            fileName?.let(DownloadNames::valid)?.let { intent.putExtra(Intent.EXTRA_TITLE, it) }
+            referrerUrl?.let { publicUrl(it, false) }?.let {
+                intent.putExtra(Intent.EXTRA_REFERRER, Uri.parse(it))
+            }
+            context.startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             return false
         } catch (_: SecurityException) {

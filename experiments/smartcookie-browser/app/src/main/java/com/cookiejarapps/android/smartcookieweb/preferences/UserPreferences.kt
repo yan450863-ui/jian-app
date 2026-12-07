@@ -54,6 +54,7 @@ class UserPreferences(appContext: Context): PreferencesHolder {
         }
     var saveSitePasswords by booleanPreference("jian_save_site_passwords", false)
     var swipeToRefresh by booleanPreference(SWIPE_TO_REFRESH, true)
+    var swipeToolbarForTabs by booleanPreference("jian_swipe_toolbar_tabs", true)
     var remoteDebugging by booleanPreference(REMOTE_DEBUGGING, false)
     var promptExternalDownloader by booleanPreference(PROMPT_EXTERNAL_DOWNLOADER, false)
     var addonSort by intPreference(WEB_THEME_CHOICE, AddonSortType.RATING.ordinal)

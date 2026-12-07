@@ -89,4 +89,31 @@ class JianTranslationMemoryTest {
         assertFalse(document.accepts(session, url, false, old))
         assertTrue(document.accepts(session, url, false, Any()))
     }
+
+    @Test fun hashRouteNavigationRequiresLanguageDetectionForTheNewArticle() {
+        for (routePrefix in listOf("#/", "#!/")) {
+            val document = JianTranslationDocument()
+            val session = Any()
+            val oldReport = Any()
+            val newReport = Any()
+            val firstArticle = "https://example.test/${routePrefix}first"
+            val secondArticle = "https://example.test/${routePrefix}second"
+
+            assertTrue(document.accepts(session, firstArticle, false, oldReport))
+            assertFalse(document.accepts(session, secondArticle, false, oldReport))
+            assertFalse(document.accepts(session, secondArticle, false, null))
+            assertTrue(document.accepts(session, secondArticle, false, newReport))
+            assertTrue(document.accepts(session, secondArticle, false, newReport))
+        }
+    }
+
+    @Test fun chapterNavigationKeepsTheCurrentLanguageDetection() {
+        val document = JianTranslationDocument()
+        val session = Any()
+        val report = Any()
+
+        assertTrue(document.accepts(session, "https://example.test/article#intro", false, report))
+        assertTrue(document.accepts(session, "https://example.test/article#conclusion", false, report))
+        assertTrue(document.accepts(session, "https://example.test/article", false, report))
+    }
 }

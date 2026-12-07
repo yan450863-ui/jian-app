@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -29,6 +30,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
+import androidx.core.view.children
 import androidx.core.view.updatePaddingRelative
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -52,6 +54,7 @@ import com.cookiejarapps.android.smartcookieweb.media.MediaSnifferDialog
 import com.cookiejarapps.android.smartcookieweb.media.WebPlaybackDialog
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
+import com.cookiejarapps.android.smartcookieweb.utils.copyCleanLink
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlin.math.roundToInt
@@ -64,17 +67,22 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mozilla.components.browser.engine.gecko.GeckoEngineView
 import mozilla.components.browser.state.selector.findCustomTabOrSelectedTab
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.browser.toolbar.BrowserToolbar
 import mozilla.components.browser.toolbar.display.DisplayToolbar
+import mozilla.components.concept.engine.EngineView
 import mozilla.components.concept.toolbar.Toolbar
 import mozilla.components.feature.tabs.toolbar.TabCounterToolbarButton
 import mozilla.components.lib.state.ext.flow
 import mozilla.components.lib.state.ext.flowScoped
 import mozilla.components.support.base.feature.LifecycleAwareFeature
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.PanZoomController
+import org.mozilla.geckoview.ScreenLength
 import mozilla.components.browser.toolbar.R as BrowserToolbarResources
 import mozilla.components.ui.icons.R as Icons
 import mozilla.components.ui.tabcounter.R as TabCounterResources
@@ -90,7 +98,8 @@ class JianBrowserChrome(
     private val owner: LifecycleOwner,
     private val interactor: BrowserToolbarViewInteractor,
     private val sessionId: String? = null,
-    private val isHomePage: Boolean = false
+    private val isHomePage: Boolean = false,
+    private val pageEngineView: EngineView? = null,
 ) : LifecycleAwareFeature, DefaultLifecycleObserver {
     private var scope: CoroutineScope? = null
     private var toolbox: OpenToolbox? = null
@@ -375,11 +384,16 @@ class JianBrowserChrome(
         canOpenInApp: Boolean,
         supportsPinning: Boolean,
         savedCopy: OfflineCopyLink?,
+        scrollController: PanZoomController?,
     ): List<JianToolPanel.Tool> = buildList {
         val loading = tab.content.loading
         add(item("reload", if (loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
             if (loading) R.drawable.jian_chrome_stop else R.drawable.jian_chrome_reload,
             if (loading) ToolbarMenu.Item.Stop else ToolbarMenu.Item.Reload(false)))
+        if (!loading && !tab.readerState.active && !tab.engineState.crashed) {
+            add(item("reload-bypass-cache", R.string.jian_browser_reload_bypass_cache, R.drawable.jian_chrome_reload,
+                ToolbarMenu.Item.Reload(bypassCache = true)))
+        }
         add(item("site-information", R.string.jian_site_information, R.drawable.ic_baseline_info,
             ToolbarMenu.Item.SiteInformation))
         if (MediaSniffer.canOpen(tab)) {
@@ -408,7 +422,17 @@ class JianBrowserChrome(
                 R.drawable.jian_chrome_add, enabled = !tab.content.loading) { saveQuickAccess(tab.id, tab.content.url) })
         }
         add(item("find", R.string.jian_browser_find, R.drawable.jian_chrome_search, ToolbarMenu.Item.FindInPage))
+        if (scrollController != null) {
+            add(JianToolPanel.Tool("page-top", context.getString(R.string.jian_browser_page_top),
+                R.drawable.ic_baseline_chevron_up) { scrollPage(scrollController, ScreenLength.top()) })
+            add(JianToolPanel.Tool("page-bottom", context.getString(R.string.jian_browser_page_bottom),
+                R.drawable.ic_baseline_chevron_down) { scrollPage(scrollController, ScreenLength.bottom()) })
+        }
         add(item("share", R.string.jian_browser_share, R.drawable.jian_chrome_share, ToolbarMenu.Item.Share))
+        JianCleanLink.withoutTracking(tab.content.url)?.let { cleanUrl ->
+            add(JianToolPanel.Tool("copy-clean-link", context.getString(R.string.jian_browser_copy_clean_link),
+                R.drawable.ic_baseline_link) { context.copyCleanLink(cleanUrl, tab.content.private) })
+        }
         if (tab.readerState.readerable || tab.readerState.active) {
             add(item("reader", if (tab.readerState.active) R.string.jian_browser_exit_reader else R.string.jian_browser_reader,
                 R.drawable.jian_chrome_reader, ToolbarMenu.Item.ReaderMode(tab.id)))
@@ -437,18 +461,36 @@ class JianBrowserChrome(
         }
     }
 
+    private fun attachedPageController(): PanZoomController? {
+        val engine = pageEngineView as? GeckoEngineView ?: return null
+        val view = engine.children.filterIsInstance<GeckoView>().singleOrNull() ?: return null
+        return view.session?.takeIf { view.isAttachedToWindow && it.isOpen }?.panZoomController
+    }
+
+    private fun scrollPage(controller: PanZoomController, position: ScreenLength) {
+        val behavior = if (ValueAnimator.areAnimatorsEnabled()) PanZoomController.SCROLL_BEHAVIOR_SMOOTH
+            else PanZoomController.SCROLL_BEHAVIOR_AUTO
+        controller.scrollTo(ScreenLength.zero(), position, behavior)
+    }
+
     private fun showToolbox() {
         val tab = currentSession as? TabSessionState ?: return
         if (isHomePage || !JianPageTranslation.isWebPage(tab.content.url)) return
         toolbox?.dialog?.dismiss()
+        val openedEngine = tab.engineState.engineSession
+        val openedController = attachedPageController()
         var externalAppAvailable = canOpenInApp(tab.content.url)
         val supportsPinning = !tab.content.private && context.components.webAppUseCases.isPinningSupported()
         var savedCopy: OfflineCopyLink? = null
         fun livePage(): TabSessionState? = (currentSession as? TabSessionState)?.takeIf {
             it.id == tab.id && it.content.url == tab.content.url && it.content.private == tab.content.private
         }
+        fun scrollController(page: TabSessionState): PanZoomController? = openedController?.takeIf {
+            openedEngine != null && page.engineState.engineSession === openedEngine && !page.engineState.crashed &&
+                !page.content.loading && !page.readerState.active && attachedPageController() === it
+        }
         fun buildRows(page: TabSessionState): List<ToolboxRow> {
-            val groups = webpageTools(page, externalAppAvailable, supportsPinning, savedCopy)
+            val groups = webpageTools(page, externalAppAvailable, supportsPinning, savedCopy, scrollController(page))
                 .filter { it.enabled }.groupBy { toolboxGroup(it.key) }
             return ToolboxGroup.entries.flatMap { group ->
                 val items = groups[group].orEmpty()
@@ -624,7 +666,7 @@ class JianBrowserChrome(
                     return@setOnItemClickListener
                 }
                 if (shown.key == "external") externalAppAvailable = canOpenInApp(current.content.url)
-                val action = webpageTools(current, externalAppAvailable, supportsPinning, savedCopy)
+                val action = webpageTools(current, externalAppAvailable, supportsPinning, savedCopy, scrollController(current))
                     .firstOrNull { it.key == shown.key && it.label == shown.label && it.enabled }
                 if (action != null) {
                     dialog.dismiss()
@@ -696,7 +738,7 @@ class JianBrowserChrome(
     private fun toolboxGroup(key: String) = when (key) {
         "web-playback", "media-sniffer" -> ToolboxGroup.Media
         "save-bookmark", "quick-access", "save-offline", "pdf" -> ToolboxGroup.Save
-        "share", "home", "install-website", "external", "print" -> ToolboxGroup.Share
+        "share", "copy-clean-link", "home", "install-website", "external", "print" -> ToolboxGroup.Share
         else -> ToolboxGroup.Page
     }
 

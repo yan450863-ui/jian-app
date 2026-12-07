@@ -1,103 +1,74 @@
 package com.cookiejarapps.android.smartcookieweb.utils
 
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
-import android.view.LayoutInflater
+import android.view.Menu
 import android.view.View
-import android.widget.LinearLayout
-import android.widget.PopupWindow
-import androidx.annotation.VisibleForTesting
-import androidx.core.view.isVisible
+import android.widget.Toast
+import androidx.appcompat.widget.PopupMenu
 import com.cookiejarapps.android.smartcookieweb.R
-import com.cookiejarapps.android.smartcookieweb.databinding.BrowserToolbarPopupWindowBinding
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianCleanLink
 import com.cookiejarapps.android.smartcookieweb.ext.components
-import com.google.android.material.snackbar.Snackbar
 import mozilla.components.browser.state.selector.findCustomTab
 import mozilla.components.browser.state.selector.selectedTab
-import mozilla.components.browser.state.store.BrowserStore
-import java.lang.ref.WeakReference
+import mozilla.components.browser.state.state.BrowserState
+import mozilla.components.browser.state.state.TabSessionState
 
 object ToolbarPopupWindow {
     fun show(
-        view: WeakReference<View>,
-        customTabId: String? = null,
+        anchor: View,
+        customTabId: String?,
         handlePasteAndGo: (String) -> Unit,
         handlePaste: (String) -> Unit,
-        copyVisible: Boolean = true
-    ) {
-        val context = view.get()?.context ?: return
-        val clipboard = context.components.clipboardHandler
-        if (!copyVisible && clipboard.text.isNullOrEmpty()) return
-
-        val isCustomTabSession = customTabId != null
-
-        val binding = BrowserToolbarPopupWindowBinding.inflate(LayoutInflater.from(context))
-        val popupWindow = PopupWindow(
-            binding.root,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            context.resources.getDimensionPixelSize(R.dimen.context_menu_height),
-            true
-        )
-
-        popupWindow.elevation =
-            context.resources.getDimension(R.dimen.mozac_browser_menu_elevation)
-
-        popupWindow.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-
-        binding.copy.isVisible = copyVisible
-
-        binding.paste.isVisible = !clipboard.text.isNullOrEmpty() && !isCustomTabSession
-        binding.pasteAndGo.isVisible =
-            !clipboard.text.isNullOrEmpty() && !isCustomTabSession
-
-        binding.copy.setOnClickListener {
-            popupWindow.dismiss()
-            clipboard.text = getUrlForClipboard(
-                it.context.components.store,
-                customTabId
-            )
-
-            view.get()?.let {
-                Snackbar.make(
-                    it,
-                    context.resources.getString(R.string.copied),
-                    Snackbar.LENGTH_SHORT
-                ).show()
+    ): Boolean {
+        if (!anchor.isAttachedToWindow) return false
+        val context = anchor.context
+        val app = context.components
+        val page = app.store.state.toolbarClipboardPage(customTabId) ?: return false
+        val cleanUrl = page.url?.let(JianCleanLink::withoutTracking)
+        fun clipboardText(): String? = try {
+            app.clipboardHandler.text?.takeIf(String::isNotBlank)
+        } catch (_: SecurityException) {
+            null
+        }
+        val offeredPaste = if (customTabId == null) clipboardText() else null
+        val popup = PopupMenu(context, anchor, Gravity.START)
+        fun add(label: Int) = popup.menu.add(Menu.NONE, label, Menu.NONE, label)
+        if (page.url != null) add(R.string.copy)
+        if (cleanUrl != null) add(R.string.jian_browser_copy_clean_link)
+        if (offeredPaste != null) {
+            add(R.string.paste)
+            add(R.string.paste_and_go)
+        }
+        if (!popup.menu.hasVisibleItems()) return false
+        fun changed() = Toast.makeText(context, R.string.jian_toolbox_action_changed, Toast.LENGTH_SHORT).show()
+        popup.setOnMenuItemClickListener { item ->
+            if (!anchor.isAttachedToWindow || app.store.state.toolbarClipboardPage(customTabId) != page) {
+                changed()
+                return@setOnMenuItemClickListener true
             }
+            when (item.itemId) {
+                R.string.copy -> page.url?.let { context.copyBrowserLink(it, page.privatePage) }
+                R.string.jian_browser_copy_clean_link -> cleanUrl?.let { context.copyCleanLink(it, page.privatePage) }
+                R.string.paste, R.string.paste_and_go -> {
+                    val text = clipboardText()
+                    if (text == null || text != offeredPaste) changed()
+                    else if (item.itemId == R.string.paste) handlePaste(text)
+                    else handlePasteAndGo(text)
+                }
+                else -> return@setOnMenuItemClickListener false
+            }
+            true
         }
-
-        binding.paste.setOnClickListener {
-            popupWindow.dismiss()
-            handlePaste(clipboard.text!!)
-        }
-
-        binding.pasteAndGo.setOnClickListener {
-            popupWindow.dismiss()
-            handlePasteAndGo(clipboard.text!!)
-        }
-
-        view.get()?.let {
-            popupWindow.showAsDropDown(
-                it,
-                context.resources.getDimensionPixelSize(R.dimen.context_menu_x_offset),
-                0,
-                Gravity.START
-            )
-        }
+        popup.show()
+        return true
     }
+}
 
-    @VisibleForTesting
-    internal fun getUrlForClipboard(
-        store: BrowserStore,
-        customTabId: String? = null
-    ): String? {
-        return if (customTabId != null) {
-            val customTab = store.state.findCustomTab(customTabId)
-            customTab?.content?.url
-        } else {
-            val selectedTab = store.state.selectedTab
-            selectedTab?.readerState?.activeUrl ?: selectedTab?.content?.url
-        }
-    }
+internal data class ToolbarClipboardPage(val id: String, val url: String?, val privatePage: Boolean)
+
+internal fun BrowserState.toolbarClipboardPage(customTabId: String?): ToolbarClipboardPage? {
+    val tab = (if (customTabId == null) selectedTab else findCustomTab(customTabId)) ?: return null
+    val readerUrl = (tab as? TabSessionState)?.readerState?.takeIf { it.active }?.activeUrl
+    val url = readerUrl?.takeIf(String::isNotBlank) ?: tab.content.url
+    return ToolbarClipboardPage(tab.id, url.takeIf(String::isNotBlank), tab.content.private)
 }
