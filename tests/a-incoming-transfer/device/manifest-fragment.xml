@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider android:name="cn.jianapp.IncomingFixtureProvider" android:authorities="cn.jianapp.incoming.fixture"
+            android:process=":a_incoming_fixture" android:exported="true" android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
+        <activity android:name="cn.jianapp.IncomingFixtureGrantActivity" android:process=":a_incoming_fixture"
+            android:exported="true" android:permission="cn.jianapp.permission.USE_CAPABILITIES"
+            android:theme="@android:style/Theme.NoDisplay" />
+    </application>
+    <instrumentation android:name="cn.jianapp.IncomingTransferDeviceRunner" android:targetPackage="cn.jianapp.offline" />
+</manifest>

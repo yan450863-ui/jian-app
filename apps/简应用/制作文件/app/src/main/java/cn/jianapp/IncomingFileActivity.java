@@ -19,9 +19,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** A user-initiated handoff, not a general viewer or a private-path resolver. */
 public class IncomingFileActivity extends Activity {
     public static final class Internal extends IncomingFileActivity { }
+    public static final class DirectPlay extends IncomingFileActivity { }
     static final String SHOW_MOVE = "cn.jianapp.SHOW_MOVE";
     static final String PUBLIC_PATH = "cn.jianapp.PUBLIC_PATH";
-    private static final int COPY_TO=71, BROWSE=72, MOVE_TO=73, MOVE_SOURCE_FOLDER=74, STORAGE_ACCESS=75;
+    private static final int COPY_TO=71, BROWSE=72, MOVE_TO=73, MOVE_SOURCE_FOLDER=74, STORAGE_ACCESS=75, MOVE_SOURCE_FILE=76;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled=new AtomicBoolean();
     private Uri source;
@@ -37,6 +38,7 @@ public class IncomingFileActivity extends Activity {
     private TextView metadata,permission;
     private Uri moveSource;
     private boolean verifiedMove;
+    private boolean resumeMoveAfterPermission, resumeMoveWhenReady, directPlayAttempted;
 
     @Override public void onCreate(Bundle state){
         setTheme(cn.jianapp.common.R.style.Theme_JianHostMaterial);
@@ -47,6 +49,8 @@ public class IncomingFileActivity extends Activity {
         buildUi();
         try {
             source=incoming(getIntent());
+            String suppliedType=getIntent().getType();
+            if(suppliedType!=null&&suppliedType.contains("/"))mime=suppliedType;
             if (source == null && this instanceof Internal && Intent.ACTION_VIEW.equals(getIntent().getAction())) {
                 String path = getIntent().getStringExtra(PUBLIC_PATH);
                 if (path != null && IncomingSourceAccess.allFiles()) source = Uri.fromFile(new File(path));
@@ -61,6 +65,8 @@ public class IncomingFileActivity extends Activity {
                 String parentTree=state.getString("moveSourceTree");if(parentTree!=null)moveSourceTree=Uri.parse(parentTree);
                 pendingTargetName=state.getString("targetName","");
                 verifiedMove=state.getBoolean("verifiedMove");String selected=state.getString("moveSource");if(selected!=null)moveSource=Uri.parse(selected);
+                resumeMoveAfterPermission=state.getBoolean("resumeMoveAfterPermission");
+                directPlayAttempted=state.getBoolean("directPlayAttempted");
                 if(state.getBoolean("busy"))status.setText("上次传输已中断。请检查源文件及目标文件夹；复制可能留下未完成文件，移动结果可能尚未确认。未自动重试。\n目标文件："+pendingTargetName);
                 if(state.getBoolean("busy")&&moveSource!=null){moveUnconfirmed=true;status.setText("上次移动已中断，结果未确认。请检查原目录和目标目录，勿重复操作。");return;}
             }
@@ -95,14 +101,17 @@ public class IncomingFileActivity extends Activity {
     private void inspect(){
         try{
             if("content".equals(source.getScheme())){
-                String type=getContentResolver().getType(source);if(type!=null&&type.contains("/"))mime=type;
+                try{
+                    String type=getContentResolver().getType(source);
+                    if(type!=null&&type.contains("/")&&!"application/octet-stream".equals(type))mime=type;
+                }catch(RuntimeException unavailable){/* Keep the MIME supplied by the opening app. */}
                 try(Cursor c=getContentResolver().query(source,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
                     if(c!=null&&c.moveToFirst()){
                         int n=c.getColumnIndex(OpenableColumns.DISPLAY_NAME),s=c.getColumnIndex(OpenableColumns.SIZE);
                         if(n>=0&&!c.isNull(n))name=c.getString(n);
                         if(s>=0&&!c.isNull(s))length=c.getLong(s);
                     }
-                }
+                }catch(RuntimeException unavailable){/* Metadata is optional when the file itself is readable. */}
                             try(Cursor time=getContentResolver().query(source,new String[]{DocumentsContract.Document.COLUMN_LAST_MODIFIED},null,null,null)){
                     if(time!=null&&time.moveToFirst()&&!time.isNull(0))modified=time.getLong(0);
                 }catch(Exception unavailable){}
@@ -128,6 +137,11 @@ public class IncomingFileActivity extends Activity {
                 word.setVisibility(extension.matches(".*\\.docx?")?View.VISIBLE:View.GONE);
                 video.setVisibility(mime.startsWith("video/")||mime.startsWith("audio/")||extension.matches(".*\\.(mp4|mkv|mov|webm|ts|m4v|3gp|avi|mp3|flac|wav|m4a|ogg)")?View.VISIBLE:View.GONE);
                 if(status.getText().length()==0)status.setVisibility(View.GONE);
+                if (this instanceof DirectPlay && !directPlayAttempted) {
+                    directPlayAttempted=true;
+                    playFile();
+                }
+                if(resumeMoveWhenReady){resumeMoveWhenReady=false;prepareMove();}
                 if (this instanceof Internal && getIntent().getBooleanExtra(SHOW_MOVE, false)) {
                     getIntent().removeExtra(SHOW_MOVE);
                     chooseTransfer(true);
@@ -163,13 +177,12 @@ public class IncomingFileActivity extends Activity {
         if(busy||choosing||sourceMoved||moveUnconfirmed||source==null||!inspected)return;
         status.setVisibility(View.VISIBLE);
         if(!moving){moveSource=null;moveSourceTree=null;pickFolder(false);return;}
-        new MaterialAlertDialogBuilder(materialContext).setTitle("移动到")
-                .setMessage("先确认原目录，再选目标目录。支持时使用系统移动；否则复制并校验成功后删除原文件。删除无授权时保留原文件。")
-                .setNegativeButton("取消",null).setPositiveButton("继续",(d,w)->prepareMove()).show();
+        prepareMove();
     }
     private void prepareMove(){
         choosing=true;refreshTransferButtons();worker.execute(()->{
             File local=IncomingSourceAccess.allFiles()?IncomingSourceAccess.publicFile(this,source):null;
+            boolean deletable=IncomingSourceAccess.deletable(this,source);
             runOnUiThread(()->{if(isDestroyed())return;choosing=false;
                 if (local != null) {
                     moveSource = Uri.fromFile(local);
@@ -181,11 +194,15 @@ public class IncomingFileActivity extends Activity {
                                         Environment.getExternalStorageDirectory(), target -> confirmPhoneMove(local, target));
                                 else pickFolder(true);
                             }).setNegativeButton("取消", null).show();
-                } else if ("file".equals(source.getScheme()) && Build.VERSION.SDK_INT >= 30 && !IncomingSourceAccess.allFiles()) {
-                    storageAccess();
+                } else if (deletable) {
+                    moveSource = source;
+                    moveSourceTree = null;
+                    verifiedMove = true;
+                    pickFolder(true);
+                } else if (Build.VERSION.SDK_INT >= 30 && !IncomingSourceAccess.allFiles()) {
+                    storageAccess(true);
                 } else {
-                    status.setText("请选择原文件所在的文件夹并授权");
-                    pickTree(MOVE_SOURCE_FOLDER);
+                    authorizeSource();
                 }
                 refreshTransferButtons();
             });
@@ -251,14 +268,36 @@ public class IncomingFileActivity extends Activity {
         });
     }
     private void storageAccess(){
+        storageAccess(false);
+    }
+    private void storageAccess(boolean moving){
         if(busy||choosing)return;
         if(Build.VERSION.SDK_INT<30){message("此系统请使用原文件夹授权。");return;}
         new MaterialAlertDialogBuilder(materialContext).setTitle("公共文件访问")
-                .setMessage("可选授权，用于移动和定位手机公共存储文件。不能访问其他应用私有目录，也不能解除来源应用的限制。")
-                .setNegativeButton("取消",null).setPositiveButton(IncomingSourceAccess.allFiles()?"管理权限":"去授权",(d,w)->{
+                .setMessage(moving?"开启文件访问后，继续选择移动目标。":"允许移动和定位手机公共存储文件。")
+                .setNegativeButton(moving?"选择原文件":"取消",(d,w)->{if(moving)pickSourceFile();})
+                .setPositiveButton(IncomingSourceAccess.allFiles()?"管理权限":"去授权",(d,w)->{
+                    resumeMoveAfterPermission=moving;
                     try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())),STORAGE_ACCESS);}
-                    catch(RuntimeException unavailable){message("系统未提供此权限入口，可改用文件夹授权。");}
+                    catch(RuntimeException unavailable){resumeMoveAfterPermission=false;if(moving)authorizeSource();else message("系统未提供此权限入口，可改用文件夹授权。");}
                 }).show();
+    }
+    private void authorizeSource(){
+        status.setVisibility(View.VISIBLE);
+        status.setText("请授权原文件");
+        new MaterialAlertDialogBuilder(materialContext).setTitle("授权原文件")
+                .setItems(new String[]{"选择原文件","选择原文件夹"},(dialog,index)->{
+                    if(index==0)pickSourceFile();else pickTree(MOVE_SOURCE_FOLDER);
+                }).setNegativeButton("取消",null).show();
+    }
+    private void pickSourceFile(){
+        if(busy||choosing||sourceMoved)return;
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                .putExtra(DocumentsContract.EXTRA_INITIAL_URI,source);
+        choosing=true;refreshTransferButtons();
+        try{startActivityForResult(intent,MOVE_SOURCE_FILE);}
+        catch(ActivityNotFoundException|SecurityException unavailable){choosing=false;refreshTransferButtons();message("系统无法选择原文件。");}
     }
     private void locateSource(){
         if(busy||!inspected)return;
@@ -282,11 +321,35 @@ public class IncomingFileActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==STORAGE_ACCESS){permission.setText(IncomingSourceAccess.allFiles()?"管理公共文件访问权限":"授权公共文件访问");refreshTransferButtons();return;}
-        if(request!=COPY_TO&&request!=MOVE_TO&&request!=MOVE_SOURCE_FOLDER)return;
+        if(request==STORAGE_ACCESS){
+            permission.setText(IncomingSourceAccess.allFiles()?"管理公共文件访问权限":"授权公共文件访问");
+            boolean resume=resumeMoveAfterPermission;resumeMoveAfterPermission=false;
+            refreshTransferButtons();
+            if(resume){
+                if(!IncomingSourceAccess.allFiles())authorizeSource();
+                else if(inspected)prepareMove();
+                else resumeMoveWhenReady=true;
+            }
+            return;
+        }
+        if(request!=COPY_TO&&request!=MOVE_TO&&request!=MOVE_SOURCE_FOLDER&&request!=MOVE_SOURCE_FILE)return;
         choosing=false;refreshTransferButtons();
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri tree=data.getData();
+        if(request==MOVE_SOURCE_FILE){
+            if(busy||sourceMoved||moveUnconfirmed)return;
+            choosing=true;refreshTransferButtons();status.setText("正在核对原文件…");
+            worker.execute(()->{
+                boolean valid=false;
+                try{valid=IncomingSourceAccess.same(IncomingSourceAccess.stat(this,source),IncomingSourceAccess.stat(this,tree))
+                        &&IncomingSourceAccess.deletable(this,tree);}catch(Exception unavailable){}
+                boolean accepted=valid;
+                runOnUiThread(()->{if(isDestroyed())return;choosing=false;refreshTransferButtons();
+                    if(accepted){moveSource=tree;moveSourceTree=null;verifiedMove=true;pickFolder(true);}
+                    else moveUnavailable("所选文件与原文件不一致，或未获得删除权限。");
+                });
+            });return;
+        }
         if(busy||sourceMoved||source==null||!DocumentsContract.isTreeUri(tree)){message("目标文件夹无效，请重新选择。");return;}
         if(request==MOVE_SOURCE_FOLDER){
             choosing=true;refreshTransferButtons();status.setText("正在核对原文件是否是所选文件夹的直接子项…");
@@ -347,7 +410,8 @@ public class IncomingFileActivity extends Activity {
         status.setText(reason);
         ToolUi.statusTone(this,status,ToolUi.WARNING,ToolUi.WARNING_CONTAINER);
         new MaterialAlertDialogBuilder(materialContext).setTitle("移动不可用").setMessage(reason)
-                .setNegativeButton("返回",null).setPositiveButton("改用复制到",(d,w)->chooseTransfer(false)).show();
+                .setNegativeButton("取消",null).setNeutralButton("复制到",(d,w)->chooseTransfer(false))
+                .setPositiveButton("重新授权",(d,w)->authorizeSource()).show();
     }
     private void verifiedMove(Uri target){
         IncomingVerifiedMove operation=null;IncomingTransfer.Result result=null;
@@ -409,8 +473,13 @@ public class IncomingFileActivity extends Activity {
     private void convertWord(){
         ModuleRegistry.open(this,"pdf",source,mime);
     }
+    private void playFile(){
+        if(busy||!inspected||sourceMoved)return;
+        ModuleRegistry.open(this,"player",source,mime);
+        if(this instanceof DirectPlay && ModuleRegistry.find(this,"player")!=null&&!ModuleRuntime.needsRestart("player"))finish();
+    }
     @Override public void onBackPressed(){if(!busy){super.onBackPressed();return;}new MaterialAlertDialogBuilder(materialContext).setTitle("正在传输文件").setMessage("复制取消后原文件保留，目标可能有未完成文件；系统移动一旦提交则不能保证取消。请等待当前操作结束后再返回。").setNegativeButton("继续等待",null).setPositiveButton("请求取消",(d,w)->cancelTransfer()).show();}
-    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putBoolean("busy",busy);state.putBoolean("choosing",choosing);state.putBoolean("sourceMoved",sourceMoved);state.putBoolean("moveUnconfirmed",moveUnconfirmed);state.putString("moveSourceTree",moveSourceTree==null?null:moveSourceTree.toString());state.putString("targetName",pendingTargetName);state.putBoolean("verifiedMove",verifiedMove);state.putString("moveSource",moveSource==null?null:moveSource.toString());}
+    @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putBoolean("busy",busy);state.putBoolean("choosing",choosing);state.putBoolean("sourceMoved",sourceMoved);state.putBoolean("moveUnconfirmed",moveUnconfirmed);state.putString("moveSourceTree",moveSourceTree==null?null:moveSourceTree.toString());state.putString("targetName",pendingTargetName);state.putBoolean("verifiedMove",verifiedMove);state.putString("moveSource",moveSource==null?null:moveSource.toString());state.putBoolean("resumeMoveAfterPermission",resumeMoveAfterPermission);state.putBoolean("directPlayAttempted",directPlayAttempted);}
     @Override protected void onDestroy(){cancelled.set(true);IncomingTransfer.Control control=transferControl;if(control!=null)control.cancel();worker.shutdown();super.onDestroy();}
     private void buildUi(){
         materialContext=new ContextThemeWrapper(this,cn.jianapp.common.R.style.Theme_JianHostMaterial);
@@ -421,7 +490,7 @@ public class IncomingFileActivity extends Activity {
         ToolUi.section(this,page,"打开与处理",null);LinearLayout open=ToolUi.groupCard(this);ToolUi.add(this,page,open,4);
         preview=button("预览文件",()->{if(!busy&&inspected)try{ViewerEntry.open(this,source,mime);}catch(RuntimeException error){message("无法预览，请从来源应用重新分享。");}});preview.setVisibility(View.GONE);addAction(open,preview,0);
         markdown=button("编辑文本",()->{if(!busy)ModuleRegistry.open(this,"documents",source,mime);});markdown.setVisibility(View.GONE);addAction(open,markdown,0);
-        video=button("播放",()->{if(!busy)ModuleRegistry.open(this,"player",source,mime);});video.setVisibility(View.GONE);addAction(open,video,0);
+        video=button("直接播放",this::playFile);video.setVisibility(View.GONE);addAction(open,video,0);
         word=button("Word 转 PDF",this::convertWord);word.setVisibility(View.GONE);addAction(open,word,0);
         ToolUi.section(this,page,"文件操作",null);LinearLayout files=ToolUi.groupCard(this);ToolUi.add(this,page,files,4);
         save=button("复制到",()->chooseTransfer(false));save.setEnabled(false);addAction(files,save,0);

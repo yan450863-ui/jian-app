@@ -31,6 +31,9 @@
   <activity android:name="cn.jianapp.FileManagerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
   <activity android:name="cn.jianapp.DeviceDirectoryActivity" android:exported="false" />
   <activity android:name="cn.jianapp.IncomingFileActivity$Internal" android:exported="false" android:configChanges="orientation|screenSize" />
+  <activity android:name="cn.jianapp.IncomingFileActivity$DirectPlay" android:label="简应用·直接播放" android:exported="true" android:configChanges="orientation|screenSize">
+   <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="content" /><data android:scheme="file" /><data android:mimeType="video/*" /><data android:mimeType="audio/*" /></intent-filter>
+  </activity>
   <activity android:name="cn.jianapp.JianSettingsActivity" android:exported="false" />
   <activity android:name="cn.jianapp.AppUpdateActivity" android:exported="false" android:configChanges="orientation|screenSize" />
   <activity android:name="cn.jianapp.WirelessAdbActivity" android:exported="false" />
