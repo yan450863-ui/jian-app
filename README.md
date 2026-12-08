@@ -4,7 +4,7 @@
 
 Jian App is an Android toolbox for downloading files, organizing them in two stacked panes, reading documents, and unpacking archives. Add tools as you need them by importing ZIP modules.
 
-[下载安装包 / Get the APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.7/jian-app-1.7.7.apk) · [选装模块 / Browse modules](#单独下载模块--individual-modules) · [SugarDot](https://github.com/yan450863-ui/SugarDot) · [简浏览器 / Jian Browser](experiments/smartcookie-browser/README.md)
+[下载安装包 / Get the APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.8/jian-app-1.7.8.apk) · [选装模块 / Browse modules](#单独下载模块--individual-modules) · [SugarDot](https://github.com/yan450863-ui/SugarDot) · [简浏览器 / Jian Browser](experiments/smartcookie-browser/README.md)
 
 ## 准备一次周末散步 / Plan a weekend walk
 
@@ -22,7 +22,7 @@ Captured in Jian App 1.7.6 on an Android 15 emulator with a fictional itinerary.
 
 | 项目 / Item | 下载 / Download |
 | --- | --- |
-| 简应用 1.7.7 / Jian App 1.7.7 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.7/jian-app-1.7.7.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.7) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.7/SHA256.txt) |
+| 简应用 1.7.8 / Jian App 1.7.8 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.8/jian-app-1.7.8.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.8) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.7.8/SHA256.txt) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
 | 简浏览器 2.22 / Jian Browser 2.22 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.22/jian-browser-2.22-arm64.apk) · [x86_64 模拟器 / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.22/jian-browser-2.22-x86_64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.22) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.22/SHA256.txt) |
 
@@ -40,11 +40,11 @@ Captured in Jian App 1.7.6 on an Android 15 emulator with a fictional itinerary.
 
 ## 安装和更新 / Install and update
 
-1. 1.7.7 使用 SugarDot 2.7.0 的发行证书。已装同证书的简应用可直接覆盖，之后可在「设置 → 应用更新」检查新版。原公开签名版和使用旧生态证书的联通包均不能直接覆盖，首次迁移前请导出能备份的文件和设置。见 [1.7.7 安装说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.7)。
+1. 1.7.8 使用 SugarDot 2.7.0 的发行证书。已装同证书的简应用可直接覆盖，之后可在「设置 → 应用更新」检查新版。原公开签名版和使用旧生态证书的联通包均不能直接覆盖，首次迁移前请导出能备份的文件和设置。见 [1.7.8 安装说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.8)。
 2. 打开「模块管理器 → 导入 ZIP」。单模块和模块整包均可直接选择，不用解压。导入整包后按需勾选模块，已经安装的同版模块不必重导。
 3. 简浏览器需要时单独安装。网盘登录、提取码和权限由各平台网页处理；只允许官方客户端下载的分享暂不能交接。
 
-1. Jian App 1.7.7 uses the SugarDot 2.7.0 release certificate. Install it over an existing build with that certificate, then use **Settings → App updates**. Earlier public builds and integration builds signed with the previous ecosystem key cannot be upgraded in place. Export what you can before migrating. See the [1.7.7 release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.7).
+1. Jian App 1.7.8 uses the SugarDot 2.7.0 release certificate. Install it over an existing build with that certificate, then use **Settings → App updates**. Earlier public builds and integration builds signed with the previous ecosystem key cannot be upgraded in place. Export what you can before migrating. See the [1.7.8 release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.8).
 2. Go to **Module Manager (模块管理器) → Import ZIP (导入 ZIP)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
 3. Install Jian Browser separately if needed. Cloud services handle sign-in, access codes, and permissions on their own pages. Downloads available only through a provider's official app cannot be handed off.
 
@@ -59,7 +59,7 @@ Jian Browser 2.22 uses the SugarDot 2.7.0 release certificate and can upgrade sa
 ### 简浏览器配套应用 / Jian Browser companion apps
 
 - [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest) · [发行列表 / Releases](https://github.com/yan450863-ui/SugarDot/releases)：Android AI Agent，支持自选模型、项目文件与任务操作。An Android AI agent for your choice of model, project files, and tasks.
-- [简应用 1.7.7 / Jian App 1.7.7](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.7)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
+- [简应用 1.7.8 / Jian App 1.7.8](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.8)：提供简下载器、文件、文档和可选模块。Includes Jian Downloader, file and document tools, and optional modules.
 
 简浏览器可独立使用，支持从媒体嗅探打开 M3U8 播放器，使用画中画、选择可用清晰度和在可定位点播前后跳 10 秒。多应用联通需要兼容版本、匹配签名和相应授权。SugarDot 可打开独立后台任务标签；未指定网址时创建空白页。读取已有普通标签需要用户选择，受控点击仍需确认。
 
@@ -74,7 +74,10 @@ Jian Browser works independently, with M3U8 playback from media detection, pictu
 
 The current Jian App release uses the SugarDot 2.7.0 release certificate. The previous separately signed build remains in the [release archive](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3). Direct background downloads and document handoffs require compatible builds, the shared certificate, and the applicable user authorization.
 
-## 简应用 1.7.7 / Jian App 1.7.7
+## 简应用 1.7.8 / Jian App 1.7.8
+
+- **外部文件移动**：从其他应用打开文件后，可单独选择原文件授权；目标写入并校验后删除原件。**Move external files:** authorize the original file individually, then remove it only after the destination is verified.
+- **直接播放**：系统音视频打开方式选择「简应用·直接播放」，启用播放器模块后直接开始播放。**Direct play:** choose **简应用·直接播放** in Android's audio/video chooser; the optional player module must be enabled.
 
 - **简下载器**：下载队列、任务历史、默认下载文件夹，以及用户授权的公开附件后台下载。**Jian Downloader** provides queues, history, a default download folder, and authorized background downloads of public attachments.
 - **文件与模块**：文件管理器默认打开 `/storage/emulated/0/`，上下双窗独立浏览，提供后退、前进、新建、切换窗口、上一级，以及普通手机存储内的复制、移动、重命名和删除；同名不覆盖。官方模块可单独下载或导入整包，自制模块接入说明随应用提供。**Files and modules** include a two-pane phone-storage workspace and optional ZIP modules, plus the bundled guide for personal modules.
