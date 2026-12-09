@@ -1,15 +1,15 @@
 {
   "schema": 1,
-  "versionCode": 47,
-  "versionName": "2.22",
+  "versionCode": 48,
+  "versionName": "2.23",
   "assets": {
     "arm64-v8a": {
-      "size": 133040813,
-      "sha256": "818c6cd1a6578723b096994b6f24657842e4e579ff4c7edf1394538f40a8cbe3"
+      "size": 133058349,
+      "sha256": "b287efe1f818ced094bf6092fd5761939ffe30ea82b0f19c734d19715572dbb4"
     },
     "x86_64": {
-      "size": 138386483,
-      "sha256": "845409556a9b69fe9a05f8d3ef27487d59ba57cd7aa5efad2ca8d9b9585f0412"
+      "size": 138404023,
+      "sha256": "2f89e0bcf8885eeba1edef81a36cde0427f947621b8299737950566c7a7f1357"
     }
   }
 }
