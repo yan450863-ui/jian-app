@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
-import android.animation.ValueAnimator
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
@@ -59,9 +58,6 @@ internal class JianToolPanel(
     private var pager: RecyclerView? = null
     private var pageSnap: PagerSnapHelper? = null
     private var currentPage = 0
-    private var requestedPage: Int? = null
-    private var jumpingToPage = false
-    private var turnFocusSource: View? = null
     private var pages = 1
     private var pageItems: List<List<Tool>> = emptyList()
     private var indicator: LinearLayout? = null
@@ -96,9 +92,6 @@ internal class JianToolPanel(
         setOnDismissListener {
             root.removeCallbacks(rebuild)
             rebuildPending = false
-            requestedPage = null
-            jumpingToPage = false
-            turnFocusSource = null
             pageSnap?.attachToRecyclerView(null)
             pageSnap = null
             pager?.adapter = null
@@ -198,14 +191,13 @@ internal class JianToolPanel(
         val maxRows = if (width > available) 2 else 3
         val minimumPanelWidth = touchSize * 3
         val labels = tools.map { it.label }
-        val turnLabels = listOf(R.string.jian_browser_more_tools, R.string.jian_browser_common_tools).map(context::getString)
         val textDirection = if (root.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
             TextDirectionHeuristics.FIRSTSTRONG_RTL
         } else TextDirectionHeuristics.FIRSTSTRONG_LTR
         fun columnsThatFit(pagerWidth: Int, compact: Boolean): Int {
-            val minimumTileWidth = dp(if (compact) 90 else 72)
+            val minimumTileWidth = dp(if (compact) 90 else 64)
             val contentInsets = 2 * dp(4) + if (compact) dp(JianChromeStyle.badgeSize(true)) + dp(6) else 0
-            return (3 downTo 2).firstOrNull { columns ->
+            return (4 downTo 2).firstOrNull { columns ->
                 val tileWidth = pagerWidth / columns
                 fun fits(label: String, labelWidth: Int): Boolean {
                     if (labelWidth <= 0) return false
@@ -218,8 +210,7 @@ internal class JianToolPanel(
                     return layout.lineCount in 1..2 && layout.getLineEnd(layout.lineCount - 1) == label.length &&
                         (0 until layout.lineCount).all { line -> layout.getLineMax(line) <= labelWidth }
                 }
-                tileWidth >= minimumTileWidth && labels.all { fits(it, tileWidth - contentInsets) } &&
-                    turnLabels.all { fits(it, tileWidth - 2 * dp(4)) }
+                tileWidth >= minimumTileWidth && labels.all { fits(it, tileWidth - contentInsets) }
             } ?: 1
         }
         val canGainRow = maxRows == 2 && compactRows == 2 && preferredCap < 2 * normalRow + standardFixedHeight
@@ -237,12 +228,14 @@ internal class JianToolPanel(
         val fixedHeight = footer + dividerHeight + indicatorHeight + paddingTop
         val threeRowHeight = rowHeight * 3 + fixedHeight
         val portraitGridFits = !compact && maxRows == 3 && threeRowHeight <= (available * 0.65).toInt() &&
-            columns == 3
+            columns >= 3
         val rowBudget = if (portraitGridFits) max(preferredCap, threeRowHeight) else preferredCap
+        val toolGroups = tools.groupBy { it.page }.toSortedMap().values
+        val contentRows = (toolGroups.maxOfOrNull { (it.size + columns - 1) / columns } ?: 1).coerceAtLeast(1)
         val rows = when {
             verticalList -> 1
-            compact -> compactRows
-            else -> ((rowBudget - fixedHeight) / rowHeight).coerceIn(1, maxRows)
+            compact -> minOf(compactRows, contentRows)
+            else -> ((rowBudget - fixedHeight) / rowHeight).coerceIn(1, minOf(maxRows, contentRows))
         }
         val toolAreaHeight = if (verticalList) singleColumnMenuHeight(
             rowHeight, tools.size, rowBudget - fixedHeight, available - fixedHeight,
@@ -253,35 +246,22 @@ internal class JianToolPanel(
             Toast.makeText(context, R.string.jian_browser_space_needed, Toast.LENGTH_SHORT).show()
             return
         }
-        val groupedPaging = rows == 3 && portraitGridFits
         val slots = columns * rows
-        val toolGroups = tools.groupBy { it.page }.toSortedMap().values
-        val tilePaging = slots > 1 && (tools.size > slots || (groupedPaging && toolGroups.size > 1))
         geometry = signature
         val oldPager = pager
         val previousListPosition = (oldPager?.layoutManager as? LinearLayoutManager)
             ?.takeIf { it.orientation == RecyclerView.VERTICAL }
             ?.findFirstVisibleItemPosition()?.takeIf { it != RecyclerView.NO_POSITION }
-        val previousPage = requestedPage ?: previousListPosition ?: currentPage
+        val previousPage = previousListPosition ?: currentPage
         val previousKeys = pageItems.getOrNull(previousPage).orEmpty().map { it.key }
         val focused = sheet.findFocus()?.takeUnless { it.isInTouchMode }
         val focusedPage = focused?.let { oldPager?.findContainingViewHolder(it) as? Page }
         val focusedKey = focusedPage?.buttons?.entries?.firstOrNull { it.value === focused }?.key
-        val focusTurn = (focused != null && focused === focusedPage?.turn) ||
-            (turnFocusSource != null && (focused == null || focused === oldPager))
         val focusedFooter = focused?.tag as? Int
         val preferredKey = focusedKey?.takeIf { key ->
-            requestedPage == null && tools.any { it.key == key && it.enabled }
+            tools.any { it.key == key && it.enabled }
         }
-        requestedPage = null
-        jumpingToPage = false
-        turnFocusSource = null
-        val toolsPerPage = slots - if (tilePaging) 1 else 0
-        pageItems = if (groupedPaging) {
-            toolGroups.flatMap { it.chunked(toolsPerPage) }
-        } else {
-            toolGroups.flatten().chunked(toolsPerPage)
-        }
+        pageItems = toolGroups.flatMap { it.chunked(slots) }
         pages = max(1, pageItems.size)
         fun pageFor(key: String): Int? = pageItems.indexOfFirst { page -> page.any { it.key == key } }.takeIf { it >= 0 }
         currentPage = (preferredKey?.let(::pageFor) ?: previousKeys.firstNotNullOfOrNull(::pageFor) ?: previousPage)
@@ -297,26 +277,16 @@ internal class JianToolPanel(
             isNestedScrollingEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             itemAnimator = null
-            adapter = Pages(columns, rows, rowHeight, pagerWidth, compactTiles, tilePaging, verticalList)
+            adapter = Pages(columns, rows, rowHeight, pagerWidth, compactTiles, verticalList)
         }
         pageSnap?.attachToRecyclerView(null)
         pager?.adapter = null
         pager = recycler
-        pageSnap = if (verticalList) null else object : PagerSnapHelper() {
-            override fun findSnapView(layoutManager: RecyclerView.LayoutManager?): View? =
-                if (jumpingToPage) null else super.findSnapView(layoutManager)
-        }.also { it.attachToRecyclerView(recycler) }
+        pageSnap = if (verticalList) null else PagerSnapHelper().also { it.attachToRecyclerView(recycler) }
         if (!verticalList) recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(view: RecyclerView, state: Int) {
                 if (view !== pager) return
-                when (state) {
-                    RecyclerView.SCROLL_STATE_DRAGGING -> {
-                        requestedPage = null
-                        jumpingToPage = false
-                        turnFocusSource = null
-                    }
-                    RecyclerView.SCROLL_STATE_IDLE -> settlePage(view)
-                }
+                if (state == RecyclerView.SCROLL_STATE_IDLE) settlePage(view)
             }
         })
         sheet.addView(recycler, LinearLayout.LayoutParams(pagerWidth, toolAreaHeight))
@@ -346,13 +316,13 @@ internal class JianToolPanel(
             })
         }
         addFooter(0, R.string.jian_browser_settings, R.drawable.jian_chrome_settings, 28, onSettings)
-        addFooter(1, R.string.jian_browser_exit, R.drawable.jian_chrome_exit, 28, onExit)
-        addFooter(2, R.string.jian_browser_close_tools, R.drawable.jian_chrome_down, 28) {}
+        addFooter(1, R.string.jian_browser_close_tools, R.drawable.jian_chrome_down, 28) {}
+        addFooter(2, R.string.jian_browser_exit, R.drawable.jian_chrome_exit, 28, onExit)
         sheet.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, footer))
         val restoredPage = currentPage
         (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(restoredPage, 0)
-        if (focusedKey != null || focusTurn || focusedFooter != null) recycler.doOnNextLayout {
-            if (!isShowing || pager !== recycler || requestedPage != null || currentPage != restoredPage ||
+        if (focusedKey != null || focusedFooter != null) recycler.doOnNextLayout {
+            if (!isShowing || pager !== recycler || currentPage != restoredPage ||
                 recycler.isInTouchMode || recycler.scrollState != RecyclerView.SCROLL_STATE_IDLE
             ) {
                 return@doOnNextLayout
@@ -360,7 +330,6 @@ internal class JianToolPanel(
             val page = recycler.findViewHolderForAdapterPosition(restoredPage) as? Page
             val target = when {
                 focusedFooter != null -> actions.findViewWithTag<View>(focusedFooter)
-                focusTurn -> page?.turn
                 else -> focusedKey?.let { page?.buttons?.get(it) }?.takeIf { it.isEnabled }
             }
             val fallback = pageItems.getOrNull(restoredPage)?.firstNotNullOfOrNull { tool ->
@@ -388,28 +357,6 @@ internal class JianToolPanel(
         }
     }
 
-    private fun showPage(target: Int, focusSource: View? = null) {
-        val recycler = pager ?: return
-        if (!isShowing || target !in pageItems.indices || target == (requestedPage ?: currentPage)) return
-        val animate = requestedPage == null && recycler.scrollState == RecyclerView.SCROLL_STATE_IDLE &&
-            kotlin.math.abs(currentPage - target) == 1 && ValueAnimator.areAnimatorsEnabled()
-        requestedPage = target
-        turnFocusSource = focusSource?.takeIf { it.isFocused }
-        if (animate) {
-            recycler.smoothScrollToPosition(target)
-        } else {
-            jumpingToPage = true
-            recycler.stopScroll()
-            (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(target, 0)
-            recycler.doOnNextLayout {
-                if (recycler === pager && requestedPage == target) {
-                    jumpingToPage = false
-                    settlePage(recycler)
-                }
-            }
-        }
-    }
-
     private fun settlePage(recycler: RecyclerView) {
         if (!isShowing || recycler !== pager || recycler.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
         val layout = recycler.layoutManager ?: return
@@ -418,19 +365,13 @@ internal class JianToolPanel(
         if (snap.calculateDistanceToFinalSnap(layout, view)?.any { it != 0 } == true) return
         val position = recycler.getChildAdapterPosition(view)
         if (position !in pageItems.indices) return
-        val source = turnFocusSource
-        val focused = sheet.findFocus()
-        val restoreFocus = source != null && (focused == null || focused === source || focused === recycler)
         currentPage = position
-        requestedPage = null
-        turnFocusSource = null
         updatePageLabel()
-        if (restoreFocus) (recycler.findViewHolderForAdapterPosition(position) as? Page)?.turn?.requestFocus()
     }
 
     private inner class Pages(private val columns: Int, private val rows: Int,
         private val rowHeight: Int, private val pageWidthPx: Int, private val compact: Boolean,
-        private val tilePaging: Boolean, private val verticalList: Boolean,
+        private val verticalList: Boolean,
     ) : RecyclerView.Adapter<Page>() {
         override fun getItemCount() = pages
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Page = Page(LinearLayout(context).apply {
@@ -442,7 +383,6 @@ internal class JianToolPanel(
         override fun onBindViewHolder(holder: Page, position: Int) {
             holder.content.removeAllViews()
             holder.buttons.clear()
-            holder.turn = null
             repeat(rows) { rowIndex ->
                 val row = LinearLayout(context)
                 repeat(columns) { column ->
@@ -450,12 +390,6 @@ internal class JianToolPanel(
                     val key = pageItems.getOrNull(position)?.getOrNull(slot)?.key
                     val tool = tools.firstOrNull { it.key == key }
                     val button = when {
-                        tilePaging && pages > 1 && slot == columns * rows - 1 -> {
-                            val last = position == pages - 1
-                            val label = if (last) R.string.jian_browser_common_tools else R.string.jian_browser_more_tools
-                            pageTurnButton(label) { showPage((position + 1) % pages, holder.turn) }
-                                .also { holder.turn = it }
-                        }
                         tool != null -> toolButton(tool, compact).also {
                             if (verticalList) it.gravity = Gravity.START or Gravity.CENTER_VERTICAL
                             holder.buttons[tool.key] = it
@@ -498,21 +432,6 @@ internal class JianToolPanel(
         breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
         hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-    }
-
-    private fun pageTurnButton(label: Int, onClick: () -> Unit) = menuButton().apply {
-        setText(label)
-        minWidth = dp(48)
-        minHeight = dp(48)
-        setPadding(dp(4), 0, dp(4), 0)
-        gravity = Gravity.CENTER
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-        setTextColor(context.getColor(JianChromeStyle.Tone.Reading.ink))
-        background = JianChromeStyle.background(context)
-        stateListAnimator = null
-        elevation = 0f
-        setOnClickListener { onClick() }
     }
 
     private fun toolButton(tool: Tool, compact: Boolean) = menuButton().apply {
@@ -581,7 +500,6 @@ internal class JianToolPanel(
 
     private class Page(val content: LinearLayout) : RecyclerView.ViewHolder(content) {
         val buttons = mutableMapOf<String, Button>()
-        var turn: Button? = null
     }
 }
 

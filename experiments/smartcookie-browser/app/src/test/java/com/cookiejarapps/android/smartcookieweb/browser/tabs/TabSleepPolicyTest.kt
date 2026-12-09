@@ -88,6 +88,7 @@ class TabSleepPolicyTest {
         assertEquals(setOf(tab.id, other.id), saved)
         assertTrue(keepAlive.setProtected(store, tab.id, false))
         assertEquals(setOf(other.id), saved)
+        assertEquals(setOf(other.id), keepAlive.changes.value)
     }
 
     @Test fun rejectsClosedPrivateAndIsolatedTabsButCanRemoveProtectionFromAnInternalPage() {

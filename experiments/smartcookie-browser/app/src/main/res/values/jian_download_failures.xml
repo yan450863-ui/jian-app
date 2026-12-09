@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_download_failure_network">网络异常，可重试</string>
+    <string name="jian_download_failure_timeout">连接超时，可重试</string>
+    <string name="jian_download_failure_access">来源拒绝，请回原网页重试</string>
+    <string name="jian_download_failure_missing">文件已失效，请重新获取</string>
+    <string name="jian_download_failure_server">服务器繁忙，请稍后重试</string>
+    <string name="jian_download_failure_space">存储空间不足</string>
+    <string name="jian_download_failure_permission">无文件访问权限</string>
+    <string name="jian_download_failure_storage">文件保存失败</string>
+    <string name="jian_download_failure_incomplete">文件不完整，可重试</string>
+</resources>

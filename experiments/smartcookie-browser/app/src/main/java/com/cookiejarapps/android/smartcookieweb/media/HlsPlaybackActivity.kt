@@ -72,6 +72,7 @@ import mozilla.components.ui.icons.R as Icons
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class HlsPlaybackActivity : AppCompatActivity() {
     private lateinit var source: String
+    private var sourceReferrer: String? = null
     private lateinit var stage: FrameLayout
     private lateinit var surface: SurfaceView
     private lateinit var subtitles: SubtitleView
@@ -143,6 +144,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         val address = intent.dataString?.let { JianDownloadHandoff.publicUrl(it, privateMode = false) }
         if (address == null) { finish(); return }
         source = address
+        sourceReferrer = hlsRequestHeaders(intent.getStringExtra(SOURCE_REFERRER))["Referer"]
         position = savedInstanceState?.getLong(POSITION) ?: 0L
         playOnStart = savedInstanceState?.getBoolean(PLAY, true) ?: true
         preferredSpeed = savedInstanceState?.getFloat(SPEED, 1f)?.takeIf { it in SPEEDS } ?: 1f
@@ -263,7 +265,8 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         videoSize = VideoSize.UNKNOWN
         hasVideoFrame = false
         restoreSpeed = preferredSpeed != 1f
-        val stream = HlsMediaSource.Factory(DefaultHttpDataSource.Factory())
+        val stream = HlsMediaSource.Factory(DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(hlsRequestHeaders(sourceReferrer)))
             .createMediaSource(MediaItem.fromUri(source))
         val engine = ExoPlayer.Builder(this)
             .setSeekBackIncrementMs(SEEK_INTERVAL_MS)
@@ -487,7 +490,8 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
     private fun handoffDownload() {
         if (isInPictureInPictureMode) return
         val issue = downloadIssue()
-        if (issue != null || !JianDownloadHandoff.launch(this, source, privateMode = false)) {
+        if (issue != null || !JianDownloadHandoff.launch(this, source, privateMode = false,
+                contentType = "application/vnd.apple.mpegurl", referrerUrl = sourceReferrer)) {
             Toast.makeText(this, issue ?: R.string.jian_sniffer_download_failed, Toast.LENGTH_SHORT).show()
         }
     }
@@ -1093,6 +1097,7 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
 
     companion object {
         private const val POSITION = "hls_position"
+        private const val SOURCE_REFERRER = "hls_source_referrer"
         private const val PLAY = "hls_play"
         private const val SPEED = "hls_speed"
         private const val MUTED = "hls_muted"
@@ -1103,8 +1108,10 @@ internal class HlsPlaybackActivity : AppCompatActivity() {
         private const val LIVE_POSITION_TOLERANCE_MS = 3_000L
         private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
-        fun open(context: Context, url: String): Boolean = try {
-            context.startActivity(Intent(context, HlsPlaybackActivity::class.java).setData(Uri.parse(url)))
+        fun open(context: Context, url: String, referrerUrl: String? = null): Boolean = try {
+            context.startActivity(Intent(context, HlsPlaybackActivity::class.java).setData(Uri.parse(url)).apply {
+                hlsRequestHeaders(referrerUrl)["Referer"]?.let { putExtra(SOURCE_REFERRER, it) }
+            })
             true
         } catch (_: ActivityNotFoundException) { false }
     }

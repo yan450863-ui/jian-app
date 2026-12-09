@@ -11,7 +11,7 @@
         android:background="@color/jian_browser_system_fill"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintBottom_toBottomOf="parent">
 
         <LinearLayout
             android:id="@+id/tabActionRow"
@@ -111,7 +111,7 @@
         app:layout_constraintBottom_toTopOf="@+id/tabCloseFeedback"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/toolbar_appbar" />
+        app:layout_constraintTop_toTopOf="parent" />
 
     <LinearLayout
         android:id="@+id/tabEmptyState"
@@ -124,7 +124,7 @@
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/toolbar_appbar">
+        app:layout_constraintTop_toTopOf="parent">
 
         <TextView
             android:id="@+id/tabSearchEmpty"
@@ -158,7 +158,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="8dp"
         android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/toolbar_appbar"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent">
 

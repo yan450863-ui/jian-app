@@ -2,13 +2,14 @@
 <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:focusableInTouchMode="true"
         xmlns:android="http://schemas.android.com/apk/res/android"
         xmlns:app="http://schemas.android.com/apk/res-auto">
 
         <include
             layout="@layout/jian_navigation_sheet_resize"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
@@ -21,14 +22,30 @@
             app:elevation="0dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/jian_sheet_resize">
+            app:layout_constraintTop_toTopOf="parent">
 
-            <androidx.appcompat.widget.Toolbar
-                android:id="@+id/tool_bar"
+            <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
-                app:titleTextColor="@color/jian_browser_library_ink"
-                android:minHeight="?attr/actionBarSize" />
+                android:layout_height="52dp">
+
+                <androidx.appcompat.widget.Toolbar
+                    android:id="@+id/tool_bar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minHeight="48dp"
+                    app:titleTextColor="@color/jian_browser_library_ink" />
+
+                <TextView
+                    android:id="@+id/bookmarkFolderTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_marginHorizontal="96dp"
+                    android:gravity="center"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/jian_browser_library_ink"
+                    android:textSize="16sp" />
+            </FrameLayout>
 
             <LinearLayout
                 android:id="@+id/bookmarkSearchRow"
@@ -37,8 +54,9 @@
                 android:gravity="center_vertical"
                 android:minHeight="56dp"
                 android:orientation="horizontal"
-                android:paddingEnd="8dp"
-                android:visibility="gone">
+                android:paddingHorizontal="12dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="12dp">
 
                 <androidx.appcompat.widget.AppCompatImageButton
                     android:id="@+id/bookmarkSearchClose"
@@ -47,6 +65,7 @@
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/jian_bookmarks_search_close"
                     android:tooltipText="@string/jian_bookmarks_search_close"
+                    android:visibility="gone"
                     app:srcCompat="@drawable/mozac_ic_cross_24"
                     app:tint="@color/jian_browser_library_ink" />
 
@@ -65,7 +84,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:background="@android:color/transparent"
-                        android:hint="@string/jian_tabs_search_hint"
+                        android:hint="@string/search"
                         android:imeOptions="actionDone|flagNoFullscreen|flagNoPersonalizedLearning"
                         android:importantForAutofill="no"
                         android:inputType="textFilter|textNoSuggestions"

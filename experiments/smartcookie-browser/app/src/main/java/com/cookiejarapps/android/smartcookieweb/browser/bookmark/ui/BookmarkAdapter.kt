@@ -49,7 +49,7 @@ open class BookmarkAdapter(
         if (item is BookmarkSiteItem && holder is BookmarkSiteHolder) {
             holder.showLocated(item === locatedBookmark)
             val url = item.url
-            val secondary = folderPath?.invoke(item) ?: url
+            val secondary = folderPath?.invoke(item) ?: Uri.parse(url).host?.takeIf { it.isNotBlank() } ?: url
             holder.url.text = secondary
             holder.url.isVisible = secondary.isNotBlank() && secondary != holder.title.text.toString()
             holder.iconRequest?.cancel()

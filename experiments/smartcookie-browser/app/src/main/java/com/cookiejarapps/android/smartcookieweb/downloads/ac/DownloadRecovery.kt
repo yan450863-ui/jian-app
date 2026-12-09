@@ -2,6 +2,9 @@
 package com.cookiejarapps.android.smartcookieweb.downloads.ac
 
 import android.content.Context
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadFailures
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadRenamer
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadRenameJournal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,6 +24,7 @@ internal class DownloadRecovery(
 ) : Middleware<BrowserState, BrowserAction> {
     private val storage by lazy { DownloadStorage(context) }
     private val sources by lazy { DownloadRequestSources.create(context) }
+    private val failures by lazy { DownloadFailures.get(context) }
 
     override fun invoke(store: Store<BrowserState, BrowserAction>, next: (BrowserAction) -> Unit, action: BrowserAction) {
         if (action is DownloadAction.RestoreDownloadsStateAction) {
@@ -28,7 +32,7 @@ internal class DownloadRecovery(
                 HttpDownloadPart.clearPreviousPrivateParts(context)
                 for (stored in storage.getDownloadsList()) {
                     if (stored.private || store.state.downloads.containsKey(stored.id)) continue
-                    val old = sources.restore(stored)
+                    val old = sources.restore(runCatching { DownloadRenamer.recover(context, files, stored) }.getOrDefault(stored))
                     val part = if (old.isHttpTransfer()) runCatching { HttpDownloadPart(context, old) }.getOrNull() else null
                     val restored = when (old.status) {
                         Status.COMPLETED -> {
@@ -56,12 +60,27 @@ internal class DownloadRecovery(
                 }
             }
         }
+        val removedIds = if (action is DownloadAction.RemoveAllDownloadsAction) store.state.downloads.keys.toSet() else emptySet()
         next(action)
         when (action) {
             is DownloadAction.AddDownloadAction -> store.state.downloads[action.download.id]?.let(sources::remember)
             is DownloadAction.UpdateDownloadAction -> store.state.downloads[action.download.id]?.let(sources::remember)
             is DownloadAction.RemoveDownloadAction -> sources.remove(action.downloadId)
             is DownloadAction.RemoveAllDownloadsAction -> sources.removeAll()
+            else -> Unit
+        }
+        when (action) {
+            is DownloadAction.AddDownloadAction -> if (action.download.status != Status.FAILED) failures.remove(action.download.id)
+            is DownloadAction.UpdateDownloadAction -> if (action.download.status != Status.FAILED) failures.remove(action.download.id)
+            is DownloadAction.RemoveDownloadAction -> {
+                failures.remove(action.downloadId)
+                DownloadRenameJournal.create(context).remove(action.downloadId)
+            }
+            is DownloadAction.RemoveAllDownloadsAction -> {
+                failures.removeAll()
+                val journal = DownloadRenameJournal.create(context)
+                scope.launch(Dispatchers.IO) { removedIds.forEach(journal::remove) }
+            }
             else -> Unit
         }
     }

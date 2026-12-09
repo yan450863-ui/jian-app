@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:focusable="true"
-    android:minHeight="@dimen/item_height">
+    android:minHeight="60dp">
 
     <ImageView
         android:id="@+id/imageButton"
@@ -28,8 +28,8 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="8dp"
         android:orientation="vertical"
@@ -43,7 +43,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:maxLines="2"
+            android:maxLines="1"
             android:textColor="@color/jian_browser_ink"
             android:textSize="16sp" />
 
@@ -54,13 +54,14 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+            android:textSize="13sp"
             android:textColor="@color/jian_browser_muted" />
 
     </LinearLayout>
 
     <ImageButton
         android:id="@+id/dropdownBookmark"
-        android:layout_width="56dp"
+        android:layout_width="48dp"
         android:layout_height="0dp"
         android:background="?attr/selectableItemBackground"
         android:contentDescription="@string/abc_action_menu_overflow_description"

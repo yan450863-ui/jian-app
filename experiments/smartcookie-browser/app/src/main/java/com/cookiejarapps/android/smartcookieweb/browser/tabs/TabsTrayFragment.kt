@@ -125,7 +125,6 @@ class TabsTrayFragment : BrowserBottomSheet() {
                 R.id.searchTabs -> openSearch()
                 R.id.changeTabLayout -> toggleTabLayout()
                 R.id.sortTabs -> openTabOrder()
-                R.id.keepAliveTabs -> openTabKeepAlive()
                 R.id.selectTabsToClose -> selectTabsToClose()
                 R.id.removeTabs -> {
                     removeTabsDialog()
@@ -150,6 +149,7 @@ class TabsTrayFragment : BrowserBottomSheet() {
                 current.tabEmptyState.isVisible = count == 0
                 updateEmptyCreate(current)
                 current.tabsTray.visibility = if (count == 0) View.INVISIBLE else View.VISIBLE
+                scheduleViewportUpdate()
                 if (current.tabSearchRow.isVisible) {
                     if (resetSearchScroll) {
                         resetSearchScroll = false
@@ -218,6 +218,11 @@ class TabsTrayFragment : BrowserBottomSheet() {
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) { suspendedTabs.collect(tabsAdapter::setSuspendedTabs) }
         }
+        val keepAliveTabs = components.tabKeepAlive.changes
+        tabsAdapter.setKeepAliveTabs(keepAliveTabs.value)
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) { keepAliveTabs.collect(tabsAdapter::setKeepAliveTabs) }
+        }
         if (BuildConfig.JIAN_ECOSYSTEM) {
             val taskTab = components.ecosystemPageRead.taskTab
             tabsAdapter.setTaskTab(taskTab.value)
@@ -227,12 +232,9 @@ class TabsTrayFragment : BrowserBottomSheet() {
         }
         owner.lifecycleScope.launch {
             owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val preferences = UserPreferences(view.context)
-                val keepAlive = components.tabKeepAlive
                 store.flow(owner)
                     .map { state ->
-                        val groupState = Triple(state.selectedTab?.content?.private, state.tabs.size, state.tabs.count { it.content.private })
-                        groupState to (state.restoreComplete && preferences.backgroundTabSleep && keepAlive.hasChoices(state.tabs))
+                        Triple(state.selectedTab?.content?.private, state.tabs.size, state.tabs.count { it.content.private })
                     }
                     .distinctUntilChanged()
                     .collect {
@@ -338,6 +340,21 @@ class TabsTrayFragment : BrowserBottomSheet() {
         return feedbackHeight + halfSheetListHeight(ui.tabsTray, ui.tabEmptyState, minimumRowHeight)
     }
 
+    override fun preferredHalfBodyHeight(): Int? {
+        val ui = _binding ?: return null
+        if (ui.tabSearchRow.isVisible) return null
+        val minimum = minimumHalfBodyHeight()
+        if (ui.tabEmptyState.isVisible) return minimum
+        val layout = ui.tabsTray.layoutManager
+        val columns = (layout as? GridLayoutManager)?.spanCount ?: 1
+        val count = ui.tabsTray.adapter?.itemCount ?: 0
+        val rowHeight = ui.tabsTray.getChildAt(0)?.let { layout?.getDecoratedMeasuredHeight(it) }
+            ?.takeIf { it > 0 } ?: JianChromeStyle.dp(ui.root.context, 64)
+        val feedbackHeight = if (ui.tabCloseFeedback.isVisible) ui.tabCloseFeedback.measuredHeight else 0
+        return maxOf(minimum, ((count + columns - 1) / columns) * rowHeight +
+            ui.tabsTray.paddingTop + ui.tabsTray.paddingBottom + feedbackHeight)
+    }
+
     private fun openSearch() {
         val ui = binding
         if (ui.tabSearchRow.isVisible) return
@@ -403,53 +420,11 @@ class TabsTrayFragment : BrowserBottomSheet() {
         ui.toolbar.menu.findItem(R.id.sortTabs).isEnabled = groupSize > 1
         ui.toolbar.menu.findItem(R.id.removeTabs).isEnabled = groupSize > 0
         ui.toolbar.menu.findItem(R.id.selectTabsToClose).isEnabled = groupSize > 1
-        ui.toolbar.menu.findItem(R.id.keepAliveTabs).apply {
-            isVisible = !privateGroup && UserPreferences(ui.root.context).backgroundTabSleep
-            isEnabled = isVisible && state.restoreComplete && components.tabKeepAlive.hasChoices(tabs)
-        }
-    }
-
-    private fun openTabKeepAlive() {
-        val ui = _binding ?: return
-        val context = ui.root.context
-        val preferences = UserPreferences(context)
-        if (privateGroup || !preferences.backgroundTabSleep || tabActionDialog?.isShowing == true) return
-
-        val app = components
-        val keepAlive = app.tabKeepAlive
-        val state = app.store.state
-        if (!state.restoreComplete) return
-        val tabs = keepAlive.choices(state.tabs)
-        if (tabs.isEmpty()) return
-        val sites = tabSiteLabels(tabs)
-        val labels = tabs.map { tab ->
-            val title = tab.content.title.ifBlank { tab.content.url }
-            sites[tab.id]?.let { site -> getString(R.string.jian_site_named_state, title, site) } ?: title
-        }.toTypedArray()
-        val selection = tabs.mapNotNullTo(mutableSetOf()) { tab -> tab.id.takeIf(keepAlive.ids::contains) }
-        showTabActionDialog(MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.jian_tabs_keep_alive)
-            .setMultiChoiceItems(labels, BooleanArray(tabs.size) { tabs[it].id in selection }) { _, index, checked ->
-                val id = tabs[index].id
-                if (checked) selection.add(id) else selection.remove(id)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.mozac_feature_prompts_ok) { _, _ ->
-                if (_binding === ui && !privateGroup && preferences.backgroundTabSleep) {
-                    val previous = keepAlive.ids
-                    if (keepAlive.replace(app.store, selection)) {
-                        (previous - keepAlive.ids).forEach { listAdapter?.refreshTabActions(it) }
-                        checkpointTabKeepAlive(ui)
-                    }
-                    updateTabMenuAvailability()
-                }
-            })
     }
 
     private fun canShowTabKeepAlive(tab: TabSessionState): Boolean {
-        val ui = _binding ?: return false
-        return !privateGroup && UserPreferences(ui.root.context).backgroundTabSleep &&
-            components.tabKeepAlive.canChoose(tab)
+        if (_binding == null) return false
+        return !privateGroup && tab.id != activeTaskTabId() && components.tabKeepAlive.canChoose(tab)
     }
 
     private fun canShowTabActions(tab: TabSessionState): Boolean =
@@ -481,8 +456,6 @@ class TabsTrayFragment : BrowserBottomSheet() {
                     listAdapter?.refreshTabActions(current.id)
                     updateTabMenuAvailability()
                     checkpointTabKeepAlive(ui)
-                    val feedback = if (enable) R.string.jian_tab_keep_alive_enabled else R.string.jian_tab_keep_alive_disabled
-                    Toast.makeText(ui.root.context, feedback, Toast.LENGTH_SHORT).show()
                 }
             }
             true

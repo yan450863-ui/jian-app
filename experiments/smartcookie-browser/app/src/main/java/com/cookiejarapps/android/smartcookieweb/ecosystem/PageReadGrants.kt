@@ -54,3 +54,16 @@ internal class PageReadGrants<Document : AutoCloseable>(private val now: () -> L
 
     companion object { const val TTL_MS = 60_000L }
 }
+
+/** Successful task operations renew an idle lease; an expired lease cannot be revived. */
+internal class TaskControlLease(private val now: () -> Long) {
+    var expires: Long = now() + IDLE_MS
+        private set
+    val remaining: Long get() = (expires - now()).coerceAtLeast(0)
+    fun renew(): Boolean {
+        if (remaining == 0L) return false
+        expires = now() + IDLE_MS
+        return true
+    }
+    companion object { const val IDLE_MS = 5 * 60_000L }
+}

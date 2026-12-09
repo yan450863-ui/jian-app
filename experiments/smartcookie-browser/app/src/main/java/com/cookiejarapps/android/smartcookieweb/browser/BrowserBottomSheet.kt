@@ -26,6 +26,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.R as MaterialResources
 
 abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
+    protected open val fullHeight: Boolean = false
+    protected open fun preferredHalfBodyHeight(): Int? = null
     protected open val isSheetPrivate: Boolean
         get() = (requireActivity() as BrowserActivity).isJianPrivateMode
 
@@ -44,8 +46,9 @@ abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
             behavior.skipCollapsed = true
             behavior.isDraggableOnNestedScroll = false
             behavior.saveFlags = BottomSheetBehavior.SAVE_NONE
-            behavior.state = savedInstanceState?.getInt(SHEET_STATE)
-                ?: BottomSheetBehavior.STATE_HALF_EXPANDED
+            behavior.state = if (fullHeight) BottomSheetBehavior.STATE_EXPANDED else
+                savedInstanceState?.getInt(SHEET_STATE) ?: BottomSheetBehavior.STATE_HALF_EXPANDED
+            behavior.isDraggable = !fullHeight
             window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
 
@@ -89,12 +92,13 @@ abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
         super.onStart()
         val sheet = dialog as BottomSheetDialog
         val container = sheet.findViewById<View>(MaterialResources.id.design_bottom_sheet) ?: return
-        container.setBackgroundResource(R.drawable.jian_navigation_sheet_surface)
+        container.setBackgroundResource(if (fullHeight) R.color.jian_browser_surface else R.drawable.jian_navigation_sheet_surface)
         container.layoutParams = container.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
         val insets = ViewCompat.getRootWindowInsets(requireActivity().window.decorView)
-        sheet.behavior.expandedOffset = insets?.getInsets(
+        sheet.behavior.expandedOffset = if (fullHeight) 0 else insets?.getInsets(
             WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
         )?.top ?: 0
+        if (fullHeight) sheet.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setSheetPrivate(isSheetPrivate)
         val host = container.parent as View
         if (viewportHost !== host) {
@@ -149,13 +153,22 @@ abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
             Rect().also(content::getWindowVisibleDisplayFrame).bottom
         }
         val visibleBottom = minOf(hostTop + host.height, windowBottom)
-        val halfTop = hostTop + (host.height * (1f - behavior.halfExpandedRatio)).toInt()
         val resize = content.findViewById<ImageButton>(R.id.jian_sheet_resize)
         val toolbar = content.findViewById<View>(R.id.toolbar_appbar)
         val extraResizeHeight = if (toolbar.findViewById<View>(R.id.jian_sheet_resize) === resize) 0 else resize.layoutParams.height
+        preferredHalfBodyHeight()?.let { bodyHeight ->
+            val wanted = toolbar.measuredHeight + extraResizeHeight + bodyHeight +
+                (hostTop + host.height - visibleBottom) + JianChromeStyle.dp(content.context, 2)
+            val ratio = (wanted.toFloat() / host.height.coerceAtLeast(1)).coerceIn(0.10f, 0.60f)
+            if (kotlin.math.abs(behavior.halfExpandedRatio - ratio) > 0.001f) {
+                behavior.halfExpandedRatio = ratio
+                host.requestLayout()
+            }
+        }
+        val halfTop = hostTop + (host.height * (1f - behavior.halfExpandedRatio)).toInt()
         val minimumHalfHeight = extraResizeHeight + toolbar.measuredHeight + minimumHalfBodyHeight()
         val halfFits = visibleBottom - halfTop >= minimumHalfHeight
-        resize.isVisible = halfFits
+        resize.isVisible = !fullHeight && halfFits
         if (restoreHalfAfterInput && insets?.isVisible(WindowInsetsCompat.Type.ime()) == false) {
             restoreHalfAfterInput = false
             if (expanded && halfFits) behavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED

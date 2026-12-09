@@ -77,7 +77,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
 
         override fun onPortDisconnected(port: Port) {
             scope.launch {
-                control?.takeIf { it.page.port === port }?.let { stopControl() }
+                control?.takeIf { it.page.port === port }?.invalidateSnapshot()
                 draining?.takeIf { it.page.port === port }?.let { completeDrain(it) }
             }
         }
@@ -101,7 +101,10 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         )
         scope.launch {
             store.flow().collect {
-                control?.takeUnless { isControlCurrent(it, store) }?.let { stopControl() }
+                control?.let { active ->
+                    if (!isControlCurrent(active, store)) stopControl()
+                    else if (!isCurrent(active.page, store)) active.invalidateSnapshot()
+                }
                 draining?.takeIf { onlyNewDocumentRemains(it.page, store) }?.let { completeDrain(it) }
             }
         }
@@ -135,14 +138,15 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         if (taskTab.value != null) return "BUSY" to null
         // Mozilla selects the first tab even when select is false. Leave home selected on a fresh install.
         if (store.state.selectedTabId == null) tabs.addTab("about:homepage", selectTab = true, startLoading = false)
-        val tab = createTab(url = url, contextId = BACKGROUND_CONTEXT + UUID.randomUUID())
+        // Task identity belongs to the tab, not Gecko's website-data container.
+        val tab = createTab(url = url, id = BACKGROUND_CONTEXT + UUID.randomUUID())
         val task = BackgroundOpen(uid, UUID.randomUUID().toString(), tab.id, origin, store)
         ownedTab = task
         mutableTaskTab.value = tab.id
         store.dispatch(TabListAction.AddTabAction(tab, select = false))
         if (blank) {
             task.job = scope.launch {
-                delay(PageReadGrants.TTL_MS)
+                delay(TaskControlLease.IDLE_MS)
                 if (ownedTab === task) closeOwnedTab(task)
             }
             return "LOADING" to task.token
@@ -173,12 +177,12 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
     }
 
     private fun startControl(uid: Int, token: String, page: PageReadDocument) {
-        val expires = SystemClock.elapsedRealtime() + PageReadGrants.TTL_MS
-        control = Control(uid, token, page, expires)
+        val active = Control(uid, token, page)
+        control = active
         mutableTaskTab.value = page.tabId
         scope.launch {
-            delay(PageReadGrants.TTL_MS)
-            if (control?.token == token) stopControl()
+            while (control === active && active.lease.remaining > 0) delay(active.lease.remaining)
+            if (control === active) stopControl()
         }
     }
 
@@ -218,11 +222,13 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         }
         val active = currentControl(uid, token, store) ?: return PageReadResult("PERMISSION")
         if (pending != null) return PageReadResult("BUSY")
+        if (!refreshDocument(active, store)) return PageReadResult("LOADING")
         active.invalidateSnapshot()
         val snapshot = UUID.randomUUID().toString()
         val data = request(active.page, JSONObject().put("op", "snapshot").put("snapshot", snapshot))
             ?: return PageReadResult("BUSY")
         if (currentControl(uid, token, store) !== active) return PageReadResult("PERMISSION")
+        if (!isCurrent(active.page, store)) return PageReadResult("LOADING")
         val text = data.readText() ?: return PageReadResult("INTERNAL")
         val targets = data.optJSONArray("targets") ?: return PageReadResult("INTERNAL")
         val rows = (0 until minOf(targets.length(), 24)).mapNotNull { index ->
@@ -234,6 +240,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         }
         active.snapshot = snapshot
         active.targets = rows.associateBy(PageTarget::id)
+        active.lease.renew()
         preview = TaskPreview(snapshot, text, System.currentTimeMillis())
         return PageReadResult("OK", text, snapshot, rows)
     }
@@ -241,22 +248,24 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
     suspend fun scroll(uid: Int, token: String, deltaY: Int, store: BrowserStore): String {
         val active = currentControl(uid, token, store) ?: return "PERMISSION"
         if (pending != null) return "BUSY"
+        if (!refreshDocument(active, store)) return "LOADING"
         active.invalidateSnapshot()
-        val timeLeft = active.expires - SystemClock.elapsedRealtime()
+        val timeLeft = active.lease.remaining
         if (timeLeft <= 0) return "PERMISSION"
         val data = mutate(active, JSONObject().put("op", "scroll").put("deltaY", deltaY)
             .put("expiresAt", System.currentTimeMillis() + minOf(750L, timeLeft))) ?: return "BUSY"
         if (currentControl(uid, token, store) !== active) return "PERMISSION"
-        return if (data.optBoolean("ok")) "OK" else "STALE"
+        return if (data.optBoolean("ok") && active.lease.renew()) "OK" else "STALE"
     }
 
     fun prepareClick(uid: Int, token: String, snapshot: String, target: String, store: BrowserStore): Pair<String, String?> {
         val active = currentControl(uid, token, store) ?: return "PERMISSION" to null
         if (pending != null) return "BUSY" to null
+        if (!isCurrent(active.page, store)) return "STALE" to null
         if (active.click?.let { it.claimed && SystemClock.elapsedRealtime() < it.expires } == true) return "BUSY" to null
         val row = active.targets[target]?.takeIf { active.snapshot == snapshot } ?: return "STALE" to null
         val click = ClickConsent(UUID.randomUUID().toString(), token, snapshot, row, readableOrigin(active.page.url).orEmpty(),
-            minOf(active.expires, SystemClock.elapsedRealtime() + 15_000L))
+            minOf(active.lease.expires, SystemClock.elapsedRealtime() + 60_000L))
         active.click = click
         return "OK" to click.grant
     }
@@ -264,7 +273,8 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
     fun peekClick(uid: Int, grant: String, store: BrowserStore): ClickConsent? {
         val active = control?.takeIf { it.uid == uid } ?: return null
         val click = active.click?.takeIf { it.grant == grant && !it.claimed } ?: return null
-        if (currentControl(uid, active.token, store) == null || SystemClock.elapsedRealtime() >= click.expires) return null
+        if (currentControl(uid, active.token, store) == null || !isCurrent(active.page, store) ||
+            SystemClock.elapsedRealtime() >= click.expires) return null
         return click
     }
 
@@ -279,14 +289,15 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
     suspend fun confirmClick(uid: Int, click: ClickConsent, store: BrowserStore): String {
         val active = currentControl(uid, click.session, store) ?: return "PERMISSION"
         if (pending != null) return "BUSY"
-        if (active.click !== click || !click.claimed || SystemClock.elapsedRealtime() >= click.expires) return "STALE"
+        if (active.click !== click || !click.claimed || !isCurrent(active.page, store) ||
+            SystemClock.elapsedRealtime() >= click.expires) return "STALE"
         val timeLeft = click.expires - SystemClock.elapsedRealtime()
         if (timeLeft <= 0) return "STALE"
         active.invalidateSnapshot()
         val result = mutate(active, JSONObject().put("op", "click").put("snapshot", click.snapshot)
             .put("target", click.target.id.toInt()).put("expiresAt", System.currentTimeMillis() + minOf(750L, timeLeft)))
             ?: return "UNKNOWN"
-        return if (result.optBoolean("ok")) "OK" else "STALE"
+        return if (result.optBoolean("ok") && active.lease.renew()) "OK" else "STALE"
     }
 
     fun revoke(uid: Int, token: String): String {
@@ -411,9 +422,23 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         return active
     }
 
-    private fun isControlCurrent(active: Control, store: BrowserStore): Boolean =
-        SystemClock.elapsedRealtime() < active.expires && canUseTaskTab(active.page.tabId, store.state.selectedTabId) &&
-            isCurrent(active.page, store)
+    private fun isControlCurrent(active: Control, store: BrowserStore): Boolean {
+        val tab = store.state.findTab(active.page.tabId) ?: return false
+        return active.lease.remaining > 0 && canUseTaskTab(tab.id, store.state.selectedTabId) &&
+            !tab.content.private && !tab.engineState.crashed && tab.engineState.engineSession === active.page.session &&
+            readableOrigin(tab.content.url) == active.origin
+    }
+
+    /** Navigation in the authorized tab keeps its lease, while all old document targets expire. */
+    private fun refreshDocument(active: Control, store: BrowserStore): Boolean {
+        if (isCurrent(active.page, store)) return true
+        val tab = store.state.findTab(active.page.tabId) ?: return false
+        val page = documentFor(tab, background = ownedTab?.tabId == tab.id) ?: return false
+        active.invalidateSnapshot()
+        active.page.close()
+        active.page = page
+        return true
+    }
 
     private suspend fun mutate(active: Control, command: JSONObject): JSONObject? {
         active.mustDrain = true
@@ -453,7 +478,9 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         fun matches(uid: Int, token: String) = this.uid == uid && this.token == token
     }
 
-    private class Control(val uid: Int, val token: String, val page: PageReadDocument, val expires: Long) {
+    private class Control(val uid: Int, val token: String, var page: PageReadDocument) {
+        val origin = readableOrigin(page.url)
+        val lease = TaskControlLease(SystemClock::elapsedRealtime)
         var snapshot: String? = null
         var targets = emptyMap<String, PageTarget>()
         var click: ClickConsent? = null
@@ -473,7 +500,8 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
 
         fun canRead(tab: TabSessionState, background: Boolean = false): Boolean {
             val content = tab.content
-            if (content.private || (if (background) !tab.isBackgroundTaskTab() else tab.contextId != null)) return false
+            if (content.private || (if (background) !tab.isBackgroundTaskTab()
+                    else tab.contextId != null || tab.isBackgroundTaskTab())) return false
             if (content.loading || content.isPdf ||
                 tab.readerState.active || tab.engineState.crashed || tab.engineState.engineSession == null ||
                 readableOrigin(content.url) == null
@@ -488,7 +516,8 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
 private const val BACKGROUND_CONTEXT = "sugardot-background-"
 internal const val BLANK_TASK_URL = "about:blank"
 
-internal fun TabSessionState.isBackgroundTaskTab(): Boolean = contextId?.startsWith(BACKGROUND_CONTEXT) == true
+internal fun TabSessionState.isBackgroundTaskTab(): Boolean =
+    id.startsWith(BACKGROUND_CONTEXT) || contextId?.startsWith(BACKGROUND_CONTEXT) == true
 
 internal fun backgroundOrigin(url: String): String? = readableOrigin(url)?.takeIf { it.startsWith("https://") }
 

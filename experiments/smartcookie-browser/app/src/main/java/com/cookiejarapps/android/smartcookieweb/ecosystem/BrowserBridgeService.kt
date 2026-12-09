@@ -37,7 +37,8 @@ class BrowserBridgeService : Service() {
                     putInt("protocolVersion", 2)
                     putInt("minPeerProtocol", 2)
                     putStringArray("capabilities", arrayOf(READ_CAPABILITY, "browser.snapshot", "browser.scroll", CLICK_CAPABILITY,
-                        BACKGROUND_CAPABILITY, "browser.consent.in_agent", "browser.background.blank"))
+                        BACKGROUND_CAPABILITY, "browser.consent.in_agent", "browser.background.blank",
+                        "browser.background.shared", "browser.control.renewable"))
                     putInt("maxBytes", EcosystemPageRead.MAX_BYTES)
                     putBoolean("enabled", enabled)
                     putString("authorizationState", when {

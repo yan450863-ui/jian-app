@@ -74,6 +74,9 @@ class PageReadPolicyTest {
         val token = requireNotNull(session)
         assertEquals("about:homepage", store.state.tabs.single { it.id == store.state.selectedTabId }.content.url)
         assertTrue(store.state.tabs.single { it.id == taskId }.isBackgroundTaskTab())
+        // Gecko's default context preserves ordinary website cookies and local storage.
+        assertNull(store.state.tabs.single { it.id == taskId }.contextId)
+        assertFalse(store.state.tabs.single { it.id == taskId }.content.private)
         val snapshot = reader.snapshot(400, token, store)
         assertEquals("OK", snapshot.status)
         assertEquals("", snapshot.text)
@@ -93,6 +96,25 @@ class PageReadPolicyTest {
         assertTrue(matchesReadDocument(url, url.substringBefore('#'), url))
         assertFalse(matchesReadDocument(url, "https://other.test/", url))
         assertFalse(matchesReadDocument(url, url, "https://example.test/read?part=2#heading"))
+    }
+
+    @Test fun successfulTaskActivityRenewsTheIdleLeaseWithoutRevivingExpiredAccess() {
+        var now = 0L
+        val lease = TaskControlLease { now }
+        now = 70_000L
+        assertTrue(lease.remaining > 0)
+        assertTrue(lease.renew())
+        now = TaskControlLease.IDLE_MS + 1
+        assertTrue(lease.remaining > 0)
+        now = lease.expires
+        assertFalse(lease.renew())
+        assertEquals(0L, lease.remaining)
+    }
+
+    @Test fun taskIdentityDoesNotRequireAnIsolatedWebsiteContext() {
+        assertTrue(createTab("https://example.test", id = "sugardot-background-task").isBackgroundTaskTab())
+        assertTrue(createTab("https://example.test", contextId = "sugardot-background-legacy").isBackgroundTaskTab())
+        assertFalse(createTab("https://example.test", id = "ordinary").isBackgroundTaskTab())
     }
 
     @Test fun onlyNonzeroBoundedScrollDistancesAreAccepted() {

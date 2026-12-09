@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 import mozilla.components.browser.state.selector.selectedTab
 
 class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecyclerListener, PathView.OnPathViewClickListener {
+    override val fullHeight = true
     override val isSheetPrivate: Boolean
         get() = when (val host = requireActivity()) {
             is BrowserActivity -> host.isJianPrivateMode
@@ -63,7 +64,8 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
     private var searchFolders: Map<BookmarkSiteItem, BookmarkFolderItem>? = null
     private var scrollBeforeSearch: Parcelable? = null
     private var searchStartedHalfExpanded = false
-    private val searching get() = _binding?.bookmarkSearchRow?.isVisible == true
+    private var searchActive = false
+    private val searching get() = searchActive
 
     private val sortType get() = BookmarkSortType.entries.getOrElse(UserPreferences(requireContext()).bookmarkSortType) {
         BookmarkSortType.MANUAL
@@ -95,7 +97,6 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
 
         binding.toolBar.setOnMenuItemClickListener {
             when (it.itemId) {
-                R.id.searchBookmarks -> openSearch()
                 R.id.sortBookmarks -> pickSort()
                 R.id.addBookmark -> addBookmark()
                 R.id.addFolder -> {
@@ -107,6 +108,9 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             true
         }
         binding.bookmarksEmptyAdd.setOnClickListener { addBookmark() }
+        binding.bookmarkSearchInput.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) openSearch()
+        }
         binding.bookmarkSearchInput.doAfterTextChanged { input ->
             binding.bookmarkSearchClear.visibility = if (input.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
             if (searching) refreshRows(keepScroll = false)
@@ -154,11 +158,12 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
     private fun openSearch() {
         val ui = binding
         if (searching || reorderTouch?.canReorder() != true) return
+        searchActive = true
         val layout = ui.recyclerView.layoutManager as LinearLayoutManager
         scrollBeforeSearch = layout.onSaveInstanceState()
         searchStartedHalfExpanded = expandSheetForInput()
         layout.stackFromEnd = false
-        ui.bookmarkSearchRow.isVisible = true
+        ui.bookmarkSearchClose.isVisible = true
         updateNavigation()
         refreshRows(keepScroll = false)
         ui.bookmarkSearchInput.requestFocus()
@@ -185,7 +190,8 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             pathAdapter.setPath(folderPath(destination))
         }
         hideSearchKeyboard()
-        ui.bookmarkSearchRow.isVisible = false
+        searchActive = false
+        ui.bookmarkSearchClose.isVisible = false
         ui.bookmarkSearchInput.clearFocus()
         ui.bookmarkSearchInput.text?.clear()
         val layout = ui.recyclerView.layoutManager as LinearLayoutManager
@@ -196,8 +202,8 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         if (reveal == null) {
             scrollBeforeSearch?.let(layout::onRestoreInstanceState)
             ui.toolBar.post {
-                if (_binding === ui && !searching && !ui.toolBar.isInTouchMode) {
-                    ui.toolBar.findViewById<View>(R.id.searchBookmarks)?.requestFocus()
+                if (_binding === ui && !searching && !ui.bookmarkSearchInput.isInTouchMode) {
+                    ui.toolBar.findViewById<View>(R.id.addBookmark)?.requestFocus()
                 }
             }
         } else {
@@ -274,8 +280,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         val context = requireContext()
         val ink = context.getColor(R.color.jian_browser_library_ink)
         val icon = if (atRoot) R.drawable.jian_chrome_down else R.drawable.jian_chrome_back
-        ui.toolBar.isVisible = !inSearch
-        ui.toolBar.title = getPath(currentFolder).title
+        ui.bookmarkFolderTitle.text = getPath(currentFolder).title
         ui.toolBar.navigationIcon = ContextCompat.getDrawable(context, icon)?.mutate()?.apply { setTint(ink) }
         ui.toolBar.setNavigationContentDescription(if (atRoot) R.string.jian_bookmarks_dismiss else R.string.jian_browser_back)
         ui.subBar.isVisible = !atRoot && !inSearch
@@ -351,7 +356,9 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         val layout = rows.layoutManager ?: return
         val scroll = if (keepScroll && rows.adapter != null) layout.onSaveInstanceState() else null
         val sort = sortType
-        val matches = if (searching) BookmarkSearch.find(root, ui.bookmarkSearchInput.text.toString()) else null
+        val matches = if (searching && !ui.bookmarkSearchInput.text.isNullOrBlank()) {
+            BookmarkSearch.find(root, ui.bookmarkSearchInput.text.toString())
+        } else null
         searchFolders = matches
         val items = (matches?.keys ?: currentFolder.itemList).toMutableList<BookmarkItem>()
         val paths = mutableMapOf<BookmarkFolderItem, String>()
@@ -569,6 +576,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         searchFolders = null
         scrollBeforeSearch = null
         searchStartedHalfExpanded = false
+        searchActive = false
         super.onDestroyView()
         if (::currentFolder.isInitialized && UserPreferences(requireContext()).bookmarkFolder) {
             UserPreferences(requireContext()).bookmarkFolderId = currentFolder.id

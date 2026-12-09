@@ -296,8 +296,8 @@ internal object MediaSnifferDialog {
                 }
             }
         }
-        fun playHls(url: String): Boolean {
-            val started = HlsPlaybackActivity.open(context, url)
+        fun playHls(url: String, item: MediaSniffer.Candidate): Boolean {
+            val started = HlsPlaybackActivity.open(context, url, item.referrerUrl)
             if (started) dialog.dismiss()
             return started
         }
@@ -344,7 +344,7 @@ internal object MediaSnifferDialog {
         }
         playResult = quickPlay@{ item ->
             val url = hlsPlaybackUrl(item) ?: return@quickPlay
-            runQuickAction(item, R.string.jian_hls_play_failed) { playHls(url) }
+            runQuickAction(item, R.string.jian_hls_play_failed) { playHls(url, item) }
         }
         downloadResult = quickDownload@{ item ->
             val hlsUrl = hlsQuickDownloadUrl(item)
@@ -423,7 +423,7 @@ internal object MediaSnifferDialog {
             }
             hlsPlaybackUrl(item)?.let { url ->
                 addAction(R.string.jian_sniffer_play_hls) {
-                    runCheckedAction(allowPieces = false, failure = R.string.jian_hls_play_failed) { playHls(url) }
+                    runCheckedAction(allowPieces = false, failure = R.string.jian_hls_play_failed) { playHls(url, item) }
                 }
             }
             if (canSave) addAction(R.string.jian_download_confirm_local) { runDownload(handoff = false) }

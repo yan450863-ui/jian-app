@@ -79,7 +79,7 @@
     <string name="jian_tab_duplicate">复制标签页</string>
     <string name="jian_tab_duplicate_failed">未能打开副本</string>
     <string name="jian_tab_keep_alive_enable">保持运行</string>
-    <string name="jian_tab_keep_alive_disable">取消保活</string>
+    <string name="jian_tab_keep_alive_disable">允许休眠</string>
     <string name="jian_tab_keep_alive_enabled">已开启此标签的保活</string>
     <string name="jian_tab_keep_alive_disabled">已取消此标签的保活</string>
     <string name="jian_tabs_keep_alive_save_failed">暂时无法保存标签，下次启动时可能丢失保活选择</string>

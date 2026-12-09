@@ -489,58 +489,39 @@ class JianBrowserChrome(
             openedEngine != null && page.engineState.engineSession === openedEngine && !page.engineState.crashed &&
                 !page.content.loading && !page.readerState.active && attachedPageController() === it
         }
-        fun buildRows(page: TabSessionState): List<ToolboxRow> {
-            val groups = webpageTools(page, externalAppAvailable, supportsPinning, savedCopy, scrollController(page))
-                .filter { it.enabled }.groupBy { toolboxGroup(it.key) }
-            return ToolboxGroup.entries.flatMap { group ->
-                val items = groups[group].orEmpty()
-                if (items.isEmpty()) emptyList() else listOf(ToolboxRow(group)) + items.map { ToolboxRow(group, it) }
-            }
+        fun buildRows(page: TabSessionState): List<JianToolPanel.Tool> {
+            val bottomActions = listOf("save-bookmark", "find", "web-playback", "media-sniffer", "share", "reload")
+            return webpageTools(page, externalAppAvailable, supportsPinning, savedCopy, scrollController(page))
+                .filter { it.enabled }
+                .sortedBy { bottomActions.indexOf(it.key).takeIf { index -> index >= 0 }?.plus(1) ?: 0 }
         }
         var rows = buildRows(tab)
         val toolboxAdapter = object : BaseAdapter() {
             override fun getCount() = rows.size
             override fun getItem(position: Int) = rows[position]
             override fun getItemId(position: Int) = position.toLong()
-            override fun areAllItemsEnabled() = false
-            override fun isEnabled(position: Int) = rows[position].tool != null
-            override fun getViewTypeCount() = 2
-            override fun getItemViewType(position: Int) = if (isEnabled(position)) 1 else 0
-
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val (group, tool) = getItem(position)
+                val tool = getItem(position)
                 val rowContext = parent.context
-                val groupInk = rowContext.getColor(group.tone.ink)
+                val groupInk = rowContext.getColor(toolboxTone(tool.key).ink)
                 val label = convertView as? TextView ?: TextView(rowContext).apply {
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     letterSpacing = 0f
-                    setPaddingRelative(JianChromeStyle.dp(rowContext, 20), JianChromeStyle.dp(rowContext, 6),
-                        JianChromeStyle.dp(rowContext, 20), JianChromeStyle.dp(rowContext, 6))
-                    if (tool == null) {
-                        ViewCompat.setAccessibilityHeading(this, true)
-                        textSize = 12f
-                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                        minHeight = JianChromeStyle.dp(rowContext, 32)
-                    } else {
-                        textSize = 15f
-                        minHeight = JianChromeStyle.dp(rowContext, 48)
-                        compoundDrawablePadding = JianChromeStyle.dp(rowContext, 12)
-                    }
+                    setPaddingRelative(JianChromeStyle.dp(rowContext, 16), JianChromeStyle.dp(rowContext, 6),
+                        JianChromeStyle.dp(rowContext, 16), JianChromeStyle.dp(rowContext, 6))
+                    textSize = 15f
+                    minHeight = JianChromeStyle.dp(rowContext, 48)
+                    compoundDrawablePadding = JianChromeStyle.dp(rowContext, 8)
                 }
                 label.tag = getItem(position)
-                if (tool == null) {
-                    label.setText(group.title)
-                    label.setTextColor(groupInk)
-                } else {
-                    label.text = tool.label
-                    label.setTextColor(rowContext.getColor(R.color.jian_browser_ink))
-                    val size = JianChromeStyle.dp(rowContext, 24)
-                    val icon = rowContext.getDrawable(tool.icon)?.mutate()?.apply {
-                        setTint(groupInk)
-                        setBounds(0, 0, size, size)
-                    }
-                    label.setCompoundDrawablesRelative(icon, null, null, null)
+                label.text = tool.label
+                label.setTextColor(rowContext.getColor(R.color.jian_browser_ink))
+                val size = JianChromeStyle.dp(rowContext, 24)
+                val icon = rowContext.getDrawable(tool.icon)?.mutate()?.apply {
+                    setTint(groupInk)
+                    setBounds(0, 0, size, size)
                 }
+                label.setCompoundDrawablesRelative(icon, null, null, null)
                 return label
             }
         }
@@ -573,9 +554,8 @@ class JianBrowserChrome(
             adapter = toolboxAdapter
             divider = null
             isVerticalScrollBarEnabled = true
+            isStackFromBottom = true
         }
-        content.addView(toolboxTitle(builder.context, dialog::dismiss),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         content.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         dialog.setView(content)
         if (tab.content.private) dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -591,7 +571,9 @@ class JianBrowserChrome(
             }
             if (touching || scrolling) return
             val next = buildRows(page)
-            if (rows.size == next.size && rows.indices.all { rows[it].matchesDisplay(next[it]) }) return
+            if (rows.size == next.size && rows.indices.all {
+                rows[it].key == next[it].key && rows[it].label == next[it].label && rows[it].icon == next[it].icon
+            }) return
             val firstPosition = list.firstVisiblePosition
             val selectedPosition = list.selectedItemPosition
             val top = list.getChildAt(0)?.top
@@ -613,14 +595,25 @@ class JianBrowserChrome(
         val visibleFrame = Rect()
         fun updateToolboxSize() {
             viewport.getWindowVisibleDisplayFrame(visibleFrame)
-            val width = minOf(visibleFrame.width().takeIf { it > 0 } ?: viewport.width,
-                viewport.width, JianChromeStyle.dp(context, 384))
+            val width = minOf((visibleFrame.width().takeIf { it > 0 } ?: viewport.width) - JianChromeStyle.dp(context, 16),
+                JianChromeStyle.dp(context, 224))
             val height = minOf(visibleFrame.height().takeIf { it > 0 } ?: viewport.height, viewport.height)
             if (height > 0) {
-                val cap = maxOf((height * 0.75f).roundToInt(), JianChromeStyle.dp(context, 160)).coerceAtMost(height)
+                val cap = maxOf((height * 0.62f).roundToInt(), JianChromeStyle.dp(context, 160)).coerceAtMost(height)
                 content.heightLimit = (cap - 2 * verticalInset).coerceAtLeast(1)
             }
             val window = dialog.window ?: return
+            val attributes = window.attributes
+            val gravity = Gravity.END or Gravity.BOTTOM
+            val sideInset = JianChromeStyle.dp(context, 8)
+            val bottomInset = context.resources.getDimensionPixelSize(R.dimen.browser_toolbar_height)
+            if (attributes.gravity != gravity || attributes.x != sideInset || attributes.y != bottomInset) {
+                window.attributes = attributes.apply {
+                    this.gravity = gravity
+                    x = sideInset
+                    y = bottomInset
+                }
+            }
             if (width > 0 && window.attributes.width != width) {
                 window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
             }
@@ -634,7 +627,7 @@ class JianBrowserChrome(
             list.removeCallbacks(finishTouch)
             if (toolbox?.dialog === dialog) toolbox = null
         }
-        dialog.window?.setGravity(Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
+        dialog.window?.setGravity(Gravity.END or Gravity.BOTTOM)
         updateToolboxSize()
         list.apply {
             setOnTouchListener { view, event ->
@@ -659,7 +652,7 @@ class JianBrowserChrome(
                 override fun onScroll(view: AbsListView, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) = Unit
             })
             setOnItemClickListener { _, view, _, _ ->
-                val shown = (view.tag as? ToolboxRow)?.tool ?: return@setOnItemClickListener
+                val shown = view.tag as? JianToolPanel.Tool ?: return@setOnItemClickListener
                 val current = livePage()
                 if (current == null) {
                     dialog.dismiss()
@@ -714,48 +707,16 @@ class JianBrowserChrome(
         }
     }
 
-    private fun toolboxTitle(context: Context, onClose: () -> Unit) = LinearLayout(context).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        val touchSize = JianChromeStyle.dp(context, 48)
-        setPaddingRelative(JianChromeStyle.dp(context, 20), 0, JianChromeStyle.dp(context, 8), 0)
-        val title = TextView(context).apply {
-            setText(R.string.jian_browser_toolbox)
-            setTextColor(context.getColor(R.color.jian_browser_ink))
-            textSize = 18f
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            ViewCompat.setAccessibilityHeading(this, true)
-        }
-        addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val close = JianChromeStyle.icon(context, Icons.drawable.mozac_ic_cross_24,
-            context.getString(R.string.jian_browser_close_tools), click = onClose)
-        addView(close, LinearLayout.LayoutParams(touchSize, touchSize))
-    }
-
     private fun canOpenInApp(url: String) = context.components.appLinksUseCases.appLinkRedirect(url).hasExternalApp()
 
-    private fun toolboxGroup(key: String) = when (key) {
-        "web-playback", "media-sniffer" -> ToolboxGroup.Media
-        "save-bookmark", "quick-access", "save-offline", "pdf" -> ToolboxGroup.Save
-        "share", "copy-clean-link", "home", "install-website", "external", "print" -> ToolboxGroup.Share
-        else -> ToolboxGroup.Page
-    }
-
-    private enum class ToolboxGroup(val title: Int, val tone: JianChromeStyle.Tone) {
-        Page(R.string.jian_toolbox_page, JianChromeStyle.Tone.Reading),
-        Media(R.string.jian_toolbox_media, JianChromeStyle.Tone.Download),
-        Save(R.string.jian_toolbox_save, JianChromeStyle.Tone.Library),
-        Share(R.string.jian_toolbox_share, JianChromeStyle.Tone.System),
+    private fun toolboxTone(key: String) = when (key) {
+        "web-playback", "media-sniffer" -> JianChromeStyle.Tone.Download
+        "save-bookmark", "quick-access", "save-offline", "pdf" -> JianChromeStyle.Tone.Library
+        "share", "copy-clean-link", "home", "install-website", "external", "print" -> JianChromeStyle.Tone.System
+        else -> JianChromeStyle.Tone.Reading
     }
 
     private data class OpenToolbox(val dialog: AlertDialog, val refresh: () -> Unit)
-
-    private data class ToolboxRow(val group: ToolboxGroup, val tool: JianToolPanel.Tool? = null) {
-        val key get() = tool?.key ?: "group-${group.name}"
-
-        fun matchesDisplay(other: ToolboxRow) = key == other.key && tool?.label == other.tool?.label && tool?.icon == other.tool?.icon
-    }
 
     private fun openAdPanel() {
         val tab = currentSession as? TabSessionState ?: return

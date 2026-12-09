@@ -231,7 +231,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                     .sortedWith(compareByDescending<DownloadState> { it.createdTime }.thenBy { it.id })
                     .map {
                         DownloadRow(it.id, it.fileName, it.currentBytesCopied, it.contentLength, it.status,
-                            it.isHttpTransfer(), source = sources[it.id])
+                            it.isHttpTransfer(), source = sources[it.id], failure = DownloadFailures.get(this@JianDownloadsActivity).reason(it))
                     }
             }.distinctUntilChanged()
             combine(queue, pendingRequests, searchState, renamingIds) { downloads, pending, search, renaming ->
@@ -576,7 +576,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                 Status.DOWNLOADING -> R.string.jian_downloads_active
                 Status.PAUSED -> R.string.jian_downloads_paused
                 Status.CANCELLED -> R.string.jian_downloads_cancelled
-                Status.FAILED -> R.string.jian_downloads_failed
+                Status.FAILED -> row.failure?.label ?: R.string.jian_downloads_failed
                 Status.COMPLETED -> R.string.jian_downloads_completed
             })
             val total = row.total?.takeIf { it > 0 }
@@ -652,7 +652,8 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     private data class DownloadSearch(val active: Boolean = false, val query: String = "")
     private data class SectionRow(val section: QueueSection) : QueueRow
     private data class DownloadRow(val id: String, val name: String?, val bytes: Long, val total: Long?, val status: Status,
-        val http: Boolean, val source: String?, val requested: RequestKind? = null, val renaming: Boolean = false) : QueueRow
+        val http: Boolean, val source: String?, val requested: RequestKind? = null, val renaming: Boolean = false,
+        val failure: DownloadFailureReason? = null) : QueueRow
     private object ProgressChanged
 
     companion object {

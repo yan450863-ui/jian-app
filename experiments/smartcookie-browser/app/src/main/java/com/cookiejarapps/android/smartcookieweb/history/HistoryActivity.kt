@@ -4,19 +4,18 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.os.Parcelable
-import android.view.Menu
-import android.view.MenuItem
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SearchView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.databinding.ActivityHistoryBinding
@@ -32,7 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mozilla.components.concept.storage.VisitInfo
 
-class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
+class HistoryActivity : AppCompatActivity() {
     private lateinit var binding: ActivityHistoryBinding
     private lateinit var rows: HistoryItemRecyclerViewAdapter
     private var history: List<VisitInfo>? = null
@@ -41,6 +40,7 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
     private var unfilteredScroll: Parcelable? = null
     private var searchJob: Job? = null
     private val removing = mutableSetOf<Pair<String, Long>>()
+    private var reloadAfterCleanup = false
 
     private fun openSelected(url: String, newTab: Boolean = false, privateMode: Boolean = false) {
         if (isFinishing) return
@@ -54,14 +54,30 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
         binding = ActivityHistoryBinding.inflate(layoutInflater)
         setContentView(binding.root)
         query = HistorySearchQuery(savedInstanceState?.getString(SEARCH_QUERY).orEmpty())
-        supportActionBar?.apply {
-            setDisplayHomeAsUpEnabled(true)
-            setBackgroundDrawable(ColorDrawable(getColor(R.color.jian_browser_library_fill)))
-            elevation = 0f
+        binding.historyBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        binding.historyClean.setOnClickListener {
+            reloadAfterCleanup = true
+            SettingsActivity.open(this, SettingsActivity.Section.Cleanup)
+        }
+        binding.historySearch.setText(query.text)
+        binding.historySearchClear.visibility = if (query.text.isEmpty()) View.INVISIBLE else View.VISIBLE
+        binding.historySearch.doAfterTextChanged {
+            binding.historySearchClear.visibility = if (it.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+            onSearchTextChanged(it?.toString())
+        }
+        binding.historySearchClear.setOnClickListener { binding.historySearch.text?.clear() }
+        binding.historySearch.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_DONE) false else {
+                getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(binding.historySearch.windowToken, 0)
+                binding.historySearch.clearFocus()
+                true
+            }
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                WindowInsetsCompat.Type.ime())
             view.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = true
             WindowInsetsCompat.CONSUMED
@@ -93,7 +109,10 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
 
     override fun onResume() {
         super.onResume()
-        renderHistory()
+        if (reloadAfterCleanup) {
+            reloadAfterCleanup = false
+            loadHistory()
+        } else renderHistory()
     }
 
     private fun renderHistory() {
@@ -181,23 +200,7 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
         }
     }
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.search_menu, menu)
-        val searchItem = menu.findItem(R.id.search)
-        searchItem.iconTintList = ColorStateList.valueOf(getColor(R.color.jian_browser_library_ink))
-        val searchView = searchItem.actionView as SearchView
-        searchView.queryHint = getString(R.string.jian_history_search)
-        searchView.setOnQueryTextListener(this)
-        val savedQuery = query.text
-        if (savedQuery.isNotEmpty()) {
-            searchItem.expandActionView()
-            searchView.setQuery(savedQuery, false)
-            searchView.clearFocus()
-        }
-        return true
-    }
-
-    override fun onQueryTextChange(query: String?): Boolean {
+    private fun onSearchTextChanged(query: String?) {
         val text = query.orEmpty()
         if (this.query.text != text) {
             val filter = HistorySearchQuery(text)
@@ -207,20 +210,11 @@ class HistoryActivity : AppCompatActivity(), SearchView.OnQueryTextListener {
             this.query = filter
             renderHistory()
         }
-        return true
     }
-
-    override fun onQueryTextSubmit(query: String?): Boolean = false
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(SEARCH_QUERY, query.text)
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId != android.R.id.home) return super.onOptionsItemSelected(item)
-        onBackPressedDispatcher.onBackPressed()
-        return true
     }
 
     companion object {

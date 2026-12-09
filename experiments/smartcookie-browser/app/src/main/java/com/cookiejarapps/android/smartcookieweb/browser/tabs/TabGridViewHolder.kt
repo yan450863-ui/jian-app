@@ -33,6 +33,7 @@ class TabGridViewHolder(
 
     private val thumbnailView: TabThumbnailView = itemView.findViewById(R.id.mozac_browser_tabstray_thumbnail)
     private val card: MaterialCardView = itemView.findViewById(R.id.jian_tab_grid_card)
+    internal var keepAlive = false
 
     override var tab: TabSessionState? = null
 
@@ -82,8 +83,12 @@ class TabGridViewHolder(
         val isPrivate = tab?.content?.private == true
         itemView.isSelected = showAsSelected
         styleTabEntry(tabBackground, titleView, closeView, isPrivate, showAsSelected)
-        card.strokeColor = card.context.getColor(if (showAsSelected) tabGroupInk(isPrivate) else R.color.jian_browser_menu_divider)
-        card.strokeWidth = (if (showAsSelected) 2 else 1).dpToPx(card.resources.displayMetrics)
+        card.strokeColor = card.context.getColor(when {
+            keepAlive && !isPrivate -> R.color.jian_tab_keep_alive_outline
+            showAsSelected -> tabGroupInk(isPrivate)
+            else -> R.color.jian_browser_menu_divider
+        })
+        card.strokeWidth = (if (showAsSelected || keepAlive && !isPrivate) 2 else 1).dpToPx(card.resources.displayMetrics)
     }
 
     companion object {

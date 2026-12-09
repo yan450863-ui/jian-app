@@ -34,6 +34,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadFailures
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadFailureReason
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadHttpException
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadIncompleteException
+import com.cookiejarapps.android.smartcookieweb.downloads.DownloadStorageException
+import com.cookiejarapps.android.smartcookieweb.downloads.downloadFailureReason
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -543,9 +549,12 @@ abstract class JianFetchDownloadService : Service() {
                 val part = HttpDownloadPart(context, task.state)
                 part.exclusive { performHttpDownload(task, part) }
             } else performDownload(task)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             synchronized(context) {
-                if (task.status == DOWNLOADING && !task.pauseRequested) setDownloadJobStatus(task, FAILED)
+                if (task.status == DOWNLOADING && !task.pauseRequested) {
+                    DownloadFailures.get(context).remember(task.state, downloadFailureReason(error, task.publishing))
+                    setDownloadJobStatus(task, FAILED)
+                }
             }
         } finally {
             synchronized(context) {
@@ -727,7 +736,7 @@ abstract class JianFetchDownloadService : Service() {
             } else {
                 candidate.close()
                 if (candidate.status != 206 && candidate.status != 416 && candidate.status !in 300..399) {
-                    throw IOException("Download server returned ${candidate.status}")
+                    throw DownloadHttpException(candidate.status)
                 }
             }
         }
@@ -737,7 +746,8 @@ abstract class JianFetchDownloadService : Service() {
             synchronized(context) { task.activeResponse = selected }
             if (!canWrite(task)) return
             if (acceptedOffset == 0L && (selected.status != 200 || CONTENT_RANGE in selected.headers)) {
-                throw IOException("Download server did not return a full response")
+                if (selected.status != 200) throw DownloadHttpException(selected.status)
+                throw DownloadIncompleteException()
             }
             selected.body.useStream { input ->
                 val resolved = start.copy(contentLength = null, response = null).withResponse(
@@ -747,8 +757,12 @@ abstract class JianFetchDownloadService : Service() {
                     task.state = resolved.copy(status = task.status, contentLength = total)
                 }
                 if (!canWrite(task)) return@useStream
-                if (acceptedOffset == 0L) part.begin(ResumePolicy.checkpoint(selected))
-                RandomAccessFile(part.data, "rw").use { output ->
+                if (acceptedOffset == 0L) try {
+                    part.begin(ResumePolicy.checkpoint(selected))
+                } catch (error: IOException) { throw DownloadStorageException(error) }
+                val staging = try { RandomAccessFile(part.data, "rw") }
+                    catch (error: IOException) { throw DownloadStorageException(error) }
+                staging.use { output ->
                     if (output.length() != acceptedOffset) throw IOException("Download staging length changed")
                     output.seek(acceptedOffset)
                     var copied = acceptedOffset
@@ -760,7 +774,8 @@ abstract class JianFetchDownloadService : Service() {
                             val count = input.read(buffer)
                             if (count < 0 || !canWrite(task)) break
                             if (total != null && count.toLong() > total - copied) throw IOException("Download body is too long")
-                            output.write(buffer, 0, count)
+                            try { output.write(buffer, 0, count) }
+                            catch (error: IOException) { throw DownloadStorageException(error) }
                             copied += count
                             val now = android.os.SystemClock.elapsedRealtime()
                             if (now - lastReport >= PROGRESS_UPDATE_INTERVAL) {
@@ -773,7 +788,7 @@ abstract class JianFetchDownloadService : Service() {
                         updateHttpProgress(task, copied, total)
                     }
                     if (!canWrite(task)) return@useStream
-                    if (total != null && copied != total) throw IOException("Download body ended early")
+                    if (total != null && copied != total) throw DownloadIncompleteException()
                 }
             }
         } finally {
@@ -872,6 +887,7 @@ abstract class JianFetchDownloadService : Service() {
             getDownloadJobStatus(download) == DOWNLOADING &&
                 download.currentBytesCopied < (download.state.contentLength ?: 0)
         ) {
+            DownloadFailures.get(context).remember(download.state, DownloadFailureReason.Incomplete)
             setDownloadJobStatus(download, FAILED)
             logger.error("verifyDownload for ${download.state.id} FAILED")
         } else if (getDownloadJobStatus(download) == DOWNLOADING) {
@@ -1060,6 +1076,7 @@ abstract class JianFetchDownloadService : Service() {
     }
 
     private fun failDownload(currentDownloadJobState: DownloadJobState, response: Response) {
+        DownloadFailures.get(context).remember(currentDownloadJobState.state, downloadFailureReason(DownloadHttpException(response.status)))
         response.close()
         // We experienced a problem trying to fetch the file, send a failure notification
         currentDownloadJobState.currentBytesCopied = 0
@@ -1091,6 +1108,7 @@ abstract class JianFetchDownloadService : Service() {
                     directoryPath = currentDownloadJobState.state.directoryPath,
                 )
             if (!deleted) {
+                DownloadFailures.get(context).remember(currentDownloadJobState.state, DownloadFailureReason.Storage)
                 response.close()
                 currentDownloadJobState.state = currentDownloadJobState.state.copy(response = null)
                 setDownloadJobStatus(currentDownloadJobState, FAILED)

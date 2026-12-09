@@ -2,6 +2,7 @@ package com.cookiejarapps.android.smartcookieweb.browser.tabs
 
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.View
 import android.widget.ImageView
@@ -17,6 +18,7 @@ import mozilla.components.browser.tabstray.TabsTrayStyling
 class TabListViewHolder(
         itemView: View
 ) : TabViewHolder(itemView) {
+    internal var keepAlive = false
     @VisibleForTesting
     internal val iconView: ImageView? = itemView.findViewById(R.id.mozac_browser_tabstray_icon)
     @VisibleForTesting
@@ -73,7 +75,7 @@ class TabListViewHolder(
 
     override fun updateSelectedTabIndicator(showAsSelected: Boolean) {
         itemView.isSelected = showAsSelected
-        styleTabEntry(itemView, titleView, closeView, tab?.content?.private == true, showAsSelected)
+        styleTabEntry(itemView, titleView, closeView, tab?.content?.private == true, showAsSelected, keepAlive)
     }
 }
 
@@ -111,9 +113,18 @@ internal fun View.bindTabDetail(siteName: String?, task: Boolean, suspended: Boo
         ?.let { findViewById<AppCompatImageButton>(R.id.mozac_browser_tabstray_close).labelForTab(it) }
 }
 
-internal fun styleTabEntry(background: View, title: TextView, close: AppCompatImageButton, isPrivate: Boolean, selected: Boolean) {
+internal fun styleTabEntry(background: View, title: TextView, close: AppCompatImageButton, isPrivate: Boolean,
+    selected: Boolean, keepAlive: Boolean = false) {
     val context = background.context
-    background.setBackgroundColor(context.getColor(if (selected) tabGroupFill(isPrivate) else R.color.jian_browser_surface))
+    val fill = context.getColor(if (selected) tabGroupFill(isPrivate) else R.color.jian_browser_surface)
+    if (keepAlive && !isPrivate) {
+        background.background = GradientDrawable().apply {
+            setColor(fill)
+            setStroke((2 * background.resources.displayMetrics.density).toInt().coerceAtLeast(1),
+                context.getColor(R.color.jian_tab_keep_alive_outline))
+            cornerRadius = 8 * background.resources.displayMetrics.density
+        }
+    } else background.setBackgroundColor(fill)
     title.setTextColor(context.getColor(if (selected) tabGroupInk(isPrivate) else R.color.jian_browser_ink))
     title.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
     close.imageTintList = ColorStateList.valueOf(context.getColor(tabGroupInk(isPrivate)))

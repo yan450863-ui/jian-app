@@ -34,10 +34,6 @@
         android:title="@string/jian_tabs_sort"
         app:showAsAction="never" />
     <item
-        android:id="@+id/keepAliveTabs"
-        android:title="@string/jian_tabs_keep_alive"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/recentlyClosedTabs"
         android:title="@string/jian_tabs_recent"
         app:showAsAction="never" />

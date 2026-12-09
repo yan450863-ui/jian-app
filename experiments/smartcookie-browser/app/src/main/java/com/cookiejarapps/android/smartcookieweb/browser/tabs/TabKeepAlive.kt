@@ -1,5 +1,7 @@
 package com.cookiejarapps.android.smartcookieweb.browser.tabs
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import mozilla.components.browser.state.action.BrowserAction
 import mozilla.components.browser.state.action.RestoreCompleteAction
 import mozilla.components.browser.state.action.TabListAction
@@ -12,9 +14,9 @@ internal class TabKeepAlive(
     private val read: () -> Set<String> = { emptySet() },
     private val write: (Set<String>) -> Unit = {},
 ) : Middleware<BrowserState, BrowserAction> {
-    @Volatile
-    var ids: Set<String> = emptySet()
-        private set
+    private val protectedIds = MutableStateFlow<Set<String>>(emptySet())
+    val changes = protectedIds.asStateFlow()
+    val ids: Set<String> get() = protectedIds.value
 
     fun replace(store: Store<BrowserState, BrowserAction>, selection: Set<String>): Boolean = synchronized(store) {
         if (!store.state.restoreComplete) return@synchronized false
@@ -34,7 +36,7 @@ internal class TabKeepAlive(
         if (action == RestoreCompleteAction && !store.state.restoreComplete) {
             val saved = read()
             val restored = retainOpenTabs(store.state.tabs, saved)
-            ids = restored
+            protectedIds.value = restored
             if (restored != saved) write(restored)
         }
         next(action)
@@ -54,8 +56,8 @@ internal class TabKeepAlive(
 
     private fun update(selection: Set<String>): Boolean {
         if (ids == selection) return false
-        ids = selection
         write(selection)
+        protectedIds.value = selection
         return true
     }
 

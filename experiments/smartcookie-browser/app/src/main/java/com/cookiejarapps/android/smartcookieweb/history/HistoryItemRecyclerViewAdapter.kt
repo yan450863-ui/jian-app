@@ -59,7 +59,7 @@ internal class HistoryItemRecyclerViewAdapter(
         val title = visit.displayTitle()
         with(holder.binding) {
             historyTitle.text = title
-            historyUrl.text = visit.url
+            historyUrl.text = visit.url.tryGetHostFromUrl()?.takeIf { it.isNotBlank() } ?: visit.url
             timeFormat.timeZone = TimeZone.getTimeZone(row.zone)
             historyTime.text = timeFormat.format(Date(visit.visitTime))
             val menuName = root.context.getString(R.string.jian_history_more, title)

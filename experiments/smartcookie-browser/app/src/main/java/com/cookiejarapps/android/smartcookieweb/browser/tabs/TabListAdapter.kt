@@ -28,6 +28,7 @@ internal class TabListAdapter(
     private var selectedTabId: String? = null
     private var taskTabId: String? = null
     private var suspendedTabIds: Set<String> = emptySet()
+    private var keepAliveTabIds: Set<String> = emptySet()
     private var query = TabSearchQuery("")
     private var homeTitle = ""
     private var privateGroup = false
@@ -53,6 +54,12 @@ internal class TabListAdapter(
     fun setSuspendedTabs(ids: Set<String>) {
         if (suspendedTabIds == ids) return
         suspendedTabIds = ids
+        render()
+    }
+
+    fun setKeepAliveTabs(ids: Set<String>) {
+        if (keepAliveTabIds == ids) return
+        keepAliveTabIds = ids
         render()
     }
 
@@ -83,8 +90,15 @@ internal class TabListAdapter(
 
     override fun onBindViewHolder(holder: TabViewHolder, position: Int) {
         val row = getItem(position)
+        when (holder) {
+            is TabListViewHolder -> holder.keepAlive = row.keepAlive
+            is TabGridViewHolder -> holder.keepAlive = row.keepAlive
+        }
         holder.bind(row.tab, row.selected, styling, delegate)
         holder.itemView.bindTabDetail(row.site, row.task, row.suspended)
+        ViewCompat.setStateDescription(holder.itemView, if (row.keepAlive) {
+            holder.itemView.context.getString(R.string.jian_tab_keep_alive_enable)
+        } else null)
         holder.itemView.bindTabActions(row.tab)
     }
 
@@ -142,7 +156,8 @@ internal class TabListAdapter(
         val visible = tabs.filter(::matchesCurrentFilter)
         val sites = tabSiteLabels(visible)
         val rows = visible.map { tab ->
-            Row(tab, tab.id == selectedTabId, sites[tab.id], tab.id == taskTabId, !tab.content.private && tab.id in suspendedTabIds)
+            Row(tab, tab.id == selectedTabId, sites[tab.id], tab.id == taskTabId,
+                !tab.content.private && tab.id in suspendedTabIds, !tab.content.private && tab.id in keepAliveTabIds)
         }
         val previous = submittedRows
         if (previous != null && previous.size == rows.size && rows.indices.all { index ->
@@ -157,7 +172,8 @@ internal class TabListAdapter(
         submitList(rows) { onVisibleCountChanged(rows.size) }
     }
 
-    data class Row(val tab: TabSessionState, val selected: Boolean, val site: String?, val task: Boolean, val suspended: Boolean)
+    data class Row(val tab: TabSessionState, val selected: Boolean, val site: String?, val task: Boolean,
+        val suspended: Boolean, val keepAlive: Boolean)
 
     private object SelectionChanged
     private object ActionsChanged
@@ -175,7 +191,8 @@ internal class TabListAdapter(
             val old = oldItem.tab.content
             val new = newItem.tab.content
             return old.title == new.title && old.url == new.url && old.icon === new.icon && oldItem.site == newItem.site &&
-                oldItem.task == newItem.task && oldItem.suspended == newItem.suspended && oldItem.tab.contextId == newItem.tab.contextId
+                oldItem.task == newItem.task && oldItem.suspended == newItem.suspended &&
+                oldItem.keepAlive == newItem.keepAlive && oldItem.tab.contextId == newItem.tab.contextId
         }
     }
 }
