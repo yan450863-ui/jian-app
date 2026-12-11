@@ -82,7 +82,11 @@ android {
         abi {
             enable true
             reset()
-            include 'arm64-v8a', 'x86_64'
+            if (useEcosystemSigning) {
+                include 'arm64-v8a'
+            } else {
+                include 'arm64-v8a', 'x86_64'
+            }
             universalApk false
         }
     }
