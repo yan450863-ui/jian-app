@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 
 final class AppUpdateFeed {
+    static final String RELEASES_URL = "https://github.com/yan450863-ui/jian-app/releases?q=app-v";
     static final String URL = "https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/app.json";
     static final String API_URL = "https://api.github.com/repos/yan450863-ui/jian-app/contents/updates/app.json?ref=main";
     private static final String RELEASE = "https://github.com/yan450863-ui/jian-app/releases/download/";

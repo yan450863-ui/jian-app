@@ -38,6 +38,8 @@
   <activity android:name="cn.jianapp.AppUpdateActivity" android:exported="false" android:configChanges="orientation|screenSize" />
   <activity android:name="cn.jianapp.WirelessAdbActivity" android:exported="false" />
   <activity android:name="cn.jianapp.ModuleManagerActivity" android:exported="false" android:configChanges="orientation|screenSize" />
+  <provider android:name="cn.jianapp.PersonalModuleProvider" android:authorities="${applicationId}.webmodules" android:exported="true" android:permission="cn.jianapp.permission.USE_CAPABILITIES" />
+  <activity android:name="cn.jianapp.PersonalModuleRunActivity" android:exported="false" android:process=":module_web" />
   <activity android:name="cn.jianapp.PersonalModulesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
   <activity android:name="cn.jianapp.CloudShareActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
   <activity android:name="com.simpleplayer.app.PlayerActivity" android:exported="false" android:theme="@style/Theme.SimplePlayback" />

@@ -54,6 +54,11 @@ public final class HomeActivity extends Activity {
         super.onPause();
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) AppUpdatePrompt.check(this);
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("scroll", scroll == null ? position : scroll.getScrollY());
         if (sessionOrder != null) {
