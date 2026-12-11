@@ -1,12 +1,14 @@
-# 简浏览器 2.23 | Jian Browser 2.23
+# 简浏览器 2.24 | Jian Browser 2.24
 
 一款基于 GeckoView 的 Android 浏览器：搜索和浏览网页、翻译与查找页面内容、管理书签和下载，也能从媒体嗅探打开 M3U8 独立播放器。简浏览器可独立使用；支持的下载任务可交给简应用。
 
 An Android browser built on GeckoView for web browsing, page translation and search, bookmarks, downloads, and M3U8 playback. It works independently and can hand supported downloads off to Jian App.
 
-**Android 8.0+ · versionCode 48**
+**Android 8.0+ · ARM64 · versionCode 49**
 
-[ARM64 手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.23/jian-browser-2.23-arm64.apk) · [x86_64 模拟器 APK / Emulator APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.23/jian-browser-2.23-x86_64.apk) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.23/SHA256.txt) · [发行说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.23) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
+自 2.24 起仅发行 ARM64 手机版本，历史 x86_64 包保留在旧版发行中。Public releases from 2.24 target ARM64 phones only; historical x86_64 packages remain in older releases.
+
+[ARM64 手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.24/jian-browser-2.24-arm64.apk) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.24/SHA256.txt) · [发行说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.24) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
 
 ## 看图了解常用场景 / Common tasks at a glance
 
@@ -56,9 +58,9 @@ An Android browser built on GeckoView for web browsing, page translation and sea
 
 ## 安装与升级 / Install and update
 
-2.23 沿用 SugarDot 2.7.0 发行证书，可覆盖同签名的 2.19 至 2.22。不同证书的历史包不能原位升级；切换前请备份可导出的数据。安装包和校验值见上方链接。
+2.24 沿用 SugarDot 2.7.0 发行证书，可覆盖同签名的 2.19 至 2.23。不同证书的历史包不能原位升级；切换前请备份可导出的数据。安装包和校验值见上方链接。
 
-Version 2.23 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19–2.22 builds in place. Differently signed builds cannot be upgraded in place. Back up exportable data before switching; download links and checksums are above.
+Version 2.24 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19–2.23 builds in place. Differently signed builds cannot be upgraded in place. Back up exportable data before switching; download links and checksums are above.
 
 ### 配套应用 / Companion apps
 
