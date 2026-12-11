@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "versionCode": 43,
-  "versionName": "1.7.8",
-  "tag": "app-v1.7.8",
-  "notes": "修复外部文件移动授权及删除结果核验，新增系统音视频直接播放入口。沿用现有签名；播放器需启用原 ZIP 模块。完整 APK，无增量补丁。",
+  "versionCode": 44,
+  "versionName": "1.7.9",
+  "tag": "app-v1.7.9",
+  "notes": "新增网页模块运行台，接收兼容 SugarDot 生成的离线小程序，支持更新、恢复和移除；首页自动检查 GitHub 并提示新版，设置提供 GitHub 地址。沿用固定签名；网页模块需 Android9+，完整 APK。",
   "apk": {
-    "size": 14299196,
-    "sha256": "2744aac9aa0fea24cdc1440bf5949729d25ae5ce6ae1d877d2f493a87a875ed9"
+    "size": 14293393,
+    "sha256": "6f232922ede1808e800005dfb1e88aa6cde2a94442e1dd72a67373c4f391f934"
   },
   "patches": []
 }

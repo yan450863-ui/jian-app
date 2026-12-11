@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.jackwener.dsh.linux.standalone">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
+    <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
+    <queries><package android:name="cn.jianapp.offline" /><provider android:authorities="cn.jianapp.offline.webmodules" /></queries>
+    <application android:label="模块联通测试夹具" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:allowBackup="false">
+        <activity android:name="cn.jianapp.moduleprobe.ProbeActivity" android:exported="true" android:permission="cn.jianapp.permission.USE_CAPABILITIES" />
+    </application>
+</manifest>

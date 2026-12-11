@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class AppUpdateActivity extends Activity {
+    static final String CHECK_ON_OPEN = "cn.jianapp.UPDATE_CHECK";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TextView state, notes, check, download, full, install;
     private AppUpdateFeed available;
@@ -50,6 +51,8 @@ public final class AppUpdateActivity extends Activity {
         ToolUi.add(this, page, download, 12);
         ToolUi.add(this, page, full, 8);
         ToolUi.add(this, page, install, 12);
+        TextView github = ToolUi.button(this, "GitHub 更新地址", () -> AppUpdatePrompt.openGitHub(this, available));
+        ToolUi.add(this, page, github, 12);
         if (saved != null) {
             pendingPermission = saved.getBoolean("permission");
             String path = saved.getString("apk");
@@ -60,6 +63,7 @@ public final class AppUpdateActivity extends Activity {
             }
         }
         controls();
+        if (saved == null && getIntent().getBooleanExtra(CHECK_ON_OPEN, false)) check();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
