@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="jian_update_github">GitHub 更新</string>
     <string name="jian_update_check">检查更新</string>
     <string name="jian_update_checking">正在检查 GitHub…</string>
     <string name="jian_update_latest">当前已是最新版本</string>

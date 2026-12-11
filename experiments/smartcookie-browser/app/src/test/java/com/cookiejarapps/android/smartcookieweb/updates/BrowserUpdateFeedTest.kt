@@ -32,4 +32,16 @@ class BrowserUpdateFeedTest {
             manifest.replace("146838925", "1000000000"),
         )) assertThrows(IOException::class.java) { BrowserUpdateFeed.parse(invalid) }
     }
+
+    @Test fun arm64OnlyReleaseDoesNotOfferAnUnsupportedPackage() {
+        val feed = BrowserUpdateFeed.parse(manifest.replace(",\"x86_64\":$asset", ""))
+        assertNull(feed.assetFor(listOf("x86_64")))
+        assertEquals("https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.18/jian-browser-2.18-arm64.apk",
+            feed.assetFor(listOf("arm64-v8a"))?.url)
+    }
+
+    @Test fun releasePageAlwaysBelongsToTheBrowserVersion() {
+        val feed = BrowserUpdateFeed.parse(manifest)
+        assertEquals("https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18", feed.releaseUrl)
+    }
 }

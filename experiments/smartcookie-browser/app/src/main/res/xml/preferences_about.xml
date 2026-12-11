@@ -4,11 +4,11 @@
 
     <PreferenceCategory android:title="@string/settings_about">
         <Preference
-            android:summary="@string/url_project"
-            android:title="@string/more">
+            android:key="pref_browser_github"
+            android:title="@string/jian_update_github">
             <intent
                 android:action="android.intent.action.VIEW"
-                android:data="https://github.com/CookieJarApps/SmartCookieWeb-preview">
+                android:data="https://github.com/yan450863-ui/jian-app/releases?q=browser-v&amp;expanded=true">
                 <extra
                     android:name="SOURCE"
                     android:value="SELF" />

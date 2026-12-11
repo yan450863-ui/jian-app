@@ -47,6 +47,7 @@ import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivi
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.utils.Utils
+import com.cookiejarapps.android.smartcookieweb.updates.BrowserAutoUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.first
@@ -254,6 +255,12 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         if (currentPosition != lastToolbarPosition) {
             lastToolbarPosition = currentPosition
             recreate()
+            return
+        }
+        BrowserAutoUpdate.check(this) {
+            !isJianPrivateMode && !isInPictureInPictureMode && taskPreview?.isShowing != true &&
+                components.ecosystemPageRead.taskTab.value == null &&
+                supportFragmentManager.fragments.none { it is androidx.fragment.app.DialogFragment && it.dialog?.isShowing == true }
         }
     }
 
