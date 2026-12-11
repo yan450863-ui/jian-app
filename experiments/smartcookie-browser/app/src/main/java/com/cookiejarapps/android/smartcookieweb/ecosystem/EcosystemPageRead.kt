@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -37,7 +38,7 @@ import mozilla.components.lib.state.Middleware
 import mozilla.components.feature.tabs.TabsUseCases
 import org.json.JSONObject
 
-internal class EcosystemPageRead(private val scope: CoroutineScope) {
+internal class EcosystemPageRead(private val scope: CoroutineScope, private val viewport: TaskViewport? = null) {
     private var extension: WebExtension? = null
     private val attached = Collections.newSetFromMap(WeakHashMap<EngineSession, Boolean>())
     private val grants = PageReadGrants<PageReadDocument>(SystemClock::elapsedRealtime)
@@ -100,7 +101,8 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
             { _ -> },
         )
         scope.launch {
-            store.flow().collect {
+            store.flow().combine(taskTab) { state, taskId -> state to taskId }.collect { (state, taskId) ->
+                viewport?.update(engine, state, taskId)
                 control?.let { active ->
                     if (!isControlCurrent(active, store)) stopControl()
                     else if (!isCurrent(active.page, store)) active.invalidateSnapshot()
@@ -223,6 +225,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         val active = currentControl(uid, token, store) ?: return PageReadResult("PERMISSION")
         if (pending != null) return PageReadResult("BUSY")
         if (!refreshDocument(active, store)) return PageReadResult("LOADING")
+        viewport?.resize()
         active.invalidateSnapshot()
         val snapshot = UUID.randomUUID().toString()
         val data = request(active.page, JSONObject().put("op", "snapshot").put("snapshot", snapshot))
@@ -248,20 +251,26 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
             reported in setOf("viewport_unavailable", "document_not_ready") -> reported
             else -> "no_safe_visible_targets"
         }
-        return PageReadResult("OK", text, snapshot, rows, targetState = targetState)
+        return PageReadResult("OK", text, snapshot, rows, targetState = targetState,
+            viewport = PageViewportReport.parse(data.observations(PageViewportReport.fields)))
     }
 
-    suspend fun scroll(uid: Int, token: String, deltaY: Int, store: BrowserStore): String {
-        val active = currentControl(uid, token, store) ?: return "PERMISSION"
-        if (pending != null) return "BUSY"
-        if (!refreshDocument(active, store)) return "LOADING"
+    suspend fun scroll(uid: Int, token: String, deltaY: Int, store: BrowserStore): PageScrollResult {
+        val active = currentControl(uid, token, store) ?: return PageScrollResult("PERMISSION")
+        if (pending != null) return PageScrollResult("BUSY")
+        if (!refreshDocument(active, store)) return PageScrollResult("LOADING")
+        viewport?.resize()
         active.invalidateSnapshot()
         val timeLeft = active.lease.remaining
-        if (timeLeft <= 0) return "PERMISSION"
+        if (timeLeft <= 0) return PageScrollResult("PERMISSION")
         val data = mutate(active, JSONObject().put("op", "scroll").put("deltaY", deltaY)
-            .put("expiresAt", System.currentTimeMillis() + minOf(750L, timeLeft))) ?: return "BUSY"
-        if (currentControl(uid, token, store) !== active) return "PERMISSION"
-        return if (data.optBoolean("ok") && active.lease.renew()) "OK" else "STALE"
+            .put("expiresAt", System.currentTimeMillis() + minOf(750L, timeLeft))) ?: return PageScrollResult("BUSY")
+        if (currentControl(uid, token, store) !== active) return PageScrollResult("PERMISSION")
+        if (!isCurrent(active.page, store)) return PageScrollResult("LOADING")
+        if (!data.optBoolean("ok")) return PageScrollResult("STALE")
+        val observations = data.observations(PageScrollReport.fields).plus("scrollState" to data.opt("scrollState"))
+        val report = PageScrollReport.parse(observations, deltaY) ?: return PageScrollResult("INTERNAL")
+        return if (active.lease.renew()) PageScrollResult("OK", report) else PageScrollResult("STALE")
     }
 
     fun prepareClick(uid: Int, token: String, snapshot: String, target: String, store: BrowserStore): Pair<String, String?> {
@@ -353,6 +362,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         if (taskTab.value != tabId) return true
         val creating = opening
         if (creating?.tabId == tabId) {
+            viewport?.close()
             opening = null
             ownedTab = null
             creating.job?.cancel()
@@ -394,6 +404,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         val reply = drainReply
         drainReply = null
         stopping.page.close()
+        viewport?.close()
         preview = null
         val owned = ownedTab?.takeIf { it.tabId == stopping.page.tabId }
         if (owned != null) closeOwnedTab(owned) else mutableTaskTab.value = null
@@ -402,6 +413,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
 
     private fun closeOwnedTab(task: BackgroundOpen) {
         task.job?.cancel()
+        viewport?.close()
         if (!task.keepOnRelease) task.store.dispatch(TabListAction.RemoveTabAction(task.tabId))
         ownedTab = null
         preview = null
@@ -467,6 +479,8 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
     }
 
     private fun JSONObject.readText(): String? = (opt("body") as? String)?.takeIf { it.length <= MAX_CHARS }
+
+    private fun JSONObject.observations(fields: List<String>): Map<String, Any?> = fields.associateWith { opt(it) }
 
     private fun isCurrent(page: PageReadDocument, store: BrowserStore): Boolean {
         val current = store.state.findTab(page.tabId) ?: return false
@@ -555,7 +569,8 @@ internal fun taskTabProtection(taskTabId: () -> String?, discardWindow: (WindowR
 
 internal data class PageTarget(val id: String, val kind: String, val label: String)
 internal data class PageReadResult(val status: String, val text: String? = null, val snapshot: String? = null,
-    val targets: List<PageTarget> = emptyList(), val nextAction: String? = null, val targetState: String? = null)
+    val targets: List<PageTarget> = emptyList(), val nextAction: String? = null, val targetState: String? = null,
+    val viewport: PageViewportReport? = null)
 
 internal class ClickConsent(val grant: String, val session: String, val snapshot: String, val target: PageTarget,
     val origin: String, val expires: Long) {

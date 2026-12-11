@@ -14,6 +14,7 @@ import com.cookiejarapps.android.smartcookieweb.browser.SearchEngineList
 import com.cookiejarapps.android.smartcookieweb.browser.JianPasswords
 import com.cookiejarapps.android.smartcookieweb.browser.JianPasswordFill
 import com.cookiejarapps.android.smartcookieweb.ecosystem.EcosystemPageRead
+import com.cookiejarapps.android.smartcookieweb.ecosystem.TaskViewport
 import com.cookiejarapps.android.smartcookieweb.browser.applicationSearchEngines
 import com.cookiejarapps.android.smartcookieweb.browser.forSessionSnapshot
 import com.cookiejarapps.android.smartcookieweb.browser.selectedSearchEngineId
@@ -127,7 +128,7 @@ open class Components(private val applicationContext: Context) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val passwords by lazy { JianPasswords(applicationContext, applicationScope) }
     internal val passwordFill by lazy { JianPasswordFill(applicationScope, passwords) }
-    internal val ecosystemPageRead by lazy { EcosystemPageRead(applicationScope) }
+    internal val ecosystemPageRead by lazy { EcosystemPageRead(applicationScope, TaskViewport(applicationContext)) }
     internal val tabKeepAlive = UserPreferences(applicationContext).let { preferences ->
         TabKeepAlive(read = { preferences.keepAliveTabIds }, write = { preferences.keepAliveTabIds = it })
     }

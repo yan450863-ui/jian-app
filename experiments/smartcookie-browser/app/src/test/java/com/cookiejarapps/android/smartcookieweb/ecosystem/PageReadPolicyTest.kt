@@ -83,7 +83,7 @@ class PageReadPolicyTest {
         assertEquals("jian_browser_open", snapshot.nextAction)
         assertTrue(snapshot.targets.isEmpty())
         assertEquals("PERMISSION", reader.snapshot(401, token, store).status)
-        assertEquals("PERMISSION", reader.scroll(400, token, 200, store))
+        assertEquals("PERMISSION", reader.scroll(400, token, 200, store).status)
         assertEquals("OK", reader.revoke(400, token))
         assertEquals("about:homepage", store.state.tabs.single().content.url)
     }

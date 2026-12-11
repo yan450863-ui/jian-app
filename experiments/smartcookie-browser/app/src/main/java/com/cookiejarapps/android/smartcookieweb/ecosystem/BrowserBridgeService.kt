@@ -38,7 +38,7 @@ class BrowserBridgeService : Service() {
                     putInt("minPeerProtocol", 2)
                     putStringArray("capabilities", arrayOf(READ_CAPABILITY, "browser.snapshot", "browser.scroll", CLICK_CAPABILITY,
                         BACKGROUND_CAPABILITY, "browser.consent.in_agent", "browser.background.blank",
-                        "browser.background.shared", "browser.control.renewable"))
+                        "browser.background.shared", "browser.control.renewable", "browser.scroll.report"))
                     putInt("maxBytes", EcosystemPageRead.MAX_BYTES)
                     putBoolean("enabled", enabled)
                     putString("authorizationState", when {
@@ -68,7 +68,15 @@ class BrowserBridgeService : Service() {
             val uid = checkCaller()
             if (session == null || !validToken(session) || !validScrollDelta(deltaY)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
-            return respondEnabled { bridgeStatus(app.ecosystemPageRead.scroll(uid, session, deltaY, app.store)) }
+            return respondEnabled {
+                val result = app.ecosystemPageRead.scroll(uid, session, deltaY, app.store)
+                bridgeStatus(result.status).apply {
+                    result.report?.let { report ->
+                        putString("scrollState", report.state)
+                        report.values.forEach { (key, value) -> putDouble(key, value) }
+                    }
+                }
+            }
         }
 
         override fun prepareClick(session: String?, snapshot: String?, target: String?): Bundle {
@@ -158,6 +166,7 @@ class BrowserBridgeService : Service() {
                     putParcelable("body", descriptor)
                     result.nextAction?.let { putString("nextAction", it) }
                     result.targetState?.let { putString("targetState", it) }
+                    result.viewport?.values?.forEach { (key, value) -> putDouble(key, value) }
                     result.snapshot?.let {
                         putString("snapshot", it)
                         putParcelableArrayList("targets", ArrayList(result.targets.map { target ->

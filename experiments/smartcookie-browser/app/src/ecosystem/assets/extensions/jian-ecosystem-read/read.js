@@ -49,6 +49,74 @@
       window.innerWidth > 0 && window.innerHeight > 0;
   }
 
+  function metrics() {
+    const root = document.scrollingElement || document.documentElement;
+    const values = {
+      viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+      scrollX: window.scrollX, scrollY: window.scrollY,
+      scrollMaxX: Number.isFinite(window.scrollMaxX) ? window.scrollMaxX : root && root.scrollWidth - root.clientWidth,
+      scrollMaxY: Number.isFinite(window.scrollMaxY) ? window.scrollMaxY : root && root.scrollHeight - root.clientHeight,
+    };
+    // Missing or invalid observations stay absent; never invent a successful viewport.
+    return Object.fromEntries(Object.entries(values).filter(([, value]) =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0));
+  }
+
+  function layoutState() {
+    if (!document.body || document.readyState === "loading") return "document_not_ready";
+    return viewportAvailable() ? null : "viewport_unavailable";
+  }
+
+  function nextLayout() {
+    return new Promise(resolve => {
+      let frame;
+      const timer = setTimeout(() => {
+        if (frame !== undefined) window.cancelAnimationFrame(frame);
+        resolve();
+      }, 40);
+      if (typeof window.requestAnimationFrame === "function") frame = window.requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
+  let mutationGeneration = 0;
+  async function scroll(message) {
+    const delta = message.deltaY;
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000 ||
+        !Number.isFinite(message.expiresAt) || Date.now() >= message.expiresAt) return {ok: false};
+    latest = null;
+    const generation = ++mutationGeneration;
+    const before = metrics();
+    const report = (state, after) => ({ok: true, scrollState: state,
+      beforeX: before.scrollX, beforeY: before.scrollY, afterX: after.scrollX, afterY: after.scrollY,
+      maxX: after.scrollMaxX, maxY: after.scrollMaxY,
+      viewportWidth: after.viewportWidth, viewportHeight: after.viewportHeight});
+    const unavailable = layoutState();
+    if (unavailable) return report(unavailable, before);
+    window.scrollBy({top: delta, left: 0, behavior: "instant"});
+    let after = metrics();
+    let stable = 0;
+    const started = performance.now();
+    // Observe real layout/scroll state, with a timer fallback when rAF is throttled.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await nextLayout();
+      if (generation !== mutationGeneration) return null;
+      const current = metrics();
+      stable = JSON.stringify(current) === JSON.stringify(after) ? stable + 1 : 0;
+      after = current;
+      if (stable >= 2 && performance.now() - started >= 60) break;
+    }
+    const changedLayout = layoutState();
+    if (changedLayout) return report(changedLayout, after);
+    const displacement = after.scrollY - before.scrollY;
+    const moved = Number.isFinite(displacement) && Math.abs(displacement) > 0.5 && displacement * delta > 0;
+    const boundary = Number.isFinite(after.scrollY) && Number.isFinite(after.scrollMaxY) &&
+      (delta < 0 ? after.scrollY <= 0.5 : after.scrollY >= after.scrollMaxY - 0.5);
+    return report(moved ? "moved" : Math.abs(displacement) <= 0.5 && boundary ? "at_boundary" : "no_movement", after);
+  }
+
   function viewportIntersection(rect) {
     const left = Math.max(0, rect.left);
     const right = Math.min(window.innerWidth, rect.right);
@@ -111,10 +179,8 @@
   }
 
   function targets() {
-    if (!document.body || document.readyState === "loading") {
-      return {entries: [], targetState: "document_not_ready"};
-    }
-    if (!viewportAvailable()) return {entries: [], targetState: "viewport_unavailable"};
+    const unavailable = layoutState();
+    if (unavailable) return {entries: [], targetState: unavailable};
     if (location.protocol !== "https:" || document.designMode === "on") {
       return {entries: [], targetState: "no_safe_visible_targets"};
     }
@@ -135,22 +201,17 @@
       case undefined:
         return {body: bodyText()};
       case "barrier":
+        mutationGeneration++;
         latest = null;
         return {barrier: message.id};
       case "snapshot": {
         if (typeof message.snapshot !== "string" || message.snapshot.length !== 36) return null;
         const {entries, targetState} = targets();
         latest = {id: message.snapshot, entries};
-        return {body: bodyText(), targets: entries.map(({kind, label}) => ({kind, label})), targetState};
+        return {body: bodyText(), targets: entries.map(({kind, label}) => ({kind, label})), targetState, ...metrics()};
       }
-      case "scroll": {
-        const delta = message.deltaY;
-        if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 1000 ||
-            !Number.isFinite(message.expiresAt) || Date.now() >= message.expiresAt) return {ok: false};
-        latest = null;
-        window.scrollBy({top: delta, left: 0, behavior: "instant"});
-        return {ok: true};
-      }
+      case "scroll":
+        return scroll(message);
       case "click": {
         const snapshot = latest;
         latest = null;
@@ -179,10 +240,10 @@
       latest = null;
       if (++retryCount <= 4) retryTimer = setTimeout(connect, 180 * retryCount);
     });
-    port.onMessage.addListener(message => {
+    port.onMessage.addListener(async message => {
       if (active !== port || !message || (message.op !== "barrier" && message.url !== location.href) || typeof message.id !== "string" ||
           message.id.length !== 36) return;
-      const result = handle(message);
+      const result = await handle(message);
       if (result && active === port && (message.op === "barrier" || message.url === location.href)) {
         port.postMessage({id: message.id, url: location.href, ...result});
       }
@@ -190,6 +251,7 @@
   }
 
   window.addEventListener("pagehide", () => {
+    mutationGeneration++;
     latest = null;
     clearTimeout(retryTimer);
     const port = active;
