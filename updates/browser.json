@@ -1,11 +1,1 @@
-{
-  "schema": 1,
-  "versionCode": 50,
-  "versionName": "2.25",
-  "assets": {
-    "arm64-v8a": {
-      "size": 133070201,
-      "sha256": "ee1b8898fceba71c1852873354b67df12f7d739a5173f42b2a7d2de1644f4a08"
-    }
-  }
-}
+{"schema":1,"versionCode":51,"versionName":"2.26","assets":{"arm64-v8a":{"size":133089362,"sha256":"07d822845891de2cca6097e01dbc370c28af05964049fda0c26dad457db120de"}}}

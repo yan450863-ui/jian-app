@@ -14,4 +14,8 @@ interface IBrowserBridge {
     Bundle grantExistingTab(String offer, int index);
     Bundle describeClick(String grant);
     Bundle finishClick(String grant, boolean approved);
+    Bundle readAutomation(String session, in Bundle options);
+    Bundle prepareAction(String session, String snapshot, String target, in Bundle action);
+    Bundle describeAction(String grant);
+    Bundle finishAction(String grant, boolean approved);
 }

@@ -161,7 +161,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
                     delay(100L)
                     val live = store.state.findTab(tab.id) ?: return@withTimeoutOrNull null
                     if (live.engineState.crashed || !canUseTaskTab(tab.id, store.state.selectedTabId) ||
-                        backgroundOrigin(live.content.url) != origin) return@withTimeoutOrNull null
+                        backgroundOrigin(live.content.url) == null) return@withTimeoutOrNull null
                     documentFor(live, background = true)?.let { return@withTimeoutOrNull it }
                 }
                 @Suppress("UNREACHABLE_CODE")
@@ -271,6 +271,91 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         val observations = data.observations(PageScrollReport.fields).plus("scrollState" to data.opt("scrollState"))
         val report = PageScrollReport.parse(observations, deltaY) ?: return PageScrollResult("INTERNAL")
         return if (active.lease.renew()) PageScrollResult("OK", report) else PageScrollResult("STALE")
+    }
+
+    suspend fun readAutomation(uid: Int, token: String, options: JSONObject, store: BrowserStore): JSONObject {
+        if (opening?.matches(uid, token) == true) return JSONObject().put("status", "loading")
+        if (lastOpenFailure?.matches(uid, token) == true) return automationFailure("browser_load_failed")
+        val active = currentControl(uid, token, store) ?: return automationFailure("not_authorized")
+        if (pending != null || !refreshDocument(active, store)) return JSONObject().put("status", "loading")
+        viewport?.resize()
+        active.invalidateSnapshot()
+        val snapshot = UUID.randomUUID().toString()
+        val data = request(active.page, JSONObject().put("op", "automation_snapshot").put("snapshot", snapshot).put("options", options))
+            ?: return JSONObject().put("status", "loading")
+        if (currentControl(uid, token, store) !== active) return automationFailure("user_took_over")
+        if (!isCurrent(active.page, store)) return JSONObject().put("status", "loading")
+        val page = data.optJSONObject("automation") ?: return automationFailure("browser_page_unavailable")
+        if (!page.optBoolean("ok")) return page.put("source", "jian_browser")
+        if (page.optString("snapshotId") != snapshot || page.optString("documentId").length !in 1..256 ||
+            page.optLong("revision", -1) < 0 || page.optString("text").length > MAX_CHARS) return automationFailure("invalid_snapshot")
+        val elements = page.optJSONArray("elements") ?: return automationFailure("invalid_snapshot")
+        if (elements.length() > 200) return automationFailure("invalid_snapshot")
+        val rows = (0 until elements.length()).mapNotNull { index ->
+            val item = elements.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optInt("id").takeIf { it > 0 } ?: return@mapNotNull null
+            PageTarget(id.toString(), cleanLabel(item.optString("role")), cleanLabel(item.optString("name")), item.toString())
+        }
+        active.snapshot = snapshot
+        active.targets = rows.associateBy(PageTarget::id)
+        active.automationSnapshot = page
+        if (!active.lease.renew()) return automationFailure("not_authorized")
+        preview = TaskPreview(snapshot, page.optString("text"), System.currentTimeMillis())
+        return page.put("source", "jian_browser").put("sessionId", token)
+            .put("capabilities", org.json.JSONArray(automationActions.toList()))
+    }
+
+    fun prepareAction(uid: Int, token: String, snapshot: String, target: String?, command: JSONObject,
+                      store: BrowserStore): Pair<String, String?> {
+        val active = currentControl(uid, token, store) ?: return "PERMISSION" to null
+        if (pending != null || active.action != null) return "BUSY" to null
+        if (!isCurrent(active.page, store) || active.snapshot != snapshot || active.automationSnapshot == null) return "STALE" to null
+        val action = command.optString("action")
+        val row = target?.takeIf(String::isNotEmpty)?.let { active.targets[it] ?: return "STALE" to null }
+        if (row == null && action !in setOf("scroll", "back")) return "BAD_ARGS" to null
+        if (row != null) {
+            val metadata = JSONObject(row.metadata ?: return "STALE" to null)
+            if (metadata.optBoolean("needsUser")) return "MANUAL" to null
+            val actions = metadata.optJSONArray("actions") ?: return "UNSUPPORTED" to null
+            if ((0 until actions.length()).none { actions.optString(it) == action }) return "UNSUPPORTED" to null
+        }
+        val consent = AutomationConsent(UUID.randomUUID().toString(), token, snapshot, row, command,
+            active.origin.orEmpty(), minOf(active.lease.expires, SystemClock.elapsedRealtime() + 60_000))
+        active.action = consent
+        return "OK" to consent.grant
+    }
+
+    fun peekAction(uid: Int, grant: String, store: BrowserStore): AutomationConsent? {
+        val active = control?.takeIf { it.uid == uid } ?: return null
+        val consent = active.action?.takeIf { it.grant == grant && !it.claimed } ?: return null
+        if (currentControl(uid, active.token, store) == null || !isCurrent(active.page, store) ||
+            active.snapshot != consent.snapshot || SystemClock.elapsedRealtime() >= consent.expires) return null
+        return consent
+    }
+
+    fun claimAction(uid: Int, grant: String, store: BrowserStore): AutomationConsent? = peekAction(uid, grant, store)?.also { it.claimed = true }
+
+    fun dismissAction(uid: Int, consent: AutomationConsent) {
+        control?.takeIf { it.uid == uid && it.token == consent.session && it.action === consent }?.action = null
+    }
+
+    suspend fun confirmAction(uid: Int, consent: AutomationConsent, store: BrowserStore): JSONObject {
+        val active = currentControl(uid, consent.session, store) ?: return automationFailure("not_authorized", "rejected")
+        if (pending != null || active.action !== consent || !consent.claimed || !isCurrent(active.page, store) ||
+            active.snapshot != consent.snapshot || SystemClock.elapsedRealtime() >= consent.expires) return automationFailure("stale_snapshot", "stale")
+        val action = consent.command.optString("action")
+        if (action == "click" || action == "back" || consent.command.optBoolean("submit")) {
+            active.navigationUntil = SystemClock.elapsedRealtime() + 20_000L
+        }
+        active.invalidateSnapshot()
+        val command = JSONObject(consent.command.toString()).put("op", "automation_action").put("snapshot", consent.snapshot)
+            .put("expiresAt", System.currentTimeMillis() + minOf(750L, consent.expires - SystemClock.elapsedRealtime()))
+        consent.target?.let { command.put("target", it.id.toInt()) }
+        val data = mutate(active, command)
+        val result = data?.optJSONObject("automation") ?: JSONObject().put("ok", true).put("status", "dispatched")
+            .put("dispatched", true).put("verified", false).put("effect", "dispatch_unconfirmed")
+        if (result.optBoolean("ok")) active.lease.renew()
+        return result.put("action", action).put("source", "jian_browser").put("sessionId", consent.session)
     }
 
     fun prepareClick(uid: Int, token: String, snapshot: String, target: String, store: BrowserStore): Pair<String, String?> {
@@ -442,9 +527,15 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
 
     private fun isControlCurrent(active: Control, store: BrowserStore): Boolean {
         val tab = store.state.findTab(active.page.tabId) ?: return false
+        val nextOrigin = readableOrigin(tab.content.url)
+        if (nextOrigin != active.origin) {
+            if (SystemClock.elapsedRealtime() >= active.navigationUntil || nextOrigin?.startsWith("https://") != true) return false
+            active.origin = nextOrigin
+            ownedTab?.takeIf { it.tabId == tab.id }?.origin = nextOrigin
+        }
         return active.lease.remaining > 0 && canUseTaskTab(tab.id, store.state.selectedTabId) &&
             !tab.content.private && !tab.engineState.crashed && tab.engineState.engineSession === active.page.session &&
-            readableOrigin(tab.content.url) == active.origin
+            nextOrigin == active.origin
     }
 
     /** Navigation in the authorized tab keeps its lease, while all old document targets expire. */
@@ -455,6 +546,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         active.invalidateSnapshot()
         active.page.close()
         active.page = page
+        active.navigationUntil = 0
         return true
     }
 
@@ -492,24 +584,29 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         val reply = CompletableDeferred<JSONObject?>()
     }
 
-    private class BackgroundOpen(val uid: Int, val token: String, val tabId: String, val origin: String, val store: BrowserStore) {
+    private class BackgroundOpen(val uid: Int, val token: String, val tabId: String, var origin: String, val store: BrowserStore) {
         var job: Job? = null
         var keepOnRelease = false
         fun matches(uid: Int, token: String) = this.uid == uid && this.token == token
     }
 
     private class Control(val uid: Int, val token: String, var page: PageReadDocument) {
-        val origin = readableOrigin(page.url)
+        var origin = readableOrigin(page.url)
         val lease = TaskControlLease(SystemClock::elapsedRealtime)
         var snapshot: String? = null
         var targets = emptyMap<String, PageTarget>()
         var click: ClickConsent? = null
+        var automationSnapshot: JSONObject? = null
+        var action: AutomationConsent? = null
+        var navigationUntil = 0L
         var mustDrain = false
 
         fun invalidateSnapshot() {
             snapshot = null
             targets = emptyMap()
             click = null
+            automationSnapshot = null
+            action = null
         }
     }
 
@@ -567,13 +664,18 @@ internal fun taskTabProtection(taskTabId: () -> String?, discardWindow: (WindowR
         }
     }
 
-internal data class PageTarget(val id: String, val kind: String, val label: String)
+internal data class PageTarget(val id: String, val kind: String, val label: String, val metadata: String? = null)
 internal data class PageReadResult(val status: String, val text: String? = null, val snapshot: String? = null,
     val targets: List<PageTarget> = emptyList(), val nextAction: String? = null, val targetState: String? = null,
     val viewport: PageViewportReport? = null)
 
 internal class ClickConsent(val grant: String, val session: String, val snapshot: String, val target: PageTarget,
     val origin: String, val expires: Long) {
+    var claimed = false
+}
+
+internal class AutomationConsent(val grant: String, val session: String, val snapshot: String, val target: PageTarget?,
+    val command: JSONObject, val origin: String, val expires: Long) {
     var claimed = false
 }
 

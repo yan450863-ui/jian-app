@@ -8,6 +8,7 @@
   let retryCount = 0;
   let retryTimer = null;
   let latest = null;
+  let automationSnapshot = null;
   const actionExcluded = "form,[contenteditable],[hidden],[inert],[aria-hidden='true'],dialog";
   const labelExcluded = "input,textarea,select,iframe,[contenteditable],[hidden],[inert],[aria-hidden='true']";
 
@@ -203,7 +204,51 @@
       case "barrier":
         mutationGeneration++;
         latest = null;
+        automationSnapshot = null;
+        window.__dshBrowser?.invalidate();
         return {barrier: message.id};
+      case "automation_snapshot": {
+        const api = window.__dshBrowser;
+        if (!api || api.version !== 6 || typeof message.snapshot !== "string" || message.snapshot.length !== 36) return null;
+        const options = message.options || {};
+        const condition = options.condition;
+        const observed = condition ? api.condition(condition.text, condition.elementId ?? null,
+          condition.state || "visible", condition.documentId || null) : null;
+        if (observed && !observed.ok) return {automation: observed};
+        const page = api.snapshot(options.maxChars || 2500, options);
+        if (!page.ok) return {automation: page};
+        automationSnapshot = {id: message.snapshot, inner: page.snapshotId};
+        page.snapshotId = message.snapshot;
+        if (observed) page.conditionMet = observed.matched && observed.documentId === page.documentId;
+        return {automation: page};
+      }
+      case "automation_action": {
+        const api = window.__dshBrowser;
+        const snapshot = automationSnapshot;
+        automationSnapshot = null;
+        if (!api || !Number.isFinite(message.expiresAt) || Date.now() >= message.expiresAt ||
+            document.designMode === "on" || !snapshot || snapshot.id !== message.snapshot) {
+          return {automation: {ok: false, code: "stale_snapshot", status: "stale", dispatched: false}};
+        }
+        if (location.protocol !== "https:") return {automation: {ok: false, code: "https_required", status: "rejected", dispatched: false}};
+        if (message.action === "back") {
+          api.invalidate();
+          window.history.back();
+          return {automation: {ok: true, action: "back", status: "dispatched", dispatched: true,
+            verified: false, effect: "navigation_pending"}};
+        }
+        const detail = api.describeTarget(message.target ?? null, snapshot.inner);
+        if (!detail.ok) return {automation: detail};
+        for (const address of [message.action === "click" ? detail.href : null, message.submit ? detail.formAction : null]) {
+          if (!address) continue;
+          let target;
+          try { target = new URL(address); } catch (_) { return {automation: {ok: false, code: "invalid_url"}}; }
+          if (target.protocol !== "https:" || target.username || target.password) {
+            return {automation: {ok: false, code: "https_required", status: "rejected", dispatched: false}};
+          }
+        }
+        return {automation: api.act(message.action, message.target ?? null, snapshot.inner, message.value, message.submit === true)};
+      }
       case "snapshot": {
         if (typeof message.snapshot !== "string" || message.snapshot.length !== 36) return null;
         const {entries, targetState} = targets();
@@ -244,8 +289,8 @@
       if (active !== port || !message || (message.op !== "barrier" && message.url !== location.href) || typeof message.id !== "string" ||
           message.id.length !== 36) return;
       const result = await handle(message);
-      if (result && active === port && (message.op === "barrier" || message.url === location.href)) {
-        port.postMessage({id: message.id, url: location.href, ...result});
+      if (result && active === port && (message.op === "barrier" || message.op === "automation_action" || message.url === location.href)) {
+        port.postMessage({id: message.id, url: message.op === "automation_action" ? message.url : location.href, ...result});
       }
     });
   }
@@ -253,6 +298,7 @@
   window.addEventListener("pagehide", () => {
     mutationGeneration++;
     latest = null;
+    automationSnapshot = null;
     clearTimeout(retryTimer);
     const port = active;
     active = null;

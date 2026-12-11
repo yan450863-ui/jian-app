@@ -93,3 +93,4 @@ The current Jian App release uses the SugarDot 2.7.0 release certificate. The pr
 Code owned by the Jian project, including its own Jian Player code, is licensed under [Apache License 2.0](LICENSE). Third-party components retain their original terms. See the [license scope](LICENSE_SCOPE.md) for details.
 
 [构建 / Build](BUILD.md) · [第三方许可与源码 / Third-party licenses and sources](THIRD_PARTY.md)
+

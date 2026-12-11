@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 class BrowserBridgeService : Service() {
     private val replyDescriptor = ThreadLocal<ParcelFileDescriptor>()
@@ -34,11 +35,12 @@ class BrowserBridgeService : Service() {
                 val app = applicationContext.components
                 val enabled = MultiAppAccess.enabled(applicationContext)
                 bridgeStatus(if (enabled) "OK" else "DISABLED").apply {
-                    putInt("protocolVersion", 2)
+                    putInt("protocolVersion", 3)
                     putInt("minPeerProtocol", 2)
                     putStringArray("capabilities", arrayOf(READ_CAPABILITY, "browser.snapshot", "browser.scroll", CLICK_CAPABILITY,
                         BACKGROUND_CAPABILITY, "browser.consent.in_agent", "browser.background.blank",
-                        "browser.background.shared", "browser.control.renewable", "browser.scroll.report"))
+                        "browser.background.shared", "browser.control.renewable", "browser.scroll.report",
+                        "browser.automation.v1", "browser.navigation.https"))
                     putInt("maxBytes", EcosystemPageRead.MAX_BYTES)
                     putBoolean("enabled", enabled)
                     putString("authorizationState", when {
@@ -149,6 +151,75 @@ class BrowserBridgeService : Service() {
                     bridgeStatus("DENIED")
                 }
             }
+        }
+
+        override fun readAutomation(session: String?, options: Bundle?): Bundle {
+            val uid = checkCaller()
+            if (session == null || !validToken(session) || options?.keySet() != setOf("json")) return bridgeStatus("BAD_ARGS")
+            val query = automationReadOptions(options.getString("json")) ?: return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respondJson { app.ecosystemPageRead.readAutomation(uid, session, query, app.store) }
+        }
+
+        override fun prepareAction(session: String?, snapshot: String?, target: String?, action: Bundle?): Bundle {
+            val uid = checkCaller()
+            if (session == null || !validToken(session) || snapshot == null || !validToken(snapshot) ||
+                target != null && target.isNotEmpty() && target.toIntOrNull()?.takeIf { it > 0 } == null ||
+                action?.keySet() != setOf("json")) return bridgeStatus("BAD_ARGS")
+            val command = automationCommand(action.getString("json")) ?: return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respondEnabled {
+                val (status, grant) = app.ecosystemPageRead.prepareAction(uid, session, snapshot, target, command, app.store)
+                bridgeStatus(status).apply { grant?.let { putString("actionGrant", it) } }
+            }
+        }
+
+        override fun describeAction(grant: String?): Bundle {
+            val uid = checkCaller()
+            if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respondEnabled {
+                val consent = app.ecosystemPageRead.peekAction(uid, grant, app.store) ?: return@respondEnabled bridgeStatus("STALE")
+                bridgeStatus("OK").apply {
+                    putString("origin", consent.origin)
+                    putString("label", consent.target?.label?.takeIf(String::isNotBlank) ?: consent.command.optString("action"))
+                    putString("action", consent.command.optString("action"))
+                    putBoolean("submit", consent.command.optBoolean("submit"))
+                }
+            }
+        }
+
+        override fun finishAction(grant: String?, approved: Boolean): Bundle {
+            val uid = checkCaller()
+            if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
+            val app = applicationContext.components
+            return respondJson {
+                val consent = app.ecosystemPageRead.claimAction(uid, grant, app.store)
+                    ?: return@respondJson automationFailure("stale_snapshot", "stale")
+                if (approved) app.ecosystemPageRead.confirmAction(uid, consent, app.store)
+                else {
+                    app.ecosystemPageRead.dismissAction(uid, consent)
+                    automationFailure("user_declined", "rejected")
+                }
+            }
+        }
+
+        private fun respondJson(operation: suspend () -> JSONObject): Bundle = try {
+            val result = onMain {
+                if (!MultiAppAccess.enabled(applicationContext)) return@onMain automationFailure("multi_app_disabled", "rejected")
+                val value = operation()
+                if (MultiAppAccess.enabled(applicationContext)) value else automationFailure("multi_app_disabled", "rejected")
+            } ?: return bridgeStatus("BUSY")
+            val descriptor = openReadOnly(result.toString())
+            replyDescriptor.set(descriptor)
+            bridgeStatus("OK").apply {
+                putString("mimeType", "application/json; charset=utf-8")
+                putParcelable("body", descriptor)
+            }
+        } catch (_: IOException) {
+            bridgeStatus("INTERNAL")
+        } catch (_: RuntimeException) {
+            bridgeStatus("INTERNAL")
         }
 
         private fun respondWithPage(operation: suspend () -> PageReadResult): Bundle {

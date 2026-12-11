@@ -1,13 +1,13 @@
 {
   "manifest_version": 2,
   "name": "Jian ecosystem page reader",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "browser_specific_settings": { "gecko": { "id": "jian-ecosystem-read@jianbrowser.app" } },
   "incognito": "not_allowed",
   "permissions": ["geckoViewAddons", "nativeMessaging", "nativeMessagingFromContent"],
   "content_scripts": [{
     "matches": ["http://*/*", "https://*/*"],
-    "js": ["read.js"],
+    "js": ["automation.js", "read.js"],
     "all_frames": false,
     "run_at": "document_idle"
   }]
