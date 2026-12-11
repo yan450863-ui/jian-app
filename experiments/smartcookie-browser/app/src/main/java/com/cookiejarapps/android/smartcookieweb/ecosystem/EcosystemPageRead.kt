@@ -242,7 +242,13 @@ internal class EcosystemPageRead(private val scope: CoroutineScope) {
         active.targets = rows.associateBy(PageTarget::id)
         active.lease.renew()
         preview = TaskPreview(snapshot, text, System.currentTimeMillis())
-        return PageReadResult("OK", text, snapshot, rows)
+        val reported = data.optString("targetState")
+        val targetState = when {
+            rows.isNotEmpty() -> "available"
+            reported in setOf("viewport_unavailable", "document_not_ready") -> reported
+            else -> "no_safe_visible_targets"
+        }
+        return PageReadResult("OK", text, snapshot, rows, targetState = targetState)
     }
 
     suspend fun scroll(uid: Int, token: String, deltaY: Int, store: BrowserStore): String {
@@ -549,7 +555,7 @@ internal fun taskTabProtection(taskTabId: () -> String?, discardWindow: (WindowR
 
 internal data class PageTarget(val id: String, val kind: String, val label: String)
 internal data class PageReadResult(val status: String, val text: String? = null, val snapshot: String? = null,
-    val targets: List<PageTarget> = emptyList(), val nextAction: String? = null)
+    val targets: List<PageTarget> = emptyList(), val nextAction: String? = null, val targetState: String? = null)
 
 internal class ClickConsent(val grant: String, val session: String, val snapshot: String, val target: PageTarget,
     val origin: String, val expires: Long) {

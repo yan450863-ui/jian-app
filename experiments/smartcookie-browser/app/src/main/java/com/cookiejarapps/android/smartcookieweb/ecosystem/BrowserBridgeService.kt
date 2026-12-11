@@ -107,7 +107,11 @@ class BrowserBridgeService : Service() {
         override fun grantExistingTab(offer: String?, index: Int): Bundle {
             val uid = checkCaller()
             val app = applicationContext.components
-            return respondEnabled { localConsent.grant(uid, offer, index, app.store, app.ecosystemPageRead) }
+            return respondEnabled {
+                localConsent.grant(uid, offer, index, app.store, app.ecosystemPageRead) {
+                    MultiAppAccess.enabled(applicationContext)
+                }
+            }
         }
 
         override fun describeClick(grant: String?): Bundle {
@@ -153,6 +157,7 @@ class BrowserBridgeService : Service() {
                     replyDescriptor.set(descriptor)
                     putParcelable("body", descriptor)
                     result.nextAction?.let { putString("nextAction", it) }
+                    result.targetState?.let { putString("targetState", it) }
                     result.snapshot?.let {
                         putString("snapshot", it)
                         putParcelableArrayList("targets", ArrayList(result.targets.map { target ->

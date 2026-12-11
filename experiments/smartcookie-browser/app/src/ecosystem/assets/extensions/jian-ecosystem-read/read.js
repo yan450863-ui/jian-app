@@ -44,22 +44,56 @@
     return chunks.join("\n").slice(0, limit);
   }
 
+  function viewportAvailable() {
+    return Number.isFinite(window.innerWidth) && Number.isFinite(window.innerHeight) &&
+      window.innerWidth > 0 && window.innerHeight > 0;
+  }
+
+  function viewportIntersection(rect) {
+    const left = Math.max(0, rect.left);
+    const right = Math.min(window.innerWidth, rect.right);
+    const top = Math.max(0, rect.top);
+    const bottom = Math.min(window.innerHeight, rect.bottom);
+    return right > left && bottom > top ? {left, right, top, bottom} : null;
+  }
+
+  function hasVisibleHit(element) {
+    if (!viewportAvailable() || !viewportIntersection(element.getBoundingClientRect())) return false;
+    // Inline links can wrap or overlap a sticky header. Check clipped client boxes
+    // and require an actual hit on the element (or its descendant) at every action.
+    for (const rect of Array.from(element.getClientRects()).slice(0, 12)) {
+      const visible = viewportIntersection(rect);
+      if (!visible) continue;
+      const {left, right, top, bottom} = visible;
+      for (const [x, y] of [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]]) {
+        const hit = document.elementFromPoint(left + (right - left) * x, top + (bottom - top) * y);
+        if (hit && element.contains(hit)) return true;
+      }
+    }
+    return false;
+  }
+
+  function targetLabel(element) {
+    const raw = [element.innerText, element.getAttribute("aria-label"), element.getAttribute("title")];
+    for (const candidate of raw) {
+      const text = (candidate || "").slice(0, 180).replace(/\s+/g, " ").trim();
+      if (text) return text;
+    }
+    return "";
+  }
+
   function describe(element) {
     if (!element.isConnected || element.ownerDocument !== document ||
         element.closest(actionExcluded) || element.querySelector(labelExcluded) ||
-        element.getAttribute("aria-disabled") === "true") return null;
+        element.getAttribute("aria-disabled") === "true" ||
+        !viewportIntersection(element.getBoundingClientRect())) return null;
     for (let node = element; node; node = node.parentElement) {
       const style = window.getComputedStyle(node);
       if (style.visibility !== "visible" || style.display === "none" || style.opacity === "0" ||
           style.contentVisibility === "hidden") return null;
     }
-    const rect = element.getBoundingClientRect();
-    const left = Math.max(0, rect.left);
-    const right = Math.min(window.innerWidth, rect.right);
-    const top = Math.max(0, rect.top);
-    const bottom = Math.min(window.innerHeight, rect.bottom);
-    if (right <= left || bottom <= top || !element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return null;
-    const label = (element.innerText || "").slice(0, 180).replace(/\s+/g, " ").trim();
+    if (!hasVisibleHit(element)) return null;
+    const label = targetLabel(element);
     if (!label) return null;
     if (element instanceof HTMLAnchorElement && element.hasAttribute("href") &&
         !element.hasAttribute("download") && !element.hasAttribute("ping")) {
@@ -77,15 +111,23 @@
   }
 
   function targets() {
-    if (location.protocol !== "https:" || document.designMode === "on") return [];
-    const found = [];
-    const entries = document.querySelectorAll("a[href],button[type='button' i]");
-    for (let index = 0; index < Math.min(250, entries.length) && found.length < 24; index++) {
-      const element = entries[index];
-      const detail = describe(element);
-      if (detail) found.push({element, ...detail});
+    if (!document.body || document.readyState === "loading") {
+      return {entries: [], targetState: "document_not_ready"};
     }
-    return found;
+    if (!viewportAvailable()) return {entries: [], targetState: "viewport_unavailable"};
+    if (location.protocol !== "https:" || document.designMode === "on") {
+      return {entries: [], targetState: "no_safe_visible_targets"};
+    }
+    const entries = [];
+    const candidates = document.querySelectorAll("a[href],button[type='button' i]");
+    const deadline = performance.now() + 100;
+    // Offscreen candidates no longer use up the original 250-node budget immediately.
+    for (let index = 0; index < Math.min(750, candidates.length) && entries.length < 24 && performance.now() < deadline; index++) {
+      const element = candidates[index];
+      const detail = describe(element);
+      if (detail) entries.push({element, ...detail});
+    }
+    return {entries, targetState: entries.length ? "available" : "no_safe_visible_targets"};
   }
 
   function handle(message) {
@@ -97,9 +139,9 @@
         return {barrier: message.id};
       case "snapshot": {
         if (typeof message.snapshot !== "string" || message.snapshot.length !== 36) return null;
-        const entries = targets();
+        const {entries, targetState} = targets();
         latest = {id: message.snapshot, entries};
-        return {body: bodyText(), targets: entries.map(({kind, label}) => ({kind, label}))};
+        return {body: bodyText(), targets: entries.map(({kind, label}) => ({kind, label})), targetState};
       }
       case "scroll": {
         const delta = message.deltaY;

@@ -122,6 +122,14 @@ class PageReadPolicyTest {
         listOf(Int.MIN_VALUE, -1001, 0, 1001, Int.MAX_VALUE).forEach { assertFalse(validScrollDelta(it)) }
     }
 
+    @Test fun selectedExistingTabNeedsAnExplicitlyOfferedHandoff() {
+        assertEquals(ExistingTabGrantRoute.HANDOFF_SELECTED, existingTabGrantRoute("github", "github", "github"))
+        assertEquals(ExistingTabGrantRoute.GRANT_INACTIVE, existingTabGrantRoute("github", "github", "home"))
+        assertEquals(ExistingTabGrantRoute.GRANT_INACTIVE, existingTabGrantRoute("github", "home", "home"))
+        assertEquals(ExistingTabGrantRoute.STALE, existingTabGrantRoute("github", "home", "github"))
+        assertEquals(ExistingTabGrantRoute.STALE, existingTabGrantRoute("github", "home", null))
+    }
+
     @Test fun taskCannotBorrowTheForegroundTabOrAnUnselectedBrowser() {
         assertFalse(canUseTaskTab("task", "task"))
         assertFalse(canUseTaskTab("task", null))
