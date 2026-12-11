@@ -73,7 +73,7 @@ internal class InAgentConsent {
         val home = createTab(url = "about:homepage")
         var granted = false
         try {
-            store.dispatch(TabListAction.AddTabAction(home, select = true)).join()
+            store.dispatch(TabListAction.AddTabAction(home, select = true))
             if (!enabled() || generation != consentGeneration) return bridgeStatus("DISABLED")
             if (SystemClock.elapsedRealtime() >= offer.expires || store.state.selectedTabId != home.id)
                 return bridgeStatus("STALE")
