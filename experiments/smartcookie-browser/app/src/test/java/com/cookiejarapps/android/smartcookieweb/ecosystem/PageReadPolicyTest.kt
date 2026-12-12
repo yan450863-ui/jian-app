@@ -1,5 +1,6 @@
 package com.cookiejarapps.android.smartcookieweb.ecosystem
 
+import com.cookiejarapps.android.smartcookieweb.browser.spaces.BrowseSpace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import mozilla.components.browser.state.action.TabListAction
@@ -78,7 +79,7 @@ class PageReadPolicyTest {
         val reader = EcosystemPageRead(this)
         val store = BrowserStore(BrowserState(restoreComplete = true), listOf(reader.protectTaskTab))
         val tabs = TabsUseCases(store, Dispatchers.Unconfined, Dispatchers.Unconfined)
-        val (status, session) = reader.openBackground(400, null, store, tabs)
+        val (status, session) = reader.openBackground(400, null, store, tabs, BrowseSpace.GENERAL)
         assertEquals("LOADING", status)
         val taskId = requireNotNull(reader.temporaryTabId)
         val token = requireNotNull(session)

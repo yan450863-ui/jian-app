@@ -5,6 +5,7 @@ import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cookiejarapps.android.smartcookieweb.ext.components
+import com.cookiejarapps.android.smartcookieweb.browser.spaces.BrowseSpace
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -38,7 +39,7 @@ class TaskViewportSmokeTest {
         try {
             val (status, granted) = main {
                 app.ecosystemPageRead.openBackground(owner,
-                    "https://example.com/?jian-viewport-smoke=${UUID.randomUUID()}", app.store, app.tabsUseCases)
+                    "https://example.com/?jian-viewport-smoke=${UUID.randomUUID()}", app.store, app.tabsUseCases, BrowseSpace.GENERAL)
             }
             assertEquals("LOADING", status)
             token = requireNotNull(granted)
@@ -100,6 +101,12 @@ class TaskViewportSmokeTest {
             assertNull(main { app.ecosystemPageRead.taskTab.value })
             assertNotNull(main { app.store.state.findTab(ownedId) })
             assertEquals("PERMISSION", snapshot().status)
+            assertEquals("user_took_over", main {
+                app.ecosystemPageRead.readAutomation(owner, granted, JSONObject(), app.store).getString("code")
+            })
+            assertEquals("not_authorized", main {
+                app.ecosystemPageRead.readAutomation(owner + 1, granted, JSONObject(), app.store).getString("code")
+            })
             // Rebind the exact same Gecko session after the task display was released.
             main {
                 val view = app.engine.createView(instrumentation.targetContext)

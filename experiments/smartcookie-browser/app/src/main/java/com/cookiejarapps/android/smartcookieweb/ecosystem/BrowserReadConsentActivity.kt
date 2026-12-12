@@ -65,7 +65,7 @@ class BrowserReadConsentActivity : AppCompatActivity() {
     private fun showClick(uid: Int) {
         val token = intent.getStringExtra("actionGrant")?.takeIf(::validToken) ?: return reject("BAD_ARGS")
         val app = components
-        val click = app.ecosystemPageRead.claimClick(uid, token, app.store) ?: return reject("STALE")
+        val click = app.ecosystemPageRead.claimClick(uid, token, app.taskStore) ?: return reject("STALE")
         clickConsent = click
         clickUid = uid
         chooser = MaterialAlertDialogBuilder(this)
@@ -79,7 +79,7 @@ class BrowserReadConsentActivity : AppCompatActivity() {
                 clickConsent = null
                 setResult(RESULT_CANCELED, Intent().putExtra("status", "UNKNOWN"))
                 lifecycleScope.launch {
-                    val status = app.ecosystemPageRead.confirmClick(uid, click, app.store)
+                    val status = app.ecosystemPageRead.confirmClick(uid, click, app.taskStore)
                     setResult(if (status == "OK") RESULT_OK else RESULT_CANCELED, Intent().putExtra("status", status))
                     finish()
                 }

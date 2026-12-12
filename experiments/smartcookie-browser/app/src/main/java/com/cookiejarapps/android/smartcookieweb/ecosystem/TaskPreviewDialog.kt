@@ -14,7 +14,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.cookiejarapps.android.smartcookieweb.BrowserActivity
+import androidx.appcompat.app.AppCompatActivity
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -24,10 +24,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.findTab
 
-internal fun BrowserActivity.showTaskPreview(tabId: String, openTab: () -> Unit): AlertDialog? {
+internal fun AppCompatActivity.showTaskPreview(tabId: String, openTab: () -> Unit): AlertDialog? {
     if (isFinishing || supportFragmentManager.isStateSaved) return null
     val app = components
     val bridge = app.ecosystemPageRead
+    val source = app.taskStore
     val density = resources.displayMetrics.density
     val status = TextView(this).apply {
         setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
@@ -68,7 +69,7 @@ internal fun BrowserActivity.showTaskPreview(tabId: String, openTab: () -> Unit)
     }
     render(bridge.previewFor(tabId))
     val dialog = MaterialAlertDialogBuilder(this)
-        .setTitle(R.string.jian_ecosystem_task_active)
+        .setTitle(if (source === app.store) R.string.jian_ecosystem_task_active else R.string.jian_space_ai_active)
         .setView(body)
         .setNegativeButton(R.string.cancel, null)
         .setNeutralButton(R.string.jian_ecosystem_preview_refresh, null)
@@ -95,12 +96,12 @@ internal fun BrowserActivity.showTaskPreview(tabId: String, openTab: () -> Unit)
         lifecycleScope.launch {
             val ready = bridge.takeOver(tabId)
             if (!dialog.isShowing || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
-            if (ready && app.store.state.findTab(tabId) != null) {
+            if (ready && source.state.findTab(tabId) != null) {
                 dialog.dismiss()
                 openTab()
             } else {
                 status.setText(R.string.jian_ecosystem_takeover_pending)
-                takeover.isEnabled = app.store.state.findTab(tabId) != null
+                takeover.isEnabled = source.state.findTab(tabId) != null
             }
         }
     }
@@ -112,7 +113,7 @@ internal fun BrowserActivity.showTaskPreview(tabId: String, openTab: () -> Unit)
                     if (shown == null) status.setText(R.string.jian_ecosystem_snapshot_missing)
                     dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = false
                     takeover.setText(R.string.jian_ecosystem_open_result)
-                    takeover.isEnabled = app.store.state.findTab(tabId) != null
+                    takeover.isEnabled = source.state.findTab(tabId) != null
                 }
             }
         }

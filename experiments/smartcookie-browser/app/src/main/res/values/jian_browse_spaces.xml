@@ -1,0 +1,30 @@
+<resources>
+    <string name="jian_spaces">浏览空间</string>
+    <string name="jian_space_cancel">取消</string>
+    <string name="jian_space_general">通用空间</string>
+    <string name="jian_space_ai">专用 AI 空间</string>
+    <string name="jian_space_personal">个人空间</string>
+    <string name="jian_space_work">工作空间</string>
+    <string name="jian_space_temp">临时空间</string>
+    <string name="jian_space_general_desc">沿用日常浏览的登录和历史</string>
+    <string name="jian_space_ai_desc">单独登录，供糖点在此执行任务</string>
+    <string name="jian_space_personal_desc">独立保存个人网站登录</string>
+    <string name="jian_space_work_desc">工作账号与日常浏览分开</string>
+    <string name="jian_space_temp_desc">离开时关闭标签并清理网站数据</string>
+    <string name="jian_space_ai_active">专用 AI 空间 · 糖点正在操作</string>
+    <string name="jian_space_ai_task">查看糖点任务</string>
+    <string name="jian_space_task_bar">%1$s · 查看糖点任务</string>
+    <string name="jian_space_selected">当前</string>
+    <string name="jian_space_count">%1$d 个标签</string>
+    <string name="jian_space_switch">切换浏览空间</string>
+    <string name="jian_space_return">返回通用空间</string>
+    <string name="jian_space_clear">清理此空间</string>
+    <string name="jian_space_reset_title">清理%1$s？</string>
+    <string name="jian_space_reset_text">将关闭这里的所有标签并清理 Cookie 和本地网站数据。再次访问时可能需要重新登录。其他空间不受影响。</string>
+    <string name="jian_space_reset_ok">已切换到空白空间，正在清理旧数据</string>
+    <string name="jian_space_reset_busy">请先接管或结束糖点任务，再清理此空间。</string>
+    <string name="jian_space_reset_failed">无法确认清理结果，请稍后再试。</string>
+    <string name="jian_space_hint">各空间分开保存网站数据。网络地址与设备信息仍可能相同。</string>
+    <string name="jian_space_limits">这里的标签仅在本次运行期间保留，浏览记录不会加入通用历史。相机、麦克风和位置请求默认拒绝。</string>
+    <string name="jian_space_failed">页面已停止运行，点此重新加载</string>
+</resources>

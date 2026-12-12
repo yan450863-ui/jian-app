@@ -37,6 +37,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelProvider
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.BrowserActivity
+import com.cookiejarapps.android.smartcookieweb.browser.spaces.showBrowseSpaces
 import com.cookiejarapps.android.smartcookieweb.addons.JianAddon
 import com.cookiejarapps.android.smartcookieweb.addons.JianScriptTools
 import com.cookiejarapps.android.smartcookieweb.browser.JianWebAppUrl
@@ -399,8 +400,8 @@ class JianBrowserChrome(
             },
             JianToolPanel.Tool("toolbox", context.getString(R.string.jian_browser_toolbox), R.drawable.jian_chrome_toolbox,
                 enabled = webpage) { showToolbox() },
-            JianToolPanel.Tool("block-ads", context.getString(R.string.jian_block_ads), R.drawable.jian_chrome_shield,
-                enabled = webpage && !privateMode && tab?.readerState?.active == false) { openAdPanel() },
+            JianToolPanel.Tool("spaces", context.getString(R.string.jian_spaces), R.drawable.jian_chrome_spaces,
+                enabled = activity != null && sessionId == null && !privateMode) { activity?.showBrowseSpaces() },
             JianToolPanel.Tool("private", context.getString(R.string.jian_tabs_private_mode), R.drawable.jian_chrome_private,
                 enabled = activity != null && sessionId == null, selected = privateMode, toggle = true) {
                 activity?.toggleJianPrivateMode()
@@ -431,6 +432,8 @@ class JianBrowserChrome(
             JianToolPanel.Tool("clean", context.getString(R.string.jian_cleanup), R.drawable.jian_chrome_clean, page = 1) {
                 SettingsActivity.open(context, SettingsActivity.Section.Cleanup)
             },
+            JianToolPanel.Tool("block-ads", context.getString(R.string.jian_block_ads), R.drawable.jian_chrome_shield,
+                enabled = webpage && !privateMode && tab?.readerState?.active == false, page = 1) { openAdPanel() },
         )
     }
 

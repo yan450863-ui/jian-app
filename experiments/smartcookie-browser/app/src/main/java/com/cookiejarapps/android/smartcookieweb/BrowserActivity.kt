@@ -31,6 +31,7 @@ import com.cookiejarapps.android.smartcookieweb.browser.*
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui.BookmarkFragment
 import androidx.lifecycle.lifecycleScope
 import com.cookiejarapps.android.smartcookieweb.browser.home.HomeFragmentDirections
+import com.cookiejarapps.android.smartcookieweb.browser.spaces.bindSpaceTaskBar
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabsTrayFragment
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.tabAfterClosingSelection
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.canDuplicateTab
@@ -304,6 +305,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         val view = binding.root
 
         setContentView(view)
+        if (BuildConfig.JIAN_ECOSYSTEM) bindSpaceTaskBar(navHost.navController, ::showJianTab)
 
         if(UserPreferences(this).firstLaunch){
             UserPreferences(this).firstLaunch = false

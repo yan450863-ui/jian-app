@@ -10,6 +10,7 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import cn.jian.ecosystem.browser.IBrowserBridge
 import com.cookiejarapps.android.smartcookieweb.BuildConfig
+import com.cookiejarapps.android.smartcookieweb.browser.spaces.BrowseSpace
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import java.io.File
 import java.io.IOException
@@ -40,12 +41,12 @@ class BrowserBridgeService : Service() {
                     putStringArray("capabilities", arrayOf(READ_CAPABILITY, "browser.snapshot", "browser.scroll", CLICK_CAPABILITY,
                         BACKGROUND_CAPABILITY, "browser.consent.in_agent", "browser.background.blank",
                         "browser.background.shared", "browser.control.renewable", "browser.scroll.report",
-                        "browser.automation.v1", "browser.navigation.https"))
+                        "browser.automation.v1", "browser.navigation.https", "browser.background.spaces.v1"))
                     putInt("maxBytes", EcosystemPageRead.MAX_BYTES)
                     putBoolean("enabled", enabled)
                     putString("authorizationState", when {
                         !enabled -> "DISABLED"
-                        app.ecosystemPageRead.hasAuthorization(uid, app.store) -> "AUTHORIZED"
+                        app.ecosystemPageRead.hasAuthorization(uid, app.taskStore) -> "AUTHORIZED"
                         else -> "PENDING_AUTHORIZATION"
                     })
                 }
@@ -63,7 +64,7 @@ class BrowserBridgeService : Service() {
             val uid = checkCaller()
             if (session == null || !validToken(session)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
-            return respondWithPage { app.ecosystemPageRead.snapshot(uid, session, app.store) }
+            return respondWithPage { app.ecosystemPageRead.snapshot(uid, session, app.taskStore) }
         }
 
         override fun scroll(session: String?, deltaY: Int): Bundle {
@@ -71,7 +72,7 @@ class BrowserBridgeService : Service() {
             if (session == null || !validToken(session) || !validScrollDelta(deltaY)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respondEnabled {
-                val result = app.ecosystemPageRead.scroll(uid, session, deltaY, app.store)
+                val result = app.ecosystemPageRead.scroll(uid, session, deltaY, app.taskStore)
                 bridgeStatus(result.status).apply {
                     result.report?.let { report ->
                         putString("scrollState", report.state)
@@ -87,7 +88,7 @@ class BrowserBridgeService : Service() {
                 target == null || target.length !in 1..2 || target.any { it !in '0'..'9' }) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respondEnabled {
-                val (status, actionGrant) = app.ecosystemPageRead.prepareClick(uid, session, snapshot, target, app.store)
+                val (status, actionGrant) = app.ecosystemPageRead.prepareClick(uid, session, snapshot, target, app.taskStore)
                 bridgeStatus(status).apply { actionGrant?.let { putString("actionGrant", it) } }
             }
         }
@@ -98,13 +99,20 @@ class BrowserBridgeService : Service() {
             return respond { bridgeStatus(applicationContext.components.ecosystemPageRead.revoke(uid, session)) }
         }
 
-        override fun openBackground(url: String?): Bundle {
+        override fun openBackground(url: String?): Bundle = openBackgroundInSpace(url, BrowseSpace.AI.key)
+
+        override fun openBackgroundInSpace(url: String?, space: String?): Bundle {
             val uid = checkCaller()
+            val target = BrowseSpace.forTask(space) ?: return bridgeStatus("BAD_ARGS")
             if (backgroundTaskUrl(url) == null) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respondEnabled {
-                val (status, session) = app.ecosystemPageRead.openBackground(uid, url, app.store, app.tabsUseCases)
-                bridgeStatus(status).apply { session?.let { putString("session", it) } }
+                val store = if (target == BrowseSpace.AI) app.spaces.ai.store else app.store
+                val (status, session) = app.ecosystemPageRead.openBackground(uid, url, store, app.tabsUseCases, target)
+                bridgeStatus(status).apply {
+                    putString("space", target.key)
+                    session?.let { putString("session", it) }
+                }
             }
         }
 
@@ -129,7 +137,7 @@ class BrowserBridgeService : Service() {
             if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respondEnabled {
-                val click = app.ecosystemPageRead.peekClick(uid, grant, app.store) ?: return@respondEnabled bridgeStatus("STALE")
+                val click = app.ecosystemPageRead.peekClick(uid, grant, app.taskStore) ?: return@respondEnabled bridgeStatus("STALE")
                 bridgeStatus("OK").apply {
                     putString("origin", click.origin)
                     putString("label", click.target.label)
@@ -144,8 +152,8 @@ class BrowserBridgeService : Service() {
             return respond {
                 if (approved && !MultiAppAccess.enabled(applicationContext)) return@respond bridgeStatus("DISABLED")
                 val page = app.ecosystemPageRead
-                val click = page.claimClick(uid, grant, app.store) ?: return@respond bridgeStatus("STALE")
-                if (approved) bridgeStatus(page.confirmClick(uid, click, app.store))
+                val click = page.claimClick(uid, grant, app.taskStore) ?: return@respond bridgeStatus("STALE")
+                if (approved) bridgeStatus(page.confirmClick(uid, click, app.taskStore))
                 else {
                     page.dismissClick(uid, click)
                     bridgeStatus("DENIED")
@@ -158,7 +166,7 @@ class BrowserBridgeService : Service() {
             if (session == null || !validToken(session) || options?.keySet() != setOf("json")) return bridgeStatus("BAD_ARGS")
             val query = automationReadOptions(options.getString("json")) ?: return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
-            return respondJson { app.ecosystemPageRead.readAutomation(uid, session, query, app.store) }
+            return respondJson { app.ecosystemPageRead.readAutomation(uid, session, query, app.taskStore) }
         }
 
         override fun prepareAction(session: String?, snapshot: String?, target: String?, action: Bundle?): Bundle {
@@ -169,7 +177,7 @@ class BrowserBridgeService : Service() {
             val command = automationCommand(action.getString("json")) ?: return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respondEnabled {
-                val (status, grant) = app.ecosystemPageRead.prepareAction(uid, session, snapshot, target, command, app.store)
+                val (status, grant) = app.ecosystemPageRead.prepareAction(uid, session, snapshot, target, command, app.taskStore)
                 bridgeStatus(status).apply { grant?.let { putString("actionGrant", it) } }
             }
         }
@@ -179,7 +187,7 @@ class BrowserBridgeService : Service() {
             if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respondEnabled {
-                val consent = app.ecosystemPageRead.peekAction(uid, grant, app.store) ?: return@respondEnabled bridgeStatus("STALE")
+                val consent = app.ecosystemPageRead.peekAction(uid, grant, app.taskStore) ?: return@respondEnabled bridgeStatus("STALE")
                 bridgeStatus("OK").apply {
                     putString("origin", consent.origin)
                     putString("label", consent.target?.label?.takeIf(String::isNotBlank) ?: consent.command.optString("action"))
@@ -194,9 +202,9 @@ class BrowserBridgeService : Service() {
             if (grant == null || !validToken(grant)) return bridgeStatus("BAD_ARGS")
             val app = applicationContext.components
             return respondJson {
-                val consent = app.ecosystemPageRead.claimAction(uid, grant, app.store)
+                val consent = app.ecosystemPageRead.claimAction(uid, grant, app.taskStore)
                     ?: return@respondJson automationFailure("stale_snapshot", "stale")
-                if (approved) app.ecosystemPageRead.confirmAction(uid, consent, app.store)
+                if (approved) app.ecosystemPageRead.confirmAction(uid, consent, app.taskStore)
                 else {
                     app.ecosystemPageRead.dismissAction(uid, consent)
                     automationFailure("user_declined", "rejected")

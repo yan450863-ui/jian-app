@@ -81,6 +81,10 @@
       </intent-filter>
     </activity>
 
+    <activity android:name=".browser.spaces.BrowseSpaceActivity"
+        android:exported="false" android:resizeableActivity="true"
+        android:windowSoftInputMode="adjustResize" />
+
     <activity
         android:name=".browser.JianWebAppActivity"
         android:exported="false"

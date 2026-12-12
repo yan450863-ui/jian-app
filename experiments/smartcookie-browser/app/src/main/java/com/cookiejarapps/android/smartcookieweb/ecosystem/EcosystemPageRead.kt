@@ -1,6 +1,7 @@
 package com.cookiejarapps.android.smartcookieweb.ecosystem
 
 import android.os.SystemClock
+import com.cookiejarapps.android.smartcookieweb.browser.spaces.BrowseSpace
 import com.cookiejarapps.android.smartcookieweb.ssl.SiteConnection
 import java.net.URI
 import java.util.Collections
@@ -14,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import mozilla.components.browser.state.selector.findTab
@@ -38,7 +38,11 @@ import mozilla.components.lib.state.Middleware
 import mozilla.components.feature.tabs.TabsUseCases
 import org.json.JSONObject
 
-internal class EcosystemPageRead(private val scope: CoroutineScope, private val viewport: TaskViewport? = null) {
+internal class EcosystemPageRead(
+    private val scope: CoroutineScope,
+    private val viewport: TaskViewport? = null,
+    private val aiContext: () -> String = { BrowseSpace.AI.prefix },
+) {
     private var extension: WebExtension? = null
     private val attached = Collections.newSetFromMap(WeakHashMap<EngineSession, Boolean>())
     private val grants = PageReadGrants<PageReadDocument>(SystemClock::elapsedRealtime)
@@ -49,7 +53,10 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
     private var opening: BackgroundOpen? = null
     @Volatile private var ownedTab: BackgroundOpen? = null
     val temporaryTabId: String? get() = ownedTab?.tabId
+    fun taskStore(general: BrowserStore): BrowserStore = ownedTab?.store ?: general
     private var lastOpenFailure: BackgroundOpen? = null
+    // Keep only the last handoff identity, never its page or website data.
+    private var lastTakeover: Pair<Int, String>? = null
     private val mutableTaskTab = MutableStateFlow<String?>(null)
     val taskTab = mutableTaskTab.asStateFlow()
     private var preview: TaskPreview? = null
@@ -58,19 +65,24 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         scope.launch { request.prepare()?.close() }
     }
 
+    // GeckoWebExtension wraps the native port again for each onPortMessage callback.
+    // Check the registered connection and sender, then match the per-request nonce below.
+    private fun PageReadDocument.acceptsReplyFrom(incoming: Port): Boolean =
+        incoming.engineSession === session && extension?.getConnectedPort(PORT, session) === port &&
+            incoming.senderUrl() == boundSender
+
     private val messages = object : MessageHandler {
         override fun onPortMessage(message: Any, port: Port) {
             val data = message as? JSONObject ?: return
             scope.launch {
                 val stopping = draining
                 if (stopping != null && data.optString("barrier") == stopping.token &&
-                    port.engineSession === stopping.page.session &&
-                    extension?.getConnectedPort(PORT, stopping.page.session) === stopping.page.port) {
+                    stopping.page.acceptsReplyFrom(port)) {
                     completeDrain(stopping)
                     return@launch
                 }
                 val capture = pending ?: return@launch
-                if (port !== capture.page.port || port.engineSession !== capture.page.session || data.optString("id") != capture.id ||
+                if (!capture.page.acceptsReplyFrom(port) || data.optString("id") != capture.id ||
                     !matchesReadDocument(capture.page.url, port.senderUrl(), data.optString("url"), capture.page.boundSender)) return@launch
                 capture.reply.complete(data)
             }
@@ -84,13 +96,13 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         }
     }
 
-    fun start(engine: Engine, store: BrowserStore) {
+    fun start(engine: Engine, store: BrowserStore, aiStore: BrowserStore) {
         engine.installBuiltInWebExtension(
             "jian-ecosystem-read@jianbrowser.app", "resource://android/assets/extensions/jian-ecosystem-read/",
             { installed -> scope.launch {
                 extension = installed
-                store.flow().map { state ->
-                    state.tabs.filter { !it.content.private && (it.contextId == null || it.isBackgroundTaskTab()) }
+                store.flow().combine(aiStore.flow()) { general, ai ->
+                    (general.tabs + ai.tabs).filter { !it.content.private && (it.contextId == null || it.id == temporaryTabId) }
                         .mapNotNull { it.engineState.engineSession }
                 }.distinctUntilChanged().collect { sessions ->
                     sessions.forEach { session ->
@@ -101,13 +113,14 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
             { _ -> },
         )
         scope.launch {
-            store.flow().combine(taskTab) { state, taskId -> state to taskId }.collect { (state, taskId) ->
-                viewport?.update(engine, state, taskId)
+            combine(store.flow(), aiStore.flow(), taskTab) { _, _, taskId -> taskId }.collect { taskId ->
+                val current = taskStore(store)
+                viewport?.update(engine, current.state, taskId)
                 control?.let { active ->
-                    if (!isControlCurrent(active, store)) stopControl()
-                    else if (!isCurrent(active.page, store)) active.invalidateSnapshot()
+                    if (!isControlCurrent(active, current)) stopControl()
+                    else if (!isCurrent(active.page, current)) active.invalidateSnapshot()
                 }
-                draining?.takeIf { onlyNewDocumentRemains(it.page, store) }?.let { completeDrain(it) }
+                draining?.takeIf { onlyNewDocumentRemains(it.page, current) }?.let { completeDrain(it) }
             }
         }
     }
@@ -132,16 +145,25 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         token
     }
 
-    fun openBackground(uid: Int, address: String?, store: BrowserStore, tabs: TabsUseCases): Pair<String, String?> {
+    fun openBackground(uid: Int, address: String?, store: BrowserStore, tabs: TabsUseCases,
+                       space: BrowseSpace = BrowseSpace.AI): Pair<String, String?> {
+        val contextId = when (space) {
+            BrowseSpace.AI -> aiContext().also { if (!BrowseSpace.AI.owns(it)) return "BAD_ARGS" to null }
+            BrowseSpace.GENERAL -> null
+            else -> return "BAD_ARGS" to null
+        }
         val url = backgroundTaskUrl(address) ?: return "BAD_ARGS" to null
         val blank = url == BLANK_TASK_URL
         val origin = if (blank) BLANK_TASK_URL else backgroundOrigin(url) ?: return "BAD_ARGS" to null
         if (!store.state.restoreComplete) return "STARTING" to null
         if (taskTab.value != null) return "BUSY" to null
         // Mozilla selects the first tab even when select is false. Leave home selected on a fresh install.
-        if (store.state.selectedTabId == null) tabs.addTab("about:homepage", selectTab = true, startLoading = false)
+        if (store.state.selectedTabId == null) {
+            if (contextId == null) tabs.addTab("about:homepage", selectTab = true, startLoading = false)
+            else store.dispatch(TabListAction.AddTabAction(createTab(BLANK_TASK_URL, contextId = contextId), select = true))
+        }
         // Task identity belongs to the tab, not Gecko's website-data container.
-        val tab = createTab(url = url, id = BACKGROUND_CONTEXT + UUID.randomUUID())
+        val tab = createTab(url = url, id = BACKGROUND_CONTEXT + UUID.randomUUID(), contextId = contextId)
         val task = BackgroundOpen(uid, UUID.randomUUID().toString(), tab.id, origin, store)
         ownedTab = task
         mutableTaskTab.value = tab.id
@@ -179,6 +201,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
     }
 
     private fun startControl(uid: Int, token: String, page: PageReadDocument) {
+        lastTakeover = null
         val active = Control(uid, token, page)
         control = active
         mutableTaskTab.value = page.tabId
@@ -278,14 +301,14 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
     suspend fun readAutomation(uid: Int, token: String, options: JSONObject, store: BrowserStore): JSONObject {
         if (opening?.matches(uid, token) == true) return JSONObject().put("status", "loading")
         if (lastOpenFailure?.matches(uid, token) == true) return automationFailure("browser_load_failed")
-        val active = currentControl(uid, token, store) ?: return automationFailure("not_authorized")
+        val active = currentControl(uid, token, store) ?: return lostAutomationControl(uid, token)
         if (pending != null || !refreshDocument(active, store)) return JSONObject().put("status", "loading")
         viewport?.resize()
         active.invalidateSnapshot()
         val snapshot = UUID.randomUUID().toString()
         val data = request(active.page, JSONObject().put("op", "automation_snapshot").put("snapshot", snapshot).put("options", options))
             ?: return JSONObject().put("status", "loading")
-        if (currentControl(uid, token, store) !== active) return automationFailure("user_took_over")
+        if (currentControl(uid, token, store) !== active) return lostAutomationControl(uid, token)
         if (!isCurrent(active.page, store)) return JSONObject().put("status", "loading")
         val page = data.optJSONObject("automation") ?: return automationFailure("browser_page_unavailable")
         if (!page.optBoolean("ok")) return page.put("source", "jian_browser")
@@ -306,6 +329,11 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         return page.put("source", "jian_browser").put("sessionId", token)
             .put("capabilities", org.json.JSONArray(automationActions.toList()))
     }
+
+    private fun lostAutomationControl(uid: Int, token: String): JSONObject =
+        if (lastTakeover == (uid to token)) automationFailure("user_took_over")
+            .put("error", "用户已在简浏览器接管页面。请停止本次操作，不要重试或切换浏览器。")
+        else automationFailure("not_authorized").put("error", "当前浏览授权已结束，请停止本次操作。")
 
     fun prepareAction(uid: Int, token: String, snapshot: String, target: String?, command: JSONObject,
                       store: BrowserStore): Pair<String, String?> {
@@ -447,6 +475,9 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
 
     suspend fun takeOver(tabId: String): Boolean {
         if (taskTab.value != tabId) return true
+        lastTakeover = ownedTab?.takeIf { it.tabId == tabId }?.let { it.uid to it.token }
+            ?: control?.takeIf { it.page.tabId == tabId }?.let { it.uid to it.token }
+            ?: draining?.takeIf { it.page.tabId == tabId }?.let { it.uid to it.token }
         val creating = opening
         if (creating?.tabId == tabId) {
             viewport?.close()
@@ -619,7 +650,8 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
 
         fun canRead(tab: TabSessionState, background: Boolean = false): Boolean {
             val content = tab.content
-            if (content.private || (if (background) !tab.isBackgroundTaskTab()
+            if (content.private || (if (background) !tab.isBackgroundTaskTab() ||
+                    (tab.contextId != null && !BrowseSpace.AI.owns(tab.contextId))
                     else tab.contextId != null || tab.isBackgroundTaskTab())) return false
             if (content.loading || content.isPdf ||
                 tab.readerState.active || tab.engineState.crashed || tab.engineState.engineSession == null ||

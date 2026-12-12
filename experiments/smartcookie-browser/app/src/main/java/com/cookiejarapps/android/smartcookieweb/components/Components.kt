@@ -77,6 +77,7 @@ import mozilla.components.lib.publicsuffixlist.PublicSuffixList
 import mozilla.components.lib.state.ext.flow
 import mozilla.components.service.location.LocationService
 import org.mozilla.geckoview.GeckoRuntime
+import com.cookiejarapps.android.smartcookieweb.browser.spaces.BrowseSpaces
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.Autocomplete
 import org.mozilla.geckoview.GeckoResult
@@ -128,7 +129,13 @@ open class Components(private val applicationContext: Context) {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val passwords by lazy { JianPasswords(applicationContext, applicationScope) }
     internal val passwordFill by lazy { JianPasswordFill(applicationScope, passwords) }
-    internal val ecosystemPageRead by lazy { EcosystemPageRead(applicationScope, TaskViewport(applicationContext)) }
+    internal val spaces: BrowseSpaces by lazy {
+        BrowseSpaces(applicationContext, runtime, engine, engineSettings, applicationScope, ecosystemPageRead)
+    }
+    internal val ecosystemPageRead: EcosystemPageRead by lazy {
+        EcosystemPageRead(applicationScope, TaskViewport(applicationContext)) { spaces.ai.contextId }
+    }
+    internal val taskStore get() = ecosystemPageRead.taskStore(store)
     internal val tabKeepAlive = UserPreferences(applicationContext).let { preferences ->
         TabKeepAlive(read = { preferences.keepAliveTabIds }, write = { preferences.keepAliveTabIds = it })
     }

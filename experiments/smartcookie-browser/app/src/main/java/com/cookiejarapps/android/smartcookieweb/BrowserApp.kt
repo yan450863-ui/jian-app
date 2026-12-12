@@ -49,7 +49,7 @@ class BrowserApp : Application() {
         components.engine.warmUp()
         components.offlineCapture.start(components.engine, components.store)
         components.mediaSniffer.start(components.engine, components.store)
-        if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.start(components.engine, components.store)
+        if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.start(components.engine, components.store, components.spaces.ai.store)
         val preferences = UserPreferences(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             BackgroundTabSleep(components.store, components.applicationScope, components.tabKeepAlive, components.tabSleepStatus,

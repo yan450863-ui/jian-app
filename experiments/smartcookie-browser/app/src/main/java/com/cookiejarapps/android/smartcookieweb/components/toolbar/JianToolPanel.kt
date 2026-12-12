@@ -515,7 +515,7 @@ internal class JianToolPanel(
 
     private fun toolTone(key: String) = when (key) {
         "downloads" -> JianChromeStyle.Tone.Download
-        "reader", "translate", "find" -> JianChromeStyle.Tone.Reading
+        "reader", "translate", "find", "spaces" -> JianChromeStyle.Tone.Reading
         "bookmarks", "save-bookmark", "history", "save-offline", "offline-library", "pdf", "print" -> JianChromeStyle.Tone.Library
         "scripts", "block-ads" -> JianChromeStyle.Tone.Extension
         "private" -> JianChromeStyle.Tone.Private
