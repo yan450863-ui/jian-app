@@ -6,11 +6,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import com.cookiejarapps.android.smartcookieweb.*
 import com.cookiejarapps.android.smartcookieweb.browser.JianSiteMode
-import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineCapture
 import com.cookiejarapps.android.smartcookieweb.offline.OfflineLibraryActivity
-import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CancellationException
@@ -145,24 +143,8 @@ class DefaultBrowserToolbarMenuController(
             is ToolbarMenu.Item.History -> browserAnimator.captureEngineViewAndDrawStatically {
                 activity.openJianHistory()
             }
-            is ToolbarMenu.Item.NewTab -> {
-                activity.components.tabsUseCases.addTab.invoke(
-                    if (UserPreferences(activity).homepageType == HomepageChoice.VIEW.ordinal) "about:homepage" else if (UserPreferences(
-                            activity
-                        ).homepageType == HomepageChoice.BLANK_PAGE.ordinal
-                    ) "about:blank" else UserPreferences(activity).customHomepageUrl,
-                    selectTab = true
-                )
-            }
-            is ToolbarMenu.Item.NewPrivateTab -> {
-                activity.components.tabsUseCases.addTab.invoke(
-                    if (UserPreferences(activity).homepageType == HomepageChoice.VIEW.ordinal) "about:homepage" else if (UserPreferences(
-                            activity
-                        ).homepageType == HomepageChoice.BLANK_PAGE.ordinal
-                    ) "about:blank" else UserPreferences(activity).customHomepageUrl,
-                    selectTab = true, private = true
-                )
-            }
+            is ToolbarMenu.Item.NewTab -> activity.openJianTab(false)
+            is ToolbarMenu.Item.NewPrivateTab -> activity.openJianTab(true)
         }
     }
 

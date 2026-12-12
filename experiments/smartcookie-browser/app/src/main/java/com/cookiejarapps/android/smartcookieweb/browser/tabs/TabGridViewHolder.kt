@@ -67,8 +67,15 @@ class TabGridViewHolder(
 
         updateSelectedTabIndicator(isSelected)
 
-        if (thumbnailLoader != null) {
-            val thumbnailSize = THUMBNAIL_SIZE.dpToPx(thumbnailView.context.resources.displayMetrics)
+        val home = tab.content.url == "about:homepage"
+        thumbnailView.visibility = if (home) View.GONE else View.VISIBLE
+        itemView.findViewById<ImageView>(R.id.default_tab_thumbnail).apply {
+            setImageResource(if (home) R.drawable.ic_home else R.drawable.mozac_ic_globe_24)
+            scaleType = if (home) ImageView.ScaleType.CENTER else ImageView.ScaleType.CENTER_INSIDE
+        }
+        if (!home && thumbnailLoader != null) {
+            val target = if (itemView.resources.getBoolean(R.bool.jian_wide_window)) 240 else THUMBNAIL_SIZE
+            val thumbnailSize = target.dpToPx(thumbnailView.context.resources.displayMetrics)
             thumbnailLoader.loadIntoView(
                 thumbnailView,
                 ImageLoadRequest(id = tab.id, size = thumbnailSize, false)

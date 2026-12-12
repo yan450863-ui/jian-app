@@ -15,6 +15,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PageReadPolicyTest {
+    @Test fun historyChangeRequiresBoundSenderAndExactCurrentDocument() {
+        val from = "https://github.com/example/project/edit"
+        val to = "https://github.com/example/project?tab=readme"
+        assertTrue(matchesReadDocument(to, from, to, from))
+        assertFalse(matchesReadDocument(to, from, to))
+        assertFalse(matchesReadDocument(to, from, from, from))
+        assertFalse(matchesReadDocument(to, from, to, from + "2"))
+        assertFalse(matchesReadDocument("https://other.test/", from, "https://other.test/", from))
+    }
+
     private class Document : AutoCloseable {
         var closed = false
         override fun close() { closed = true }

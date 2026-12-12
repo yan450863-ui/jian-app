@@ -24,7 +24,8 @@ internal class JianTranslationBubble(
     private val size = JianChromeStyle.dp(context, 48)
     private val margin = JianChromeStyle.dp(context, 8)
     private val toolbarHeight = context.resources.getDimensionPixelSize(R.dimen.browser_toolbar_height)
-    private val toolbarAtTop = UserPreferences(context).toolbarPosition == ToolbarPosition.TOP.ordinal
+    private val preferences = UserPreferences(context)
+    private val toolbarAtTop get() = !preferences.shouldUseBottomToolbar
     private val tone = JianChromeStyle.Tone.Reading
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private val container = FrameLayout(context)

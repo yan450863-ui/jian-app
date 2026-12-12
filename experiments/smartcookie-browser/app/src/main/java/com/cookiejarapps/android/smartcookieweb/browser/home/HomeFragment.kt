@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.constraintlayout.widget.ConstraintSet
@@ -34,7 +35,7 @@ import com.cookiejarapps.android.smartcookieweb.BrowserActivity
 import com.cookiejarapps.android.smartcookieweb.BrowserDirection
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.addons.AddonsActivity
-import com.cookiejarapps.android.smartcookieweb.browser.BrowsingMode
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabletTabStrip
 import com.cookiejarapps.android.smartcookieweb.browser.CUSTOM_SEARCH_ID
 import com.cookiejarapps.android.smartcookieweb.browser.applySelectedSearchEngine
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageBackgroundChoice
@@ -46,10 +47,11 @@ import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutGridAd
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.displayName
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentHomeBinding
+import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadsActivity
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.ext.nav
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
-import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
+import com.cookiejarapps.android.smartcookieweb.settings.websiteAddress
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputLayout
@@ -70,7 +72,6 @@ import mozilla.components.lib.fetch.httpurlconnection.HttpURLConnectionClient
 import mozilla.components.lib.state.ext.consumeFlow
 import mozilla.components.ui.tabcounter.TabCounterMenu
 import org.mozilla.gecko.util.ThreadUtils
-import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarPosition
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianBrowserChrome
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.BrowserToolbarViewInteractor
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarMenu
@@ -93,6 +94,33 @@ class HomeFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var homeChrome: JianBrowserChrome? = null
+    private var tabletTabs: TabletTabStrip? = null
+
+    private fun updateHomeLayout() {
+        val wide = resources.getBoolean(R.bool.jian_wide_window)
+        binding.homeLibrary.isVisible = wide
+        binding.appName.textSize = if (wide) 26f else 20f
+        (binding.homeSearchRow.layoutParams as LinearLayout.LayoutParams).topMargin =
+            JianChromeStyle.dp(requireContext(), if (wide) 24 else 12)
+        val toolbarId = binding.jianHomeToolbar.id
+        val contentId = binding.homeContent.id
+        ConstraintSet().apply {
+            clone(binding.homeLayout)
+            constrainMaxWidth(contentId, resources.getDimensionPixelSize(R.dimen.jian_home_content_max_width))
+            clear(toolbarId, TOP)
+            clear(toolbarId, BOTTOM)
+            if (UserPreferences(requireContext()).shouldUseBottomToolbar) {
+                connect(toolbarId, BOTTOM, PARENT_ID, BOTTOM)
+                connect(contentId, TOP, PARENT_ID, TOP)
+                connect(contentId, BOTTOM, toolbarId, TOP)
+            } else {
+                connect(toolbarId, TOP, PARENT_ID, TOP)
+                connect(contentId, TOP, toolbarId, BOTTOM)
+                connect(contentId, BOTTOM, PARENT_ID, BOTTOM)
+            }
+            applyTo(binding.homeLayout)
+        }
+    }
     private var searchEnginePicker: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,18 +139,7 @@ class HomeFragment : Fragment() {
         val view = binding.root
 
         val preferences = UserPreferences(requireContext())
-        if (preferences.toolbarPosition == ToolbarPosition.TOP.ordinal) {
-            val toolbarId = binding.jianHomeToolbar.id
-            val contentId = binding.homeContent.id
-            ConstraintSet().apply {
-                clone(binding.homeLayout)
-                clear(toolbarId, BOTTOM)
-                connect(toolbarId, TOP, PARENT_ID, TOP)
-                connect(contentId, TOP, toolbarId, BOTTOM)
-                connect(contentId, BOTTOM, PARENT_ID, BOTTOM)
-                applyTo(binding.homeLayout)
-            }
-        }
+        updateHomeLayout()
 
         binding.shortcutHeader.isVisible = preferences.showShortcuts
         fun showShortcutGrid(open: Boolean) {
@@ -283,6 +300,8 @@ class HomeFragment : Fragment() {
         super.onConfigurationChanged(newConfig)
 
         homeChrome?.dismissMenu()
+        if (_binding != null) updateHomeLayout()
+        tabletTabs?.updateWindow()
     }
 
     private fun openShortcutEditor(shortcut: ShortcutEntity? = null) {
@@ -299,10 +318,12 @@ class HomeFragment : Fragment() {
             .create()
         showShortcutDialog(dialog)
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            val address = url.text.toString().trim()
+            val typed = url.text.toString().trim()
+            val address = websiteAddress(typed)
             feedback.isVisible = false
-            if (address.isEmpty()) {
-                urlField.error = getString(R.string.jian_home_shortcut_url_required)
+            if (address == null) {
+                urlField.error = getString(if (typed.isEmpty()) R.string.jian_home_shortcut_url_required
+                    else R.string.jian_homepage_url_invalid)
                 url.requestFocus()
                 return@setOnClickListener
             }
@@ -384,6 +405,7 @@ class HomeFragment : Fragment() {
         val browser = requireActivity() as BrowserActivity
 
         if (binding.shortcutHeader.isVisible) loadShortcuts()
+        tabletTabs = TabletTabStrip(browser, binding.gestureLayout, binding.homeLayout, viewLifecycleOwner)
         setupHomeSearch()
 
         homeChrome = JianBrowserChrome(
@@ -433,6 +455,7 @@ class HomeFragment : Fragment() {
         searchEnginePicker = null
         homeChrome?.stop()
         homeChrome = null
+        tabletTabs = null
         super.onDestroyView()
 
         _binding = null
@@ -453,6 +476,33 @@ class HomeFragment : Fragment() {
     private fun setupHomeSearch() {
         val context = requireContext()
         val home = binding
+        val browser = requireActivity() as BrowserActivity
+        fun libraryAction(label: Int, icon: Int, tone: JianChromeStyle.Tone, action: () -> Unit) {
+            val button = TextView(context).apply {
+                setText(label)
+                textSize = 15f
+                setTextColor(context.getColor(tone.ink))
+                gravity = Gravity.CENTER
+                minimumHeight = JianChromeStyle.dp(context, 48)
+                setPadding(0, JianChromeStyle.dp(context, 8), 0, JianChromeStyle.dp(context, 8))
+                compoundDrawablePadding = JianChromeStyle.dp(context, 6)
+                setCompoundDrawablesRelativeWithIntrinsicBounds(null, JianChromeStyle.badge(context, icon, tone, true, false), null, null)
+                background = JianChromeStyle.background(context, 16)
+                isFocusable = true
+                setOnClickListener { action() }
+                accessibilityDelegate = object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = android.widget.Button::class.java.name
+                    }
+                }
+            }
+            home.homeLibrary.addView(button, LinearLayout.LayoutParams(JianChromeStyle.dp(context, 104), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        libraryAction(R.string.jian_browser_bookmarks, R.drawable.jian_chrome_bookmark, JianChromeStyle.Tone.Library, browser::openJianBookmarks)
+        libraryAction(R.string.jian_browser_history, R.drawable.jian_chrome_history, JianChromeStyle.Tone.Reading, browser::openJianHistory)
+        libraryAction(if (browser.isJianPrivateMode) R.string.jian_downloads_private else R.string.jian_browser_downloads,
+            R.drawable.jian_chrome_download, JianChromeStyle.Tone.Download) { JianDownloadsActivity.open(context, browser.isJianPrivateMode) }
         val engineButton = home.homeSearchEngine
         home.homeSearchRow.background = JianChromeStyle.shape(
             context, context.getColor(R.color.jian_browser_address), 24,
@@ -563,55 +613,8 @@ class HomeFragment : Fragment() {
 
     private fun handleHomeMenuItem(item: HomeMenu.Item) {
                 when (item) {
-                    HomeMenu.Item.NewTab -> {
-                        browsingModeManager.mode = BrowsingMode.Normal
-                        when(UserPreferences(requireContext()).homepageType){
-                            HomepageChoice.VIEW.ordinal -> {
-                                components.tabsUseCases.addTab.invoke(
-                                    "about:homepage",
-                                    selectTab = true
-                                )
-                            }
-                            HomepageChoice.BLANK_PAGE.ordinal -> {
-                                components.tabsUseCases.addTab.invoke(
-                                    "about:blank",
-                                    selectTab = true
-                                )
-                            }
-                            HomepageChoice.CUSTOM_PAGE.ordinal -> {
-                                components.tabsUseCases.addTab.invoke(
-                                    UserPreferences(requireContext()).customHomepageUrl,
-                                    selectTab = true
-                                )
-                            }
-                        }
-                    }
-                    HomeMenu.Item.NewPrivateTab -> {
-                        browsingModeManager.mode = BrowsingMode.Private
-                        when(UserPreferences(requireContext()).homepageType){
-                            HomepageChoice.VIEW.ordinal -> {
-                                components.tabsUseCases.addTab.invoke(
-                                    "about:homepage",
-                                    selectTab = true,
-                                    private = true
-                                )
-                            }
-                            HomepageChoice.BLANK_PAGE.ordinal -> {
-                                components.tabsUseCases.addTab.invoke(
-                                    "about:blank",
-                                    selectTab = true,
-                                    private = true
-                                )
-                            }
-                            HomepageChoice.CUSTOM_PAGE.ordinal -> {
-                                components.tabsUseCases.addTab.invoke(
-                                    UserPreferences(requireContext()).customHomepageUrl,
-                                    selectTab = true,
-                                    private = true
-                                )
-                            }
-                        }
-                    }
+                    HomeMenu.Item.NewTab -> (requireActivity() as BrowserActivity).openJianTab(false)
+                    HomeMenu.Item.NewPrivateTab -> (requireActivity() as BrowserActivity).openJianTab(true)
                     HomeMenu.Item.Settings -> {
                         (requireActivity() as BrowserActivity).openJianSettings()
                     }

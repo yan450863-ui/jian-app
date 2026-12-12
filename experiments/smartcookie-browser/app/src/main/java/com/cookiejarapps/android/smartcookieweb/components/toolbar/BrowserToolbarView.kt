@@ -38,17 +38,17 @@ interface BrowserToolbarViewInteractor {
 class BrowserToolbarView(
     private val container: ViewGroup,
     private val engineView: EngineView,
-    private val toolbarPosition: ToolbarPosition,
     private val interactor: BrowserToolbarViewInteractor,
     private val customTabSession: CustomTabSessionState?,
     private val lifecycleOwner: LifecycleOwner
 ) {
 
     private val settings = UserPreferences(container.context)
+    private val effectiveToolbarPosition get() = settings.toolbarPositionType
 
     @LayoutRes
-    private val toolbarLayout = when (settings.toolbarPosition) {
-        ToolbarPosition.BOTTOM.ordinal -> R.layout.component_bottom_browser_toolbar
+    private val toolbarLayout = when (effectiveToolbarPosition) {
+        ToolbarPosition.BOTTOM -> R.layout.component_bottom_browser_toolbar
         else -> R.layout.component_browser_top_toolbar
     }
 
@@ -94,11 +94,6 @@ class BrowserToolbarView(
                     false
                 }
 
-                display.progressGravity = when (toolbarPosition) {
-                    ToolbarPosition.BOTTOM -> DisplayToolbar.Gravity.TOP
-                    ToolbarPosition.TOP -> DisplayToolbar.Gravity.BOTTOM
-                }
-
                 val primaryTextColor = ContextCompat.getColor(
                     container.context,
                     R.color.primary_icon
@@ -142,7 +137,7 @@ class BrowserToolbarView(
                 },
                 lifecycleOwner = lifecycleOwner,
                 isPinningSupported = isPinningSupported,
-                shouldReverseItems = settings.toolbarPosition == ToolbarPosition.TOP.ordinal
+                shouldReverseItems = effectiveToolbarPosition == ToolbarPosition.TOP
             ).also { menuToolbar = it }
 
             view.display.setMenuDismissAction {
@@ -204,15 +199,25 @@ class BrowserToolbarView(
      * @param shouldDisableScroll force disable of the dynamic behavior irrespective of the intrinsic checks.
      */
     fun setToolbarBehavior(shouldDisableScroll: Boolean = false) {
-        when (settings.toolbarPosition) {
-            ToolbarPosition.BOTTOM.ordinal -> {
+        val params = view.layoutParams as CoordinatorLayout.LayoutParams
+        if (params.gravity != effectiveToolbarPosition.androidGravity) {
+            params.gravity = effectiveToolbarPosition.androidGravity
+            view.translationY = 0f
+            view.requestLayout()
+        }
+        view.display.progressGravity = when (effectiveToolbarPosition) {
+            ToolbarPosition.BOTTOM -> DisplayToolbar.Gravity.TOP
+            ToolbarPosition.TOP -> DisplayToolbar.Gravity.BOTTOM
+        }
+        when (effectiveToolbarPosition) {
+            ToolbarPosition.BOTTOM -> {
                 if (settings.hideBarWhileScrolling && !isPwaTabOrTwaTab) {
                     setDynamicToolbarBehavior(DependencyGravity.Bottom)
                 } else {
                     expandToolbarAndMakeItFixed()
                 }
             }
-            ToolbarPosition.TOP.ordinal -> {
+            ToolbarPosition.TOP -> {
                 if (!settings.hideBarWhileScrolling ||
                     shouldDisableScroll
                 ) {

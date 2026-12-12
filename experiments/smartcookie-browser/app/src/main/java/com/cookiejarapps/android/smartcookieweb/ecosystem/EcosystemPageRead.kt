@@ -70,8 +70,8 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
                     return@launch
                 }
                 val capture = pending ?: return@launch
-                if (port.engineSession !== capture.page.session || data.optString("id") != capture.id ||
-                    !matchesReadDocument(capture.page.url, port.senderUrl(), data.optString("url"))) return@launch
+                if (port !== capture.page.port || port.engineSession !== capture.page.session || data.optString("id") != capture.id ||
+                    !matchesReadDocument(capture.page.url, port.senderUrl(), data.optString("url"), capture.page.boundSender)) return@launch
                 capture.reply.complete(data)
             }
         }
@@ -188,13 +188,15 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
         }
     }
 
-    private fun documentFor(tab: TabSessionState, background: Boolean = false): PageReadDocument? {
+    private fun documentFor(tab: TabSessionState, background: Boolean = false, previous: PageReadDocument? = null): PageReadDocument? {
         if (!canRead(tab, background)) return null
         val session = tab.engineState.engineSession ?: return null
         val port = extension?.getConnectedPort(PORT, session) ?: return null
         val url = tab.content.url
-        if (!matchesReadDocument(url, port.senderUrl(), url)) return null
-        val document = PageReadDocument(tab.id, url, session, port)
+        // A history.pushState navigation retains the extension port and its original sender URL.
+        val bound = previous?.takeIf { it.tabId == tab.id && it.session === session && it.port === port }?.boundSender
+        if (!matchesReadDocument(url, port.senderUrl(), url, bound)) return null
+        val document = PageReadDocument(tab.id, url, session, port, port.senderUrl())
         session.register(document)
         return document
     }
@@ -542,7 +544,7 @@ internal class EcosystemPageRead(private val scope: CoroutineScope, private val 
     private fun refreshDocument(active: Control, store: BrowserStore): Boolean {
         if (isCurrent(active.page, store)) return true
         val tab = store.state.findTab(active.page.tabId) ?: return false
-        val page = documentFor(tab, background = ownedTab?.tabId == tab.id) ?: return false
+        val page = documentFor(tab, background = ownedTab?.tabId == tab.id, previous = active.page) ?: return false
         active.invalidateSnapshot()
         active.page.close()
         active.page = page
@@ -694,5 +696,8 @@ internal fun readableOrigin(url: String): String? {
     return "$scheme://$host$port"
 }
 
-internal fun matchesReadDocument(expected: String, sender: String, document: String): Boolean =
-    readableOrigin(expected) != null && expected == document && expected.substringBefore('#') == sender.substringBefore('#')
+internal fun matchesReadDocument(expected: String, sender: String, document: String, boundSender: String? = null): Boolean {
+    val origin = readableOrigin(expected) ?: return false
+    return expected == document && (expected.substringBefore('#') == sender.substringBefore('#') ||
+        (sender == boundSender && readableOrigin(sender) == origin))
+}

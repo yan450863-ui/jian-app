@@ -2,18 +2,15 @@ package com.cookiejarapps.android.smartcookieweb.browser
 
 import android.content.Context
 import android.util.AttributeSet
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.doOnNextLayout
-import androidx.core.view.updateLayoutParams
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import mozilla.components.browser.thumbnails.loader.ThumbnailLoader
 import mozilla.components.concept.base.images.ImageLoadRequest
-import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarPosition
 import com.cookiejarapps.android.smartcookieweb.databinding.TabPreviewBinding
 import mozilla.components.browser.state.selector.getNormalOrPrivateTabs
 import mozilla.components.browser.state.selector.selectedTab
@@ -29,12 +26,9 @@ class FakeTab @JvmOverloads constructor(
     private val thumbnailLoader = ThumbnailLoader(context.components.thumbnailStorage)
     private val preferences = UserPreferences(context)
 
-    init {
-        if (preferences.toolbarPosition != ToolbarPosition.BOTTOM.ordinal) {
-            binding.fakeToolbar.updateLayoutParams<LayoutParams> {
-                gravity = Gravity.TOP
-            }
-        }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        (binding.fakeToolbar.layoutParams as LayoutParams).gravity = preferences.toolbarPositionType.androidGravity
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

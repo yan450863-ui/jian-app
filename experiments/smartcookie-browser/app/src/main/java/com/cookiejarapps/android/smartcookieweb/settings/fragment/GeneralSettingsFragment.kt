@@ -1,16 +1,23 @@
 package com.cookiejarapps.android.smartcookieweb.settings.fragment
 
-import android.app.AlertDialog
 import android.content.DialogInterface
 import android.os.Bundle
-import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
-import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.Toast
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
+import com.cookiejarapps.android.smartcookieweb.settings.websiteAddress
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
+import com.google.android.material.radiobutton.MaterialRadioButton
 import com.cookiejarapps.android.smartcookieweb.browser.CUSTOM_SEARCH_ID
 import com.cookiejarapps.android.smartcookieweb.browser.applySelectedSearchEngine
 import com.cookiejarapps.android.smartcookieweb.browser.selectedSearchEngineId
@@ -25,6 +32,7 @@ import androidx.appcompat.app.AlertDialog as MaterialDialog
 class GeneralSettingsFragment : BaseSettingsFragment() {
     private var translationPicker: MaterialDialog? = null
     private var searchEngineDialog: MaterialDialog? = null
+    private var homepageDialog: MaterialDialog? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -110,14 +118,17 @@ class GeneralSettingsFragment : BaseSettingsFragment() {
             }
         )
 
-        clickablePreference(
-                preference = resources.getString(R.string.key_homepage_type),
-                onClick = { pickHomepage() }
+        clickableDynamicPreference(
+            preference = getString(R.string.key_homepage_type),
+            summary = homepageSummary(preferences),
+            onClick = ::pickHomepage,
         )
 
     }
 
     override fun onDestroyView() {
+        homepageDialog?.dismiss()
+        homepageDialog = null
         translationPicker?.dismiss()
         translationPicker = null
         searchEngineDialog?.dismiss()
@@ -125,45 +136,77 @@ class GeneralSettingsFragment : BaseSettingsFragment() {
         super.onDestroyView()
     }
 
-    private fun pickHomepage(){
-        val startingChoice = UserPreferences(requireContext()).homepageType
-        val singleItems = resources.getStringArray(R.array.homepage_types).toMutableList()
-        val checkedItem = UserPreferences(requireContext()).homepageType
+    private fun homepageSummary(preferences: UserPreferences): String {
+        val address = preferences.newTabUrl
+        return when (address) {
+            "about:homepage" -> getString(R.string.default_word)
+            "about:blank" -> getString(R.string.blank_page)
+            else -> address
+        }
+    }
 
-        MaterialAlertDialogBuilder(requireContext())
-                .setTitle(resources.getString(R.string.homepage_type))
-                .setNeutralButton(resources.getString(R.string.cancel)) { _, _ ->
-                    UserPreferences(requireContext()).homepageType = startingChoice
-                }
-                .setPositiveButton(resources.getString(R.string.mozac_feature_prompts_ok)) { _, _ ->}
-                .setSingleChoiceItems(singleItems.toTypedArray(), checkedItem) { dialog, which ->
-                    UserPreferences(requireContext()).homepageType = which
-                    if(UserPreferences(requireContext()).homepageType == HomepageChoice.CUSTOM_PAGE.ordinal){
-                        val builder = AlertDialog.Builder(context)
-                        builder.setTitle(R.string.custom_page)
-
-                        val input = EditText(context)
-                        input.inputType = InputType.TYPE_CLASS_TEXT
-                        builder.setView(input)
-
-                        input.setText(UserPreferences(requireContext()).customHomepageUrl)
-
-                        builder.setPositiveButton(
-                            "OK"
-                        ) { dialog, which ->
-                            UserPreferences(requireContext()).customHomepageUrl = input.text.toString()
-                            Toast.makeText(context, requireContext().resources.getText(R.string.app_restart), Toast.LENGTH_LONG).show()
-                        }
-                        builder.setNegativeButton(
-                            "Cancel"
-                        ) { dialog, which ->
-
-                        }
-
-                        builder.show()
-                    }
-                }
-                .show()
+    private fun pickHomepage(summary: SummaryUpdater) {
+        if (homepageDialog?.isShowing == true) return
+        val preferences = UserPreferences(requireContext())
+        val builder = MaterialAlertDialogBuilder(requireContext())
+        val context = builder.context
+        val labels = resources.getStringArray(R.array.homepage_types)
+        val group = RadioGroup(context).apply {
+            orientation = RadioGroup.VERTICAL
+            val inset = JianChromeStyle.dp(context, 18)
+            setPaddingRelative(inset, JianChromeStyle.dp(context, 8), inset, 0)
+        }
+        val choices = HomepageChoice.entries.associateWith { choice ->
+            MaterialRadioButton(context).apply {
+                id = View.generateViewId()
+                text = labels[choice.ordinal]
+                minHeight = JianChromeStyle.dp(context, 48)
+                group.addView(this, RadioGroup.LayoutParams(RadioGroup.LayoutParams.MATCH_PARENT,
+                    RadioGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+        val field = DialogJianSearchTemplateBinding.inflate(LayoutInflater.from(context))
+        val input = field.searchTemplateInput
+        field.searchTemplateField.setHint(R.string.jian_homepage_address)
+        input.setText(preferences.customHomepageUrl)
+        input.doAfterTextChanged { field.searchTemplateField.error = null }
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(group)
+            addView(field.root)
+            setPadding(0, 0, 0, JianChromeStyle.dp(context, 8))
+        }
+        var choice = HomepageChoice.entries.getOrNull(preferences.homepageType) ?: HomepageChoice.VIEW
+        group.check(choices.getValue(choice).id)
+        field.root.isVisible = choice == HomepageChoice.CUSTOM_PAGE
+        group.setOnCheckedChangeListener { _, id ->
+            choice = choices.entries.firstOrNull { it.value.id == id }?.key ?: return@setOnCheckedChangeListener
+            field.root.isVisible = choice == HomepageChoice.CUSTOM_PAGE
+            if (!field.root.isVisible) {
+                input.clearFocus()
+                WindowCompat.getInsetsController(homepageDialog?.window ?: return@setOnCheckedChangeListener, input)
+                    .hide(WindowInsetsCompat.Type.ime())
+            }
+        }
+        val dialog = builder.setTitle(R.string.homepage_type)
+            .setView(ScrollView(context).apply { addView(body) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.jian_homepage_save, null)
+            .create()
+        homepageDialog = dialog
+        dialog.setOnDismissListener { if (homepageDialog === dialog) homepageDialog = null }
+        dialog.show()
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val url = if (choice == HomepageChoice.CUSTOM_PAGE) websiteAddress(input.text.toString()) else null
+            if (choice == HomepageChoice.CUSTOM_PAGE && url == null) {
+                field.searchTemplateField.error = getString(R.string.jian_homepage_url_invalid)
+                input.requestFocus()
+                return@setOnClickListener
+            }
+            preferences.saveHomepage(choice, url)
+            summary.updateSummary(homepageSummary(preferences))
+            dialog.dismiss()
+        }
     }
 
     private fun pickSearchEngine(onChanged: (String) -> Unit) {

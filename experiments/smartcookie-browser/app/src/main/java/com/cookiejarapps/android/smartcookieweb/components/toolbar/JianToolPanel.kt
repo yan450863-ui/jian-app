@@ -10,6 +10,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextUtils
 import android.view.Gravity
+import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -63,6 +64,7 @@ internal class JianToolPanel(
     private var indicator: LinearLayout? = null
     private var geometry = ""
     private var rebuildPending = false
+    private var animateOpening = false
     private val rebuild = Runnable {
         rebuildPending = false
         layoutPanel()
@@ -100,6 +102,7 @@ internal class JianToolPanel(
     }
 
     fun showTools(value: List<Tool>) {
+        animateOpening = android.animation.ValueAnimator.areAnimatorsEnabled()
         tools = value
         pageItems = emptyList()
         currentPage = 0
@@ -114,7 +117,7 @@ internal class JianToolPanel(
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(0.32f)
+            setDimAmount(if (context.resources.getBoolean(R.bool.jian_wide_window)) 0.18f else 0.32f)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             WindowCompat.setDecorFitsSystemWindows(this, false)
             WindowCompat.getInsetsController(this, root).apply {
@@ -169,10 +172,12 @@ internal class JianToolPanel(
 
     private fun layoutPanel() {
         if (!isShowing) return
-        val width = root.width - root.paddingLeft - root.paddingRight
+        val wide = context.resources.getBoolean(R.bool.jian_wide_window)
+        val usableWidth = root.width - root.paddingLeft - root.paddingRight
+        val width = if (wide) minOf(usableWidth - dp(16), dp(408)) else usableWidth
         val available = root.height - root.paddingTop - root.paddingBottom
         if (width <= 0 || available <= 0) return
-        val signature = "$width/$available/${context.resources.configuration.fontScale}/${root.layoutDirection}"
+        val signature = "$wide/$width/$available/${context.resources.configuration.fontScale}/${root.layoutDirection}"
         if (signature == geometry) return
         val preferredCap = (available * 0.55).toInt()
         val paint = menuButton().paint
@@ -269,7 +274,28 @@ internal class JianToolPanel(
         sheet.removeAllViews()
         sheet.orientation = LinearLayout.VERTICAL
         sheet.setPadding(sidePadding, paddingTop, sidePadding, 0)
-        sheet.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM)
+        if (wide) {
+            val edge = if (UserPreferences(context).shouldUseBottomToolbar) Gravity.BOTTOM else Gravity.TOP
+            sheet.background = JianChromeStyle.shape(context, context.getColor(R.color.jian_browser_surface), 20)
+            sheet.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.END or edge).apply {
+                marginEnd = dp(8)
+                topMargin = dp(8)
+                bottomMargin = dp(8)
+            }
+        } else {
+            sheet.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM)
+        }
+        if (animateOpening && wide) {
+            val bottom = UserPreferences(context).shouldUseBottomToolbar
+            sheet.pivotX = if (root.layoutDirection == View.LAYOUT_DIRECTION_RTL) 0f else width.toFloat()
+            sheet.pivotY = if (bottom) height.toFloat() else 0f
+            sheet.scaleX = 0.94f
+            sheet.scaleY = 0.94f
+            sheet.alpha = 0.5f
+            sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(170L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
+        animateOpening = false
         val recycler = RecyclerView(context).apply {
             id = View.generateViewId()
             layoutManager = LinearLayoutManager(context, if (verticalList) RecyclerView.VERTICAL else RecyclerView.HORIZONTAL, false)
@@ -316,7 +342,7 @@ internal class JianToolPanel(
             })
         }
         addFooter(0, R.string.jian_browser_settings, R.drawable.jian_chrome_settings, 28, onSettings)
-        addFooter(1, R.string.jian_browser_close_tools, R.drawable.jian_chrome_down, 28) {}
+        addFooter(1, R.string.jian_browser_close_tools, if (wide) R.drawable.mozac_ic_cross_24 else R.drawable.jian_chrome_down, 28) {}
         addFooter(2, R.string.jian_browser_exit, R.drawable.jian_chrome_exit, 28, onExit)
         sheet.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, footer))
         val restoredPage = currentPage

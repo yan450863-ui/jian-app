@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.AttributeSet
 import android.view.View
+import android.view.KeyEvent
+import com.google.android.material.snackbar.Snackbar
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.IdRes
@@ -30,6 +32,7 @@ import com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui.BookmarkFrag
 import androidx.lifecycle.lifecycleScope
 import com.cookiejarapps.android.smartcookieweb.browser.home.HomeFragmentDirections
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabsTrayFragment
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.tabAfterClosingSelection
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.canDuplicateTab
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.canReuseDuplicateHistory
 import com.cookiejarapps.android.smartcookieweb.browser.tabs.duplicateSnapshot
@@ -44,7 +47,6 @@ import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.search.SearchDialogFragmentDirections
 import com.cookiejarapps.android.smartcookieweb.ecosystem.showTaskPreview
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
-import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.utils.Utils
 import com.cookiejarapps.android.smartcookieweb.updates.BrowserAutoUpdate
@@ -136,6 +138,90 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         openNavigationSheet { TabsTrayFragment.create(privateGroup) }
     }
 
+    internal fun closeJianTabs(closing: List<TabSessionState>): List<RecoverableTab> {
+        if (jianTabChangeInProgress || isFinishing || supportFragmentManager.isStateSaved) return emptyList()
+        val app = components
+        val state = app.store.state
+        val task = if (BuildConfig.JIAN_ECOSYSTEM) app.ecosystemPageRead.taskTab.value else null
+        val ids = closing.map { it.id }
+        val saved = app.recentlyClosed.remember(closing, task)
+        val selected = state.selectedTab
+        if (selected != null && selected.id in ids) {
+            val nextId = tabAfterClosingSelection(state.tabs, selected, ids.toSet() + listOfNotNull(task))
+                ?: app.tabsUseCases.addTab("about:homepage", selectTab = false, startLoading = false)
+            showJianTab(nextId)
+        }
+        app.tabsUseCases.removeTabs(ids)
+        return saved
+    }
+
+    internal fun closeWithUndo(tab: TabSessionState) {
+        if (tab.content.private != isJianPrivateMode || tab.id == components.ecosystemPageRead.taskTab.value) return
+        val saved = closeJianTabs(listOf(tab)).singleOrNull() ?: return
+        if (components.store.state.findTab(tab.id) != null) return
+        Snackbar.make(binding.root, R.string.jian_tabs_closed, Snackbar.LENGTH_LONG)
+            .setAction(R.string.jian_tabs_undo_close) { reopenTab(saved) }.show()
+    }
+
+    private fun reopenTab(tab: RecoverableTab?) {
+        if (isJianPrivateMode) return
+        if (tab == null) {
+            Snackbar.make(binding.root, R.string.jian_tabs_recent_empty, Snackbar.LENGTH_SHORT).show()
+            return
+        }
+        restoreJianTab(tab) { opened ->
+            if (!opened && !isFinishing) Snackbar.make(binding.root, R.string.jian_tabs_recent_restore_failed,
+                Snackbar.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun dispatchKeyShortcutEvent(event: KeyEvent): Boolean {
+        val shifted = event.hasModifiers(KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
+        if (event.action != KeyEvent.ACTION_DOWN || (!shifted && !event.hasModifiers(KeyEvent.META_CTRL_ON)) ||
+            isFinishing || isInPictureInPictureMode || supportFragmentManager.isStateSaved || !hasWindowFocus()
+        ) return super.dispatchKeyShortcutEvent(event)
+        val destination = navHost.navController.currentDestination?.id
+        val page = navHost.childFragmentManager.primaryNavigationFragment as? BaseBrowserFragment
+        val home = destination == R.id.homeFragment
+        if (!home && (destination != R.id.browserFragment || page == null || page.customTabSessionId != null)) {
+            return super.dispatchKeyShortcutEvent(event)
+        }
+        val state = components.store.state
+        val tab = state.selectedTab ?: return super.dispatchKeyShortcutEvent(event)
+        val key = event.keyCode
+        if (shifted && key != KeyEvent.KEYCODE_TAB && key != KeyEvent.KEYCODE_T && key != KeyEvent.KEYCODE_N) {
+            return super.dispatchKeyShortcutEvent(event)
+        }
+        if (event.repeatCount > 0 && key in listOf(KeyEvent.KEYCODE_T, KeyEvent.KEYCODE_N, KeyEvent.KEYCODE_W)) return true
+        if (!state.restoreComplete || jianTabChangeInProgress) return super.dispatchKeyShortcutEvent(event)
+        when (key) {
+            KeyEvent.KEYCODE_T -> if (shifted) reopenTab(components.recentlyClosed.snapshot().firstOrNull()) else openJianTab()
+            KeyEvent.KEYCODE_N -> if (shifted) openJianTab(true) else return super.dispatchKeyShortcutEvent(event)
+            KeyEvent.KEYCODE_W -> closeWithUndo(tab)
+            KeyEvent.KEYCODE_H -> openJianHistory()
+            KeyEvent.KEYCODE_TAB, in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> {
+                val task = components.ecosystemPageRead.taskTab.value
+                val group = state.tabs.filter { it.content.private == tab.content.private && it.id != task }
+                val index = group.indexOfFirst { it.id == tab.id }
+                if (index < 0) return true
+                val target = when (key) {
+                    KeyEvent.KEYCODE_TAB -> Math.floorMod(index + if (shifted) -1 else 1, group.size)
+                    KeyEvent.KEYCODE_9 -> group.lastIndex
+                    else -> key - KeyEvent.KEYCODE_1
+                }
+                if (target != index) group.getOrNull(target)?.let { showJianTab(it.id) }
+            }
+            KeyEvent.KEYCODE_L -> if (home) navHost.navController.navigate(
+                HomeFragmentDirections.actionGlobalSearchDialog(sessionId = null, pastedText = null)
+            ) else return page?.handlePageShortcut(key) == true
+            KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_R -> if (home || page?.handlePageShortcut(key) != true) {
+                return super.dispatchKeyShortcutEvent(event)
+            }
+            else -> return super.dispatchKeyShortcutEvent(event)
+        }
+        return true
+    }
+
     private fun openNavigationSheet(create: () -> BrowserBottomSheet) {
         val fragments = supportFragmentManager
         if (!isFinishing && !fragments.isStateSaved && fragments.findFragmentByTag(NAVIGATION_SHEET) == null) {
@@ -183,6 +269,11 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     private var originalContext: Context? = null
 
     private var lastToolbarPosition: Int = 0
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        lastToolbarPosition = UserPreferences(this).toolbarPosition
+    }
 
     protected open fun getIntentSessionId(intent: SafeIntent): String? = null
 
@@ -332,7 +423,16 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     @MainThread
-    internal fun openJianHome() = changeJianTab(rememberHomeSource = true) {
+    internal fun openJianHome() {
+        val address = UserPreferences(this).newTabUrl
+        if (address != "about:homepage") {
+            if (!jianTabChangeInProgress) components.sessionUseCases.loadUrl.invoke(address)
+            return
+        }
+        openBuiltInHome()
+    }
+
+    private fun openBuiltInHome() = changeJianTab(rememberHomeSource = true) {
         val privateMode = isJianPrivateMode
         val state = components.store.state
         val home = state.tabs.lastOrNull {
@@ -405,12 +505,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     private fun addJianTab(privateMode: Boolean): String {
-        val preferences = UserPreferences(this)
-        val url = when (preferences.homepageType) {
-            HomepageChoice.BLANK_PAGE.ordinal -> "about:blank"
-            HomepageChoice.CUSTOM_PAGE.ordinal -> preferences.customHomepageUrl
-            else -> "about:homepage"
-        }
+        val url = UserPreferences(this).newTabUrl
         return components.tabsUseCases.addTab(
             url,
             selectTab = true,
@@ -646,15 +741,16 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
                 components.tabsUseCases.addTab.invoke(
                     searchTermOrURL.toNormalizedUrl(),
                     flags = flags,
-                    private = true,
+                    private = isJianPrivateMode,
                 )
             } else {
                 components.sessionUseCases.loadUrl.invoke(searchTermOrURL.toNormalizedUrl(), flags)
             }
         } else {
             if (newTab) {
-                components.searchUseCases.newTabSearch
-                    .invoke(
+                val search = if (isJianPrivateMode) components.searchUseCases.newPrivateTabSearch
+                    else components.searchUseCases.newTabSearch
+                search.invoke(
                             searchTermOrURL,
                             SessionState.Source.Internal.UserEntered,
                             true,

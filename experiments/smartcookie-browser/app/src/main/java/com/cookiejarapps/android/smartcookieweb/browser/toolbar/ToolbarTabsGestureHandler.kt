@@ -15,7 +15,7 @@ internal class ToolbarTabsGestureHandler(
     private val openTabs: () -> Unit,
 ) : SwipeGestureListener {
     private val preferences = UserPreferences(toolbar.context)
-    private val toolbarAtBottom = preferences.shouldUseBottomToolbar
+    private val toolbarAtBottom get() = preferences.shouldUseBottomToolbar
     private val configuration = ViewConfiguration.get(toolbar.context)
     private val swipe = ToolbarTabsSwipe(configuration.scaledTouchSlop.toFloat(), 48f * toolbar.resources.displayMetrics.density)
     private var sourceTabId: String? = null

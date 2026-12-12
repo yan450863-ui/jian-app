@@ -29,6 +29,7 @@ import com.cookiejarapps.android.smartcookieweb.browser.bookmark.repository.Book
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutDatabase
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutEntity
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentBookmarkBinding
+import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
@@ -108,6 +109,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
             true
         }
         binding.bookmarksEmptyAdd.setOnClickListener { addBookmark() }
+        binding.emptySymbol.background = JianChromeStyle.shape(view.context, view.context.getColor(R.color.jian_browser_library_fill), 18)
         binding.bookmarkSearchInput.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) openSearch()
         }
@@ -375,6 +377,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         val empty = items.isEmpty()
         ui.bookmarksEmptyMessage.setText(if (matches == null) R.string.jian_bookmarks_empty else R.string.jian_bookmarks_search_empty)
         ui.bookmarksEmptyAdd.isVisible = matches == null
+        ui.emptySymbol.setImageResource(if (matches == null) R.drawable.jian_chrome_bookmark else R.drawable.jian_chrome_search)
         ui.bookmarksEmpty.isVisible = empty
         scheduleViewportUpdate()
     }
@@ -664,7 +667,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
     }
 
     private fun getPath(folder: BookmarkFolderItem): BookmarkPath {
-        val title = if (folder.parent == null) getString(R.string.action_bookmarks)
+        val title = if (folder.parent == null) getString(R.string.jian_browser_bookmarks)
             else folder.title?.takeIf { it.isNotBlank() } ?: getString(R.string.jian_bookmark_folder_untitled)
         return BookmarkPath(folder, title)
     }

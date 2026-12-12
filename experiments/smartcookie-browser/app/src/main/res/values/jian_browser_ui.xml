@@ -47,6 +47,9 @@
     <string name="jian_tabs_title_with_site">%1$s，%2$s</string>
     <string name="jian_tabs_closed">已关闭标签</string>
     <string name="jian_tabs_undo_close">撤销</string>
+    <string name="jian_homepage_url_invalid">请输入有效的网站地址，例如 example.com</string>
+    <string name="jian_homepage_save">保存</string>
+    <string name="jian_homepage_address">主页网址</string>
     <string name="jian_tabs_close_others">关闭其他标签</string>
     <string name="jian_tabs_close_group">关闭此组标签</string>
     <string name="jian_tabs_select_to_close">多选关闭</string>
@@ -102,6 +105,7 @@
     <string name="jian_browser_bookmarks">书签</string>
     <string name="jian_bookmarks_empty">暂无书签</string>
     <string name="jian_bookmarks_search">搜索书签</string>
+    <string name="jian_bookmarks_add">添加书签</string>
     <string name="jian_bookmarks_search_close">关闭书签搜索</string>
     <string name="jian_bookmarks_show_folder">定位到文件夹</string>
     <string name="jian_bookmark_located">已定位的书签</string>

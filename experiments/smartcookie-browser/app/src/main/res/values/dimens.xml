@@ -10,4 +10,6 @@
     <dimen name="tab_counter_box_width_height">24dp</dimen>
     <dimen name="home_fragment_top_toolbar_header_margin">60dp</dimen>
     <dimen name="jian_tab_grid_row_height">128dp</dimen>
+    <dimen name="jian_home_content_max_width">440dp</dimen>
+    <bool name="jian_wide_window">false</bool>
 </resources>

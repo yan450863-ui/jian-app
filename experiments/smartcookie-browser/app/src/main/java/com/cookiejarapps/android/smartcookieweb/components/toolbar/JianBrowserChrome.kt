@@ -152,6 +152,14 @@ class JianBrowserChrome(
     ) {
         override fun createView(parent: ViewGroup): View = super.createView(parent).apply {
             background = actionFeedback(context)
+            if (sessionId == null && activity != null) {
+                setOnLongClickListener {
+                    activity.openJianTab()
+                    true
+                }
+                ViewCompat.replaceAccessibilityAction(this, AccessibilityActionCompat.ACTION_LONG_CLICK,
+                    context.getString(R.string.jian_tabs_new_tab)) { host, _ -> host.performLongClick() }
+            }
             minimumWidth = JianChromeStyle.dp(context, 48)
             minimumHeight = JianChromeStyle.dp(context, 48)
             stateListAnimator = null
@@ -186,12 +194,41 @@ class JianBrowserChrome(
     }
     private val menu = NavigationAction(R.drawable.jian_chrome_menu,
         { R.string.jian_browser_tools }, { true }) { panel.showTools(tools(store.state)) }
+    private val home = NavigationAction(R.drawable.ic_home, { R.string.jian_browser_home }, { true }) {
+        interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Home)
+    }
+    private val reload = NavigationAction(R.drawable.jian_chrome_reload, { R.string.jian_browser_reload }, { true }) {
+        interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Reload(false))
+    }
+    private val stopLoading = NavigationAction(R.drawable.jian_chrome_stop, { R.string.jian_browser_stop }, { true }) {
+        interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Stop)
+    }
+    private var pageAction: NavigationAction? = null
+    private val windowListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePageActions() }
+
+    private fun updatePageActions() {
+        val page = currentSession
+        val show = !isHomePage && sessionId == null && page != null && toolbar.resources.getBoolean(R.bool.jian_wide_window) &&
+            toolbar.width >= JianChromeStyle.dp(context, 560)
+        val next = when {
+            !show -> null
+            page?.content?.loading == true -> stopLoading
+            else -> reload
+        }
+        if (next === pageAction) return
+        val old = pageAction
+        if (old == null) toolbar.addNavigationAction(home) else toolbar.removeNavigationAction(old)
+        if (next == null) toolbar.removeNavigationAction(home) else toolbar.addNavigationAction(next)
+        pageAction = next
+        toolbar.invalidateActions()
+    }
 
     init {
         toolbar.display.menuBuilder = null
         toolbar.display.menuController = null
         toolbar.addNavigationAction(back)
         toolbar.addNavigationAction(forward)
+        toolbar.addOnLayoutChangeListener(windowListener)
         toolbar.addBrowserAction(tabs)
         toolbar.addBrowserAction(menu)
         toolbar.elevation = 0f
@@ -262,6 +299,7 @@ class JianBrowserChrome(
                 if (!isHomePage && translationMemory.enabled && !translation.isAutoEnabled) scope?.let(translation::open)
                 translation.onSessionChanged(currentSession)
                 navigationHistory.invalidate()
+                updatePageActions()
                 toolbar.invalidateActions()
                 if (panel.isShowing) panel.updateTools(tools(store.state))
                 toolbox?.refresh?.invoke()
@@ -298,6 +336,11 @@ class JianBrowserChrome(
     override fun onDestroy(owner: LifecycleOwner) {
         stop()
         addressBackground?.removeOnLayoutChangeListener(addressLayoutListener)
+        toolbar.removeOnLayoutChangeListener(windowListener)
+        pageAction?.let {
+            toolbar.removeNavigationAction(it)
+            toolbar.removeNavigationAction(home)
+        }
         toolbar.removeNavigationAction(back)
         toolbar.removeNavigationAction(forward)
         toolbar.removeBrowserAction(tabs)
@@ -318,7 +361,19 @@ class JianBrowserChrome(
         val canTranslate = webpage && tab?.readerState?.active == false
         val translated = canTranslate && tab?.translationsState?.isTranslated == true
         val autoTranslating = canTranslate && translation.isAutoEnabled
-        return listOf(
+        val loading = tab?.content?.loading == true
+        val quick = if (sessionId != null || activity == null) emptyList() else listOfNotNull(
+            JianToolPanel.Tool("new-tab", context.getString(if (privateMode) R.string.jian_tabs_new_private_tab
+                else R.string.jian_tabs_new_tab), R.drawable.jian_chrome_add) { activity.openJianTab() },
+            if (isHomePage || tab == null) null else item("reload", if (loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
+                if (loading) R.drawable.jian_chrome_stop else R.drawable.jian_chrome_reload,
+                if (loading) ToolbarMenu.Item.Stop else ToolbarMenu.Item.Reload(false)).copy(enabled = !tab.engineState.crashed),
+            if (isHomePage) null else item("find", R.string.jian_browser_find, R.drawable.jian_chrome_search,
+                ToolbarMenu.Item.FindInPage).copy(enabled = webpage),
+            if (isHomePage) null else item("share", R.string.jian_browser_share, R.drawable.jian_chrome_share,
+                ToolbarMenu.Item.Share).copy(enabled = webpage),
+        )
+        return quick + listOf(
             item("bookmarks", R.string.jian_browser_bookmarks, R.drawable.jian_chrome_bookmark, ToolbarMenu.Item.Bookmarks),
             item("history", R.string.jian_browser_history, R.drawable.jian_chrome_history, ToolbarMenu.Item.History),
             JianToolPanel.Tool("downloads", context.getString(

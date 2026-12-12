@@ -4,7 +4,7 @@ import java.util.UUID
 import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.webextension.Port
 
-internal class PageReadDocument(val tabId: String, val url: String, val session: EngineSession, val port: Port) :
+internal class PageReadDocument(val tabId: String, val url: String, val session: EngineSession, val port: Port, val boundSender: String) :
     EngineSession.Observer, AutoCloseable {
     @Volatile
     var invalidated = false

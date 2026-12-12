@@ -28,8 +28,8 @@ import com.cookiejarapps.android.smartcookieweb.addons.WebExtensionPromptFeature
 import com.cookiejarapps.android.smartcookieweb.browser.BrowsingMode
 import com.cookiejarapps.android.smartcookieweb.browser.bindPrompt
 import com.cookiejarapps.android.smartcookieweb.browser.tabForRestore
-import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
 import com.cookiejarapps.android.smartcookieweb.browser.SwipeGestureLayout
+import com.cookiejarapps.android.smartcookieweb.browser.tabs.TabletTabStrip
 import com.cookiejarapps.android.smartcookieweb.browser.home.HomeFragmentDirections
 import com.cookiejarapps.android.smartcookieweb.components.StoreProvider
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.*
@@ -153,6 +153,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
     private val sharedViewModel: SharedViewModel by activityViewModels()
 
     private var _binding: FragmentBrowserBinding? = null
+    private var tabletTabs: TabletTabStrip? = null
     protected val binding get() = _binding!!
 
     @CallSuper
@@ -183,6 +184,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
             initializeUI(view)
 
             if (customTabSessionId == null) {
+                tabletTabs = TabletTabStrip(requireActivity() as BrowserActivity, binding.gestureLayout, binding.browserWindow, viewLifecycleOwner)
                 val app = requireContext().components
                 app.passwords.bindPrompt(viewLifecycleOwner, requireContext(), app.store)
                 // We currently only need this observer to navigate to home
@@ -259,7 +261,6 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
         _browserToolbarView = BrowserToolbarView(
             container = binding.browserLayout,
             engineView = binding.engineView,
-            toolbarPosition = if(UserPreferences(context).toolbarPosition == ToolbarPosition.BOTTOM.ordinal) ToolbarPosition.BOTTOM else ToolbarPosition.TOP,
             interactor = browserInteractor,
             customTabSession = customTabSessionId?.let { store.state.findCustomTab(it) },
             lifecycleOwner = viewLifecycleOwner
@@ -297,6 +298,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
                     }
                 },
                 restorePreviousLayout = {
+                    browserToolbarView.setToolbarBehavior()
                     val browserEngine = binding.swipeRefresh.layoutParams as CoordinatorLayout.LayoutParams
                     browserEngine.bottomMargin = 0
                     browserToolbarView.view.translationY = 0f
@@ -622,6 +624,10 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
     @VisibleForTesting
     internal fun initializeEngineView(toolbarHeight: Int) {
         val context = requireContext()
+        val params = binding.swipeRefresh.layoutParams as CoordinatorLayout.LayoutParams
+        params.topMargin = 0
+        params.bottomMargin = 0
+        binding.swipeRefresh.requestLayout()
 
         if (UserPreferences(context).hideBarWhileScrolling) {
             binding.engineView.setDynamicToolbarMaxHeight(toolbarHeight)
@@ -663,30 +669,11 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
                         val state = store.state
                         val selected = state.tabForRestore()
                         if (selected == null) {
-                            when(UserPreferences(requireContext()).homepageType){
-                                HomepageChoice.VIEW.ordinal -> {
-                                    components.tabsUseCases.addTab.invoke(
-                                        "about:homepage",
-                                        selectTab = true
-                                    )
-                                    navController.navigate(
-                                        HomeFragmentDirections.actionGlobalHome(
-                                            focusOnAddressBar = false
-                                        )
-                                    )
-                                }
-                                HomepageChoice.BLANK_PAGE.ordinal -> {
-                                    components.tabsUseCases.addTab.invoke(
-                                        "about:blank",
-                                        selectTab = true
-                                    )
-                                }
-                                HomepageChoice.CUSTOM_PAGE.ordinal -> {
-                                    components.tabsUseCases.addTab.invoke(
-                                        UserPreferences(requireContext()).customHomepageUrl,
-                                        selectTab = true
-                                    )
-                                }
+                            val url = UserPreferences(requireContext()).newTabUrl
+                            val home = url == "about:homepage"
+                            components.tabsUseCases.addTab(url, selectTab = true, startLoading = !home)
+                            if (home) {
+                                navController.navigate(HomeFragmentDirections.actionGlobalHome(focusOnAddressBar = false))
                             }
                         } else {
                             if (state.selectedTabId != selected.id) components.tabsUseCases.selectTab(selected.id)
@@ -945,6 +932,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
 
     final override fun onPictureInPictureModeChanged(enabled: Boolean) {
         pipFeature?.onPictureInPictureModeChanged(enabled)
+        tabletTabs?.setFullscreen(enabled || jianFullscreen || webpageFullscreen)
         if (view != null) binding.webVideoPip.isVisible = !enabled && canShowWebVideoPip(getCurrentTab())
     }
 
@@ -958,6 +946,18 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
 
     private var jianFullscreen = false
     private var webpageFullscreen = false
+
+    internal fun handlePageShortcut(key: Int): Boolean {
+        val actions = _browserInteractor ?: return false
+        if (customTabSessionId != null || jianFullscreen || webpageFullscreen) return false
+        when (key) {
+            android.view.KeyEvent.KEYCODE_L -> actions.onBrowserToolbarClicked()
+            android.view.KeyEvent.KEYCODE_F -> actions.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.FindInPage)
+            android.view.KeyEvent.KEYCODE_R -> actions.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Reload(false))
+            else -> return false
+        }
+        return true
+    }
 
     internal fun enterJianFullscreen() {
         if (jianFullscreen || webpageFullscreen || view == null || _browserToolbarView == null) return
@@ -979,6 +979,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
     }
 
     private fun applyFullscreen(inFullScreen: Boolean) {
+        tabletTabs?.setFullscreen(inFullScreen || requireActivity().isInPictureInPictureMode)
         if (inFullScreen) {
             // Close find in page bar if opened
             findInPageIntegration.onBackPressed()
@@ -1023,6 +1024,7 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
      */
     override fun onDestroyView() {
         exitJianFullscreen()
+        tabletTabs = null
         webpageFullscreen = false
         siteInfoDialog?.dismiss()
         siteInfoDialog = null
@@ -1054,6 +1056,13 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
         super.onConfigurationChanged(newConfig)
 
         _browserToolbarView?.dismissMenu()
+        tabletTabs?.updateWindow()
+        _browserToolbarView?.let { toolbar ->
+            toolbar.setToolbarBehavior()
+            if (toolbar.view.isVisible && !jianFullscreen && !webpageFullscreen) {
+                initializeEngineView(resources.getDimensionPixelSize(R.dimen.browser_toolbar_height))
+            }
+        }
     }
 
     // This method is called in response to native web extension messages from

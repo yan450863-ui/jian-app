@@ -21,6 +21,7 @@ import mozilla.components.concept.engine.EngineView
 import mozilla.components.ui.tabcounter.TabCounterMenu.Item
 import mozilla.components.browser.state.selector.normalTabs
 import mozilla.components.browser.state.selector.privateTabs
+import mozilla.components.support.ktx.kotlin.toNormalizedUrl
 
 interface BrowserToolbarController {
     fun handleScroll(offset: Int)
@@ -57,7 +58,7 @@ class DefaultBrowserToolbarController(
         val input = AddressBarInput.from(text) ?: return
         if (input.opensAddress) {
             store.updateSearchTermsOfSelectedSession("")
-            activity.components.sessionUseCases.loadUrl.invoke(input.text)
+            activity.components.sessionUseCases.loadUrl.invoke(input.text.toNormalizedUrl())
             return
         }
 

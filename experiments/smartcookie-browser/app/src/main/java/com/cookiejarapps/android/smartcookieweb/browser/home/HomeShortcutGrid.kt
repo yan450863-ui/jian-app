@@ -28,7 +28,7 @@ class HomeShortcutGrid(context: Context, attrs: AttributeSet) : RecyclerView(con
         val maxWidth = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
             columnWidth * 5
         } else MeasureSpec.getSize(widthMeasureSpec)
-        val columns = (maxWidth / columnWidth).coerceIn(1, 5)
+        val columns = (maxWidth / columnWidth).coerceIn(1, 7)
         grid.spanCount = columns * 2
         (adapter as? ShortcutGridAdapter)?.setColumns(columns)
         val width = (columns * columnWidth).coerceAtMost(maxWidth)

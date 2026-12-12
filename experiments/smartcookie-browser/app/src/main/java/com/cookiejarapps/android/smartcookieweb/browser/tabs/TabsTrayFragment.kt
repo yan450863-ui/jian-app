@@ -650,18 +650,9 @@ class TabsTrayFragment : BrowserBottomSheet() {
         val closing = state.tabs.filter { it.id in idSet }
         if (closing.isEmpty()) return
         clearCloseFeedback()
-        val selected = state.selectedTab
         val app = components
-        val task = activeTaskTabId()
-        val saved = app.recentlyClosed.remember(closing, task)
+        val saved = (requireActivity() as BrowserActivity).closeJianTabs(closing)
         val undo = saved.singleOrNull()?.takeIf { offerUndo && closing.size == 1 && !isSheetPrivate }
-        if (selected != null && selected.id in idSet) {
-            val nextId = tabAfterClosingSelection(state.tabs, selected, idSet + listOfNotNull(task)) ?: app.tabsUseCases.addTab(
-                "about:homepage", selectTab = false, startLoading = false,
-            )
-            (requireActivity() as BrowserActivity).showJianTab(nextId)
-        }
-        app.tabsUseCases.removeTabs(closing.map { it.id })
         if (undo != null) {
             closeFeedbackJob = viewLifecycleOwner.lifecycleScope.launch {
                 val store = app.store
@@ -877,6 +868,18 @@ class TabsTrayFragment : BrowserBottomSheet() {
         scheduleViewportUpdate()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val tray = _binding?.tabsTray ?: return
+        val adapter = listAdapter ?: return
+        val preferences = UserPreferences(requireContext())
+        val anchor = (tray.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: -1
+        adapter.setGridMode(preferences.showTabsInGrid)
+        tray.recycledViewPool.clear()
+        applyTabLayout(tray, adapter.showsGrid, preferences.stackFromBottom)
+        if (anchor >= 0) tray.scrollToPosition(anchor)
+    }
+
     private fun applyTabLayout(tray: RecyclerView, showGrid: Boolean, stackFromBottom: Boolean) {
         tray.layoutManager = if (showGrid) {
             GridLayoutManager(tray.context, tabGridColumns(tray)).apply { reverseLayout = stackFromBottom }
@@ -892,7 +895,8 @@ class TabsTrayFragment : BrowserBottomSheet() {
         val available = tray.width - tray.paddingLeft - tray.paddingRight
         val titleSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, tray.resources.displayMetrics)
         val minimumCardWidth = JianChromeStyle.dp(tray.context, 78) + ceil(titleSize * 5).toInt()
-        return if (available / 2 >= minimumCardWidth) 2 else 1
+        val maxColumns = if (resources.getBoolean(R.bool.jian_wide_window)) 3 else 2
+        return (available / minimumCardWidth).coerceIn(1, maxColumns)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

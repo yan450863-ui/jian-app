@@ -7,11 +7,16 @@ import com.cookiejarapps.android.smartcookieweb.browser.AddonSortType
 import com.cookiejarapps.android.smartcookieweb.browser.BookmarkSortType
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageBackgroundChoice
 import com.cookiejarapps.android.smartcookieweb.settings.HomepageChoice
+import com.cookiejarapps.android.smartcookieweb.settings.newTabAddress
 import com.cookiejarapps.android.smartcookieweb.settings.ThemeChoice
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarPosition
+import com.cookiejarapps.android.smartcookieweb.R
 import mozilla.components.support.ktx.android.content.*
 
 class UserPreferences(appContext: Context): PreferencesHolder {
+
+    private val resources = appContext.resources
+    private val wideWindow get() = resources.getBoolean(R.bool.jian_wide_window)
 
     override val preferences: SharedPreferences =
         appContext.getSharedPreferences(SCW_PREFERENCES, MODE_PRIVATE)
@@ -28,9 +33,19 @@ class UserPreferences(appContext: Context): PreferencesHolder {
     var searchEngineChoice by intPreference(SEARCH_ENGINE, 0)
     var customSearchEngine by booleanPreference(CUSTOM_SEARCH_ENGINE, false)
     var customSearchEngineURL by stringPreference(CUSTOM_SEARCH_ENGINE_URL, "")
-    var toolbarPosition by intPreference(TOOLBAR_POSITION, ToolbarPosition.BOTTOM.ordinal)
+    private var phonePosition by intPreference(TOOLBAR_POSITION, ToolbarPosition.BOTTOM.ordinal)
+    private var tabletPosition by intPreference("tablet_toolbar_position", ToolbarPosition.TOP.ordinal)
+    val toolbarPosition get() = if (wideWindow) tabletPosition else phonePosition
     var homepageType by intPreference(HOMEPAGE_TYPE, HomepageChoice.VIEW.ordinal)
     var customHomepageUrl by stringPreference(HOMEPAGE_URL, "")
+    internal val newTabUrl get() = newTabAddress(homepageType, customHomepageUrl)
+
+    internal fun saveHomepage(choice: HomepageChoice, address: String?) {
+        preferences.edit().apply {
+            putInt(HOMEPAGE_TYPE, choice.ordinal)
+            if (choice == HomepageChoice.CUSTOM_PAGE) putString(HOMEPAGE_URL, requireNotNull(address))
+        }.apply()
+    }
     var webThemeChoice by intPreference(WEB_THEME_CHOICE, ThemeChoice.LIGHT.ordinal)
     var homepageBackgroundChoice by intPreference(HOMEPAGE_BACKGROUND_CHOICE, HomepageBackgroundChoice.NONE.ordinal)
     var homepageBackgroundUrl by stringPreference(HOMEPAGE_BACKGROUND_URL, "")
@@ -43,7 +58,13 @@ class UserPreferences(appContext: Context): PreferencesHolder {
     var fontSizeFactor by floatPreference(FONT_SIZE_FACTOR, 1f)
     var hideBarWhileScrolling by booleanPreference(HIDE_URL_BAR, false)
     var stackFromBottom by booleanPreference(STACK_FROM_BOTTOM, false)
-    var showTabsInGrid by booleanPreference(SHOW_TABS_IN_GRID, false)
+    private var phoneGrid by booleanPreference(SHOW_TABS_IN_GRID, false)
+    private var tabletGrid by booleanPreference("tablet_tabs_in_grid", true)
+    var showTabsInGrid: Boolean
+        get() = if (wideWindow) tabletGrid else phoneGrid
+        set(value) {
+            if (wideWindow) tabletGrid = value else phoneGrid = value
+        }
     var backgroundTabSleep by booleanPreference("jian_background_tab_sleep", false)
     internal var keepAliveTabIds: Set<String>
         get() = preferences.getStringSet("jian_keep_alive_tab_ids", null)?.toSet().orEmpty()
@@ -74,12 +95,13 @@ class UserPreferences(appContext: Context): PreferencesHolder {
             return toolbarPosition == ToolbarPosition.BOTTOM.ordinal
         }
         set(value){
-            toolbarPosition = if(value) ToolbarPosition.BOTTOM.ordinal else ToolbarPosition.TOP.ordinal
+            val position = if (value) ToolbarPosition.BOTTOM.ordinal else ToolbarPosition.TOP.ordinal
+            if (wideWindow) tabletPosition = position else phonePosition = position
         }
 
     val toolbarPositionType: ToolbarPosition
         get(){
-            return if(toolbarPosition == ToolbarPosition.BOTTOM.ordinal) ToolbarPosition.BOTTOM else ToolbarPosition.TOP
+            return if (shouldUseBottomToolbar) ToolbarPosition.BOTTOM else ToolbarPosition.TOP
         }
 
     companion object {

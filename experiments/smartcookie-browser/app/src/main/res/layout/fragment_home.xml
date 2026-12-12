@@ -17,7 +17,7 @@
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:fillViewport="true"
-            app:layout_constraintWidth_max="440dp"
+            app:layout_constraintWidth_max="@dimen/jian_home_content_max_width"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="parent"
@@ -102,6 +102,15 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/homeLibrary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:visibility="gone" />
+
+                <LinearLayout
                     android:id="@+id/shortcut_header"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -134,7 +143,7 @@
         <mozilla.components.browser.toolbar.BrowserToolbar
             android:id="@+id/jian_home_toolbar"
             android:layout_width="0dp"
-            android:layout_height="56dp"
+            android:layout_height="@dimen/browser_toolbar_height"
             android:background="@color/jian_browser_surface"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"

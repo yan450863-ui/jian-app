@@ -25,7 +25,6 @@ import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.browser.CUSTOM_SEARCH_ID
 import com.cookiejarapps.android.smartcookieweb.databinding.FragmentSearchDialogBinding
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
-import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarPosition
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.ext.isAppInDarkTheme
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
@@ -166,8 +165,12 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         ViewCompat.setOnApplyWindowInsetsListener(view) { root, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-            root.updatePadding(left = safe.left, top = safe.top, right = safe.right, bottom = safe.bottom)
+            val gutter = ((root.width - safe.left - safe.right - JianChromeStyle.dp(root.context, 760)) / 2).coerceAtLeast(0)
+            root.updatePadding(left = safe.left + gutter, top = safe.top, right = safe.right + gutter, bottom = safe.bottom)
             insets
+        }
+        view.addOnLayoutChangeListener { root, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) ViewCompat.requestApplyInsets(root)
         }
 
         // When displayed above browser, dismisses dialog on clicking scrim area
@@ -285,11 +288,21 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
             }
         }
 
-        if (UserPreferences(context).toolbarPosition == ToolbarPosition.BOTTOM.ordinal) {
+        positionSuggestions()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (_binding != null) positionSuggestions()
+    }
+
+    private fun positionSuggestions() = with(binding) {
+        val bottom = UserPreferences(root.context).shouldUseBottomToolbar
+        if (bottom != (root.indexOfChild(suggestionArea) == 0)) {
             root.removeView(suggestionArea)
-            root.addView(suggestionArea, 0)
+            root.addView(suggestionArea, if (bottom) 0 else -1)
             suggestionArea.removeView(fillLinkFromClipboard)
-            suggestionArea.addView(fillLinkFromClipboard)
+            suggestionArea.addView(fillLinkFromClipboard, if (bottom) -1 else 0)
         }
     }
 
