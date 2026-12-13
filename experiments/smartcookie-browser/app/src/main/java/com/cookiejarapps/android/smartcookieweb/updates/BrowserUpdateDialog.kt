@@ -59,7 +59,6 @@ internal class BrowserUpdateDialog : DialogFragment() {
                 val feed = BrowserUpdater.check()
                 val info = requireContext().packageManager.getPackageInfo(requireContext().packageName, 0)
                 when {
-                    feed == null -> state(getString(R.string.jian_update_check), getString(R.string.jian_update_no_feed))
                     feed.versionCode <= PackageInfoCompat.getLongVersionCode(info) ->
                         state(getString(R.string.jian_update_check), getString(R.string.jian_update_latest))
                     else -> available(feed)

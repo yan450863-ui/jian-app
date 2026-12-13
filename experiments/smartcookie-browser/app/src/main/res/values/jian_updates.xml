@@ -2,9 +2,8 @@
 <resources>
     <string name="jian_update_github">GitHub 更新</string>
     <string name="jian_update_check">检查更新</string>
-    <string name="jian_update_checking">正在检查 GitHub…</string>
+    <string name="jian_update_checking">正在检查官网和 GitHub 的更新…</string>
     <string name="jian_update_latest">当前已是最新版本</string>
-    <string name="jian_update_no_feed">GitHub 尚未启用在线更新</string>
     <string name="jian_update_no_abi">新版暂未提供适用于此设备的安装包</string>
     <string name="jian_update_check_failed">暂时无法检查更新，请稍后重试</string>
     <string name="jian_update_found">发现新版本 %1$s</string>

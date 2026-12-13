@@ -32,19 +32,25 @@ internal object BrowserUpdater {
 
     private const val CACHE_FOLDER = "browser-update"
     private const val MAX_FEED_BYTES = 32_768L
-    private val hosts = setOf("raw.githubusercontent.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
+    private val hosts = setOf("jian.sugardot.top", "raw.githubusercontent.com", "github.com",
+        "release-assets.githubusercontent.com", "objects.githubusercontent.com")
     private val client = OkHttpClient.Builder().followRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .callTimeout(10, TimeUnit.MINUTES).build()
 
-    suspend fun check(): BrowserUpdateFeed? = withContext(Dispatchers.IO) {
-        get(BrowserUpdateFeed.URL).use { response ->
-            if (response.code == 404) return@withContext null
-            if (!response.isSuccessful) throw IOException("Update feed unavailable")
+    private val feedClient = client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+
+    suspend fun check(): BrowserUpdateFeed = withContext(Dispatchers.IO) {
+        BrowserUpdateFeed.latest(::readFeed)
+    }
+
+    private suspend fun readFeed(address: String): BrowserUpdateFeed =
+        get(address, feedClient, maxRequests = 1).use { response ->
+            if (response.code != 200) throw IOException("Update feed unavailable")
             val input = response.body?.source() ?: throw IOException("Missing update feed")
             val buffer = Buffer()
             while (buffer.size <= MAX_FEED_BYTES) {
-                ensureActive()
+                coroutineContext.ensureActive()
                 if (input.read(buffer, MAX_FEED_BYTES + 1 - buffer.size) == -1L) break
             }
             if (buffer.size > MAX_FEED_BYTES) throw IOException("Update feed too large")
@@ -54,7 +60,6 @@ internal object BrowserUpdater {
                 throw IOException("Invalid update feed", error)
             }
         }
-    }
 
     suspend fun download(context: Context, feed: BrowserUpdateFeed, asset: BrowserUpdateFeed.Asset): File {
         var file: File? = null
@@ -65,8 +70,10 @@ internal object BrowserUpdater {
                 val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
                 folder.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
                 val apk = File.createTempFile("browser-", ".apk", folder).also { file = it }
-                writeVerifiedAsset(apk, asset)
-                verifyPackage(context, apk, feed)
+                feed.downloadFromSources(asset) { address ->
+                    writeVerifiedAsset(apk, asset, address)
+                    verifyPackage(context, apk, feed)
+                }
                 ensureActive()
                 apk
             }
@@ -76,11 +83,11 @@ internal object BrowserUpdater {
         }
     }
 
-    private suspend fun writeVerifiedAsset(file: File, asset: BrowserUpdateFeed.Asset) {
+    private suspend fun writeVerifiedAsset(file: File, asset: BrowserUpdateFeed.Asset, address: String) {
         val hash = MessageDigest.getInstance("SHA-256")
         var total = 0L
-        get(asset.url).use { response ->
-            if (!response.isSuccessful) throw IOException("Update asset unavailable")
+        get(address).use { response ->
+            if (response.code != 200) throw IOException("Update asset unavailable")
             val body = response.body ?: throw IOException("Missing update asset")
             if (body.contentLength().let { it >= 0 && it != asset.size }) throw InvalidApk()
             file.outputStream().buffered().use { output ->
@@ -121,14 +128,14 @@ internal object BrowserUpdater {
             .apply { clipData = ClipData.newRawUri("Browser update", uri) }
     }
 
-    private fun get(address: String): Response {
+    private fun get(address: String, http: OkHttpClient = client, maxRequests: Int = 6): Response {
         var url = address.toHttpUrl()
-        repeat(6) {
+        repeat(maxRequests) {
             if (!url.isHttps || url.port != 443 || url.host !in hosts || url.username.isNotEmpty() || url.password.isNotEmpty()) {
                 throw IOException("Unexpected update address")
             }
             val request = Request.Builder().url(url).cacheControl(CacheControl.FORCE_NETWORK).build()
-            val response = client.newCall(request).execute()
+            val response = http.newCall(request).execute()
             if (!response.isRedirect) return response
             url = response.use { it.header("Location")?.let(url::resolve) } ?: throw IOException("Invalid update redirect")
         }
