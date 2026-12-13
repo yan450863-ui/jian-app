@@ -13,8 +13,9 @@ import java.util.Map;
 final class AppUpdateFeed {
     static final String RELEASES_URL = "https://github.com/yan450863-ui/jian-app/releases?q=app-v";
     static final String URL = "https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/app.json";
+    static final String WEB_URL = "https://jian.sugardot.top/updates/app.json";
     static final String API_URL = "https://api.github.com/repos/yan450863-ui/jian-app/contents/updates/app.json?ref=main";
-    private static final String RELEASE = "https://github.com/yan450863-ui/jian-app/releases/download/";
+    static final String RELEASE = "https://github.com/yan450863-ui/jian-app/releases/download/";
     static final long MAX_APK = 48L * 1024 * 1024;
 
     static final class Asset {
@@ -42,7 +43,8 @@ final class AppUpdateFeed {
         this.patches = patches;
     }
 
-    static AppUpdateFeed parse(String json) throws IOException {
+    static AppUpdateFeed parse(String json) throws IOException { return parse(json, RELEASE); }
+    static AppUpdateFeed parse(String json, String assetPrefix) throws IOException {
         try {
             JSONTokener reader = new JSONTokener(json);
             Object item = reader.nextValue();
@@ -55,7 +57,8 @@ final class AppUpdateFeed {
             if (!tag.equals("v" + version) && !tag.equals("app-v" + version)) throw invalid();
             Object rawNotes = root.opt("notes");
             String notes = rawNotes == null ? "" : text(root, "notes", "(?s).{0,2000}");
-            String prefix = RELEASE + tag + "/";
+            String prefix = assetPrefix.endsWith("/") ? assetPrefix : assetPrefix + "/";
+            if (RELEASE.equals(assetPrefix)) prefix += tag + "/";
             Asset apk = asset(root.getJSONObject("apk"), prefix + "jian-app-" + version + ".apk", MAX_APK);
             Map<Long, Patch> patches = new LinkedHashMap<>();
             if (root.has("patches")) {

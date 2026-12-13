@@ -36,23 +36,23 @@ final class AppUpdater {
 
     static AppUpdateFeed check() throws IOException {
         try {
-            return checkFeed(AppUpdateFeed.URL);
+            return checkFeed(AppUpdateFeed.WEB_URL, "https://jian.sugardot.top/download/app/");
         } catch (IOException first) {
             if (Thread.currentThread().isInterrupted()) throw first;
             try {
-                return checkFeed(AppUpdateFeed.API_URL);
+                return checkFeed(AppUpdateFeed.URL, AppUpdateFeed.RELEASE);
             } catch (IOException second) {
-                second.addSuppressed(first);
-                throw second;
+                try { return checkFeed(AppUpdateFeed.API_URL, AppUpdateFeed.RELEASE); }
+                catch (IOException third) { third.addSuppressed(first); third.addSuppressed(second); throw third; }
             }
         }
     }
 
-    private static AppUpdateFeed checkFeed(String address) throws IOException {
+    private static AppUpdateFeed checkFeed(String address, String assetPrefix) throws IOException {
         HttpURLConnection connection = open(address, true);
         try (InputStream in = body(connection); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             copy(in, out, MAX_FEED, null);
-            return AppUpdateFeed.parse(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            return AppUpdateFeed.parse(new String(out.toByteArray(), StandardCharsets.UTF_8), assetPrefix);
         } finally {
             connection.disconnect();
         }
@@ -204,7 +204,7 @@ final class AppUpdater {
             boolean contentsApi = feed && url.toString().equals(AppUpdateFeed.API_URL);
             if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo() != null
                     || (url.getPort() != -1 && url.getPort() != 443)
-                    || !(host.equals("github.com") || host.equals("raw.githubusercontent.com")
+                    || !(host.equals("jian.sugardot.top") || host.equals("github.com") || host.equals("raw.githubusercontent.com")
                     || host.equals("release-assets.githubusercontent.com") || host.equals("objects.githubusercontent.com")
                     || contentsApi)) {
                 throw new IOException("更新地址不属于 GitHub 发布渠道。");
