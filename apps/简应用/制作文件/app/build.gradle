@@ -13,7 +13,7 @@ android {
    manifestPlaceholders['jianBackgroundDownloads'] = 'true'
   }
  }
- defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 44; versionName '1.7.9'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
+ defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 45; versionName '1.8.0'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
  sourceSets {
   main { java.srcDirs=['src/main/java']; assets.srcDirs=['src/host/assets','src/core-assets']; jniLibs.srcDirs=[];res.srcDirs=[] }
   debug { java.srcDir rootProject.file('../../../shared/android-ui/examples') }
@@ -27,6 +27,8 @@ dependencies { implementation project(':module-apk') }
 dependencies { implementation project(':module-pdf') }
 dependencies { implementation project(':module-documents'); implementation project(':module-video'); implementation project(':module-bili') }
 dependencies {
+ implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+ implementation 'com.google.zxing:core:3.5.3'
  implementation 'org.apache.commons:commons-compress:1.28.0'
  implementation 'dev.rikka.shizuku:api:13.1.5'
  implementation 'dev.rikka.shizuku:provider:13.1.5'

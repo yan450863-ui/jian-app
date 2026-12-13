@@ -16,6 +16,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import android.os.ParcelFileDescriptor;
+import java.io.FileInputStream;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 
 /** Local web modules. The only executable content is confined to the private WebView runner; no ZIP or APK import. */
@@ -45,6 +48,8 @@ public final class PersonalModuleProvider extends ContentProvider {
         try {
             synchronized (PersonalModuleStore.LOCK) {
                 if (!MultiAppLinks.enabled(context)) return result("link_disabled");
+                if (method != null && (method.endsWith("3") || method.equals("capabilities")))
+                    return MiniGateway.call(context, method, arg, extras);
                 switch (method) {
                     case "status":
                         return arg == null && extras == null ? result("ok") : result("invalid_request");

@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "versionCode": 44,
-  "versionName": "1.7.9",
-  "tag": "app-v1.7.9",
-  "notes": "新增网页模块运行台，接收兼容 SugarDot 生成的离线小程序，支持更新、恢复和移除；首页自动检查 GitHub 并提示新版，设置提供 GitHub 地址。沿用固定签名；网页模块需 Android9+，完整 APK。",
+  "versionCode": 45,
+  "versionName": "1.8.0",
+  "tag": "app-v1.8.0",
+  "notes": "新增 schema 3 小应用平台候选，支持安全校验、预览、安装、版本冲突检查、独立运行进程和 GitHub 自动更新。沿用 SugarDot 2.7 固定签名。",
   "apk": {
-    "size": 14293393,
-    "sha256": "6f232922ede1808e800005dfb1e88aa6cde2a94442e1dd72a67373c4f391f934"
+    "size": 14302789,
+    "sha256": "73630d727c22e40072a858af903996b76d19573432be9592571c3eb01753a83e"
   },
   "patches": []
 }
