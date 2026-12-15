@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="jian_wide_window">true</bool>
+    <dimen name="jian_tab_grid_row_height">176dp</dimen>
+    <dimen name="jian_home_content_max_width">640dp</dimen>
+</resources>

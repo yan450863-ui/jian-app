@@ -420,7 +420,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     @MainThread
-    internal fun openJianTab(privateMode: Boolean = isJianPrivateMode) = changeJianTab {
+    internal fun openJianTab(privateMode: Boolean = isJianPrivateMode) = changeJianTab(focusOnAddressBar = true) {
         addJianTab(privateMode)
     }
 
@@ -518,6 +518,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
 
     private fun changeJianTab(
         rememberHomeSource: Boolean = false,
+        focusOnAddressBar: Boolean = false,
         onOpened: ((Boolean) -> Unit)? = null,
         requestTab: suspend () -> String?,
     ) {
@@ -552,8 +553,8 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
                 if (homeSource != null && homeSource.content.private == selected.content.private) {
                     jianHomeReturn = HomeReturn(selected.id, homeSource.id)
                 }
-                if (!navigation.alreadyOnDestination(R.id.homeFragment)) {
-                    navigation.navigate(HomeFragmentDirections.actionGlobalHome(focusOnAddressBar = false))
+                if (focusOnAddressBar || !navigation.alreadyOnDestination(R.id.homeFragment)) {
+                    navigation.navigate(HomeFragmentDirections.actionGlobalHome(focusOnAddressBar))
                 }
             } else {
                 openToBrowser(BrowserDirection.FromGlobal)

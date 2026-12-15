@@ -68,7 +68,6 @@ class ImportExportSettingsFragment : BaseSettingsFragment() {
     }
 
     private fun clearBookmarks() {
-        // TODO: notify bookmark manager to clear bookmarks
         val builder = MaterialAlertDialogBuilder(activity as Activity)
         builder.setTitle(getString(R.string.clear_bookmarks))
         builder.setMessage(getString(R.string.clear_bookmarks_confirm))

@@ -107,6 +107,7 @@ class JianBrowserChrome(
     private var mediaResults: androidx.appcompat.app.AlertDialog? = null
     private var webPlayback: androidx.appcompat.app.AlertDialog? = null
     private var historyLookup: Job? = null
+    private var tabCounterView: View? = null
     private val addressBackground = toolbar.findViewById<View>(BrowserToolbarResources.id.mozac_browser_toolbar_background)
     private val addressOrigin = toolbar.findViewById<View>(BrowserToolbarResources.id.mozac_browser_toolbar_origin_view)
     private val defaultAddressPaddingEnd = addressOrigin?.paddingEnd ?: 0
@@ -152,6 +153,8 @@ class JianBrowserChrome(
         showMaskInPrivateMode = false
     ) {
         override fun createView(parent: ViewGroup): View = super.createView(parent).apply {
+            tabCounterView = this
+            updateTabCounterAccessibility(store.state)
             background = actionFeedback(context)
             if (sessionId == null && activity != null) {
                 setOnLongClickListener {
@@ -192,6 +195,13 @@ class JianBrowserChrome(
                 translationY = frontPageOffset
             }
         }
+    }
+
+    private fun updateTabCounterAccessibility(state: BrowserState) {
+        val view = tabCounterView ?: return
+        val count = state.tabs.count { it.content.private == privateMode }
+        view.contentDescription = context.getString(R.string.jian_browser_tabs, count)
+        view.tooltipText = view.contentDescription
     }
     private val menu = NavigationAction(R.drawable.jian_chrome_menu,
         { R.string.jian_browser_tools }, { true }) { panel.showTools(tools(store.state)) }
@@ -301,6 +311,7 @@ class JianBrowserChrome(
                 translation.onSessionChanged(currentSession)
                 navigationHistory.invalidate()
                 updatePageActions()
+                updateTabCounterAccessibility(store.state)
                 toolbar.invalidateActions()
                 if (panel.isShowing) panel.updateTools(tools(store.state))
                 toolbox?.refresh?.invoke()
@@ -346,6 +357,7 @@ class JianBrowserChrome(
         toolbar.removeNavigationAction(forward)
         toolbar.removeBrowserAction(tabs)
         toolbar.removeBrowserAction(menu)
+        tabCounterView = null
         owner.lifecycle.removeObserver(this)
     }
 

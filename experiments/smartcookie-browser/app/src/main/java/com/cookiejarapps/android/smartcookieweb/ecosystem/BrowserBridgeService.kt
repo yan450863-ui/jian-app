@@ -217,7 +217,7 @@ class BrowserBridgeService : Service() {
                 if (!MultiAppAccess.enabled(applicationContext)) return@onMain automationFailure("multi_app_disabled", "rejected")
                 val value = operation()
                 if (MultiAppAccess.enabled(applicationContext)) value else automationFailure("multi_app_disabled", "rejected")
-            } ?: return bridgeStatus("BUSY")
+            } ?: return bridgeBusyStatus()
             val descriptor = openReadOnly(result.toString())
             replyDescriptor.set(descriptor)
             bridgeStatus("OK").apply {
@@ -236,7 +236,7 @@ class BrowserBridgeService : Service() {
                     if (!MultiAppAccess.enabled(applicationContext)) return@onMain PageReadResult("DISABLED")
                     val page = operation()
                     if (MultiAppAccess.enabled(applicationContext)) page else PageReadResult("DISABLED")
-                } ?: return bridgeStatus("BUSY")
+            } ?: return bridgeBusyStatus()
                 val body = result.text ?: return bridgeStatus(result.status)
                 bridgeStatus("OK").apply {
                     putString("mimeType", "text/plain; charset=utf-8")
@@ -270,7 +270,7 @@ class BrowserBridgeService : Service() {
     }
 
     private fun respond(operation: suspend () -> Bundle): Bundle = try {
-        onMain(operation) ?: bridgeStatus("BUSY")
+        onMain(operation) ?: bridgeBusyStatus()
     } catch (_: RuntimeException) {
         bridgeStatus("INTERNAL")
     }
@@ -336,3 +336,9 @@ internal fun PackageManager.isBridgePeer(browserPackage: String, uid: Int): Bool
 internal val localConsent = InAgentConsent()
 
 internal fun bridgeStatus(status: String): Bundle = Bundle().apply { putString("status", status) }
+
+internal fun bridgeBusyStatus(): Bundle = bridgeStatus("BUSY").apply {
+    // Binder methods are synchronous. Give callers a stable retry hint when the
+    // page operation could not finish within the bounded main-thread window.
+    putLong("retryAfterMs", 350L)
+}

@@ -49,19 +49,19 @@ An Android browser built on GeckoView for web browsing, page translation and sea
 
 ## 功能 / Features
 
-[2.29 浏览空间 / Browsing spaces](../../RELEASE_NOTES_BROWSER_2.29.md)。在「网页工具 → 浏览空间」切换通用、专用 AI、个人、工作或临时空间。各空间分开存放 Cookie 和本地网站数据。离开临时空间时会关闭标签并开始清理数据。网站仍可看到网络地址和设备信息。
+[2.29 浏览空间 / Browsing spaces](../../应用版本/简浏览器_2.29/RELEASE_NOTES_BROWSER_2.29.md)。在「网页工具 → 浏览空间」切换通用、专用 AI、个人、工作或临时空间。各空间分开存放 Cookie 和本地网站数据。离开临时空间时会关闭标签并开始清理数据。网站仍可看到网络地址和设备信息。
 
 搭配[糖点 3.1.14](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.14)，可在指令中指定专用 AI 空间或通用空间，也可以等糖点显示选择卡。点浏览器里的「查看糖点任务」即可预览或接管网页。
 
 Open **Page tools → Browsing spaces** to switch between General, Dedicated AI, Personal, Work and Temporary. Each keeps its own cookies and site storage. Leaving Temporary closes its tabs and starts clearing site data. Websites can still see your IP address and device information. With SugarDot 3.1.14, specify General or Dedicated AI in the request or choose when prompted. Use the task bar to preview or take over the page.
 
-[2.28 日常操作与平板快捷键 / Tablet and keyboard shortcuts](../../RELEASE_NOTES_BROWSER_2.28.md)。网页菜单首行提供新建、刷新或停止、查找和分享。长按标签计数可新建标签。宽窗口提供横向标签栏和书签侧栏。
+[2.28 日常操作与平板快捷键 / Tablet and keyboard shortcuts](../../应用版本/简浏览器_2.28/RELEASE_NOTES_BROWSER_2.28.md)。网页菜单首行提供新建、刷新或停止、查找和分享。长按标签计数可新建标签。宽窗口提供横向标签栏和书签侧栏。
 
 The first menu row offers a new tab, reload or stop, find and share. Hold the tab counter to open a tab. Wide windows add a tab strip and a bookmarks panel.
 
 - **更新：** 每天自动检查一次 GitHub，有适用新版才提醒；关于页可手动检查或打开发行页。下载后校验，由用户确认安装。**Updates:** a daily foreground check prompts for compatible releases. Check manually or open GitHub from About; downloads are verified before user-confirmed installation.
 - **网页浏览：** GeckoView 内核、搜索引擎切换、快捷方式、书签、历史、下载、阅读模式与离线阅读。**Browse:** GeckoView, selectable search engines, shortcuts, bookmarks, history, downloads, reader mode, and offline reading.
-- **下载：** 下载前编辑名称，完成后同步重命名文件和记录并支持中断恢复，失败状态区分原因；嗅探传递媒体类型与实际来源，未完成任务跨进程保留来源。无后缀未加密 HLS 交接需简应用 1.7.7 或更新版本。**Downloads:** edit names before downloading, rename completed files and records together with interruption recovery, show failure categories, and preserve detected MIME and source metadata, including sources for unfinished downloads across process restarts. Extensionless unencrypted HLS handoffs require Jian App 1.7.7 or later.
+- **下载：** 下载前编辑名称，完成后同步重命名文件和记录并支持中断恢复，失败状态区分原因；嗅探传递媒体类型与实际来源，未完成任务跨进程保留来源。无后缀未加密 HLS 交接需简应用 1.7.9 或更新版本。**Downloads:** edit names before downloading, rename completed files and records together with interruption recovery, show failure categories, and preserve detected MIME and source metadata, including sources for unfinished downloads across process restarts. Extensionless unencrypted HLS handoffs require Jian App 1.7.9 or later.
 - **标签保活：** 长按普通网页标签设置保持运行，列表和网格以绿框显示，重启后保留选择；防止浏览器主动休眠，不保证 Android 进程常驻。**Keep tabs running:** long-press a normal web tab to exclude it from browser suspension. Green outlines and choices persist across browser restarts; Android can still reclaim the process.
 - **页面工具：** 网页翻译、页内查找、站点信息、跟踪保护，以及普通与隐私标签。**Page tools:** translation, find in page, site information, tracking protection, and normal or private tabs.
 - **媒体：** 媒体嗅探可查找页面媒体；独立 M3U8 播放器提供可用的清晰度、字幕和音轨选项、画中画，以及可定位点播的前后跳转。来源是否提供这些选项取决于网页和媒体流；独立播放器向清单和分片传递实际嗅探到的 Referer。**Media:** detect page media and open M3U8 streams in a standalone player with available quality, subtitle and audio-track options, picture-in-picture, and seeking for on-demand streams. Options depend on the source. The native player forwards the captured Referer to playlists and segments.
@@ -75,7 +75,7 @@ Version 2.29 uses the SugarDot 2.7.0 release certificate and can upgrade same-si
 
 ### 配套应用 / Companion apps
 
-- [简应用 1.7.8 / Jian App 1.7.8](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.8)：简下载器可接收浏览器交接的支持下载。Jian Downloader can receive supported browser download handoffs.
+- [简应用 1.7.9 / Jian App 1.7.9](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.9)：简下载器可接收浏览器交接的支持下载。Jian Downloader can receive supported browser download handoffs.
 - [SugarDot 正式下载 / SugarDot official download](https://github.com/yan450863-ui/SugarDot/releases/latest)：Android AI Agent。An Android AI agent.
 
 ## 构建 / Build

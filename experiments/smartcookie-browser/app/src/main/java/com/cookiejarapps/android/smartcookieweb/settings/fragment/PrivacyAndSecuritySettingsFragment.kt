@@ -24,7 +24,6 @@ import com.cookiejarapps.android.smartcookieweb.ssl.siteControlResult
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mozilla.components.concept.engine.Engine
@@ -124,11 +123,27 @@ class PrivacyAndSecuritySettingsFragment : BaseSettingsFragment() {
             val components = requireContext().components
             val cutoff = timeArray[spinner.selectedItemPosition]
             components.recentlyClosed.clearSince(cutoff)
-            GlobalScope.launch{
-                components.historyStorage.deleteVisitsSince(cutoff)
-            }
-            Toast.makeText(context, R.string.history_cleared, Toast.LENGTH_LONG).show()
             historyDialog.dismiss()
+            val progress = MaterialAlertDialogBuilder(requireContext())
+                .setMessage(R.string.jian_site_data_clearing)
+                .setCancelable(false)
+                .create()
+            progress.show()
+            viewLifecycleOwner.lifecycleScope.launch {
+                val completed = try {
+                    components.historyStorage.deleteVisitsSince(cutoff)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                progress.dismiss()
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                Toast.makeText(
+                    requireContext(),
+                    if (completed) R.string.history_cleared else R.string.jian_login_data_cleanup_unconfirmed,
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
 
         layout.findViewById<Button>(R.id.cancelButton).setOnClickListener {
@@ -276,10 +291,27 @@ class PrivacyAndSecuritySettingsFragment : BaseSettingsFragment() {
     }
 
     private fun clearPermissions(){
-        requireContext().components.engine.clearData(
-            Engine.BrowsingData.select(Engine.BrowsingData.PERMISSIONS)
-        )
-        GlobalScope.launch { components.permissionStorage.removeAll() }
-        Toast.makeText(context, R.string.permissions_cleared, Toast.LENGTH_LONG).show()
+        val app = requireContext().components
+        val progress = MaterialAlertDialogBuilder(requireContext())
+            .setMessage(R.string.jian_site_data_clearing)
+            .setCancelable(false)
+            .create()
+        progress.show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val completed = try {
+                app.engine.clearData(Engine.BrowsingData.select(Engine.BrowsingData.PERMISSIONS))
+                app.permissionStorage.removeAll()
+                true
+            } catch (_: Exception) {
+                false
+            }
+            progress.dismiss()
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+            Toast.makeText(
+                requireContext(),
+                if (completed) R.string.permissions_cleared else R.string.jian_login_data_cleanup_unconfirmed,
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 }

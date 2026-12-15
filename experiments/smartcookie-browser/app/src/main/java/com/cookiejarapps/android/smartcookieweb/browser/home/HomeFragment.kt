@@ -11,7 +11,6 @@ import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.provider.MediaStore
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -56,8 +55,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -71,7 +70,6 @@ import mozilla.components.concept.fetch.Request
 import mozilla.components.lib.fetch.httpurlconnection.HttpURLConnectionClient
 import mozilla.components.lib.state.ext.consumeFlow
 import mozilla.components.ui.tabcounter.TabCounterMenu
-import org.mozilla.gecko.util.ThreadUtils
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianBrowserChrome
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.BrowserToolbarViewInteractor
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.ToolbarMenu
@@ -166,41 +164,44 @@ class HomeFragment : Fragment() {
                     val request = Request(fullUrl)
                     val client = HttpURLConnectionClient()
 
-                    GlobalScope.launch {
-                        val response = client.fetch(request)
-                        response.use {
-                            val bitmap = it.body.useStream { stream -> BitmapFactory.decodeStream(stream) }
-                            ThreadUtils.runOnUiThread {
-                                if (_binding?.root === view && bitmap != null) {
-                                    val customBackground = object : BitmapDrawable(resources, bitmap) {
-                                        override fun draw(canvas: Canvas) {
-                                            val width = bounds.width()
-                                            val height = bounds.height()
-                                            val bitmapWidth = bitmap.width
-                                            val bitmapHeight = bitmap.height
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val bitmap = try {
+                            val response = client.fetch(request)
+                            response.use { it.body.useStream { stream -> BitmapFactory.decodeStream(stream) } }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            null
+                        }
+                        withContext(Dispatchers.Main.immediate) {
+                            if (_binding?.root === view && bitmap != null) {
+                                val customBackground = object : BitmapDrawable(resources, bitmap) {
+                                    override fun draw(canvas: Canvas) {
+                                        val width = bounds.width()
+                                        val height = bounds.height()
+                                        val bitmapWidth = bitmap.width
+                                        val bitmapHeight = bitmap.height
 
-                                            val scale = maxOf(
-                                                width.toFloat() / bitmapWidth.toFloat(),
-                                                height.toFloat() / bitmapHeight.toFloat()
-                                            )
+                                        val scale = maxOf(
+                                            width.toFloat() / bitmapWidth.toFloat(),
+                                            height.toFloat() / bitmapHeight.toFloat()
+                                        )
 
-                                            val scaledWidth = (bitmapWidth * scale).toInt()
-                                            val scaledHeight = (bitmapHeight * scale).toInt()
+                                        val scaledWidth = (bitmapWidth * scale).toInt()
+                                        val scaledHeight = (bitmapHeight * scale).toInt()
 
-                                            val left = (width - scaledWidth) / 2
-                                            val top = (height - scaledHeight) / 2
+                                        val left = (width - scaledWidth) / 2
+                                        val top = (height - scaledHeight) / 2
 
-                                            val src = Rect(0, 0, bitmapWidth, bitmapHeight)
-                                            val dst = Rect(left, top, left + scaledWidth, top + scaledHeight)
+                                        val src = Rect(0, 0, bitmapWidth, bitmapHeight)
+                                        val dst = Rect(left, top, left + scaledWidth, top + scaledHeight)
 
-                                            canvas.drawBitmap(bitmap, src, dst, paint)
-                                        }
+                                        canvas.drawBitmap(bitmap, src, dst, paint)
                                     }
-
-                                    customBackground.gravity = Gravity.CENTER
-
-                                    binding.homeLayout.background = customBackground
                                 }
+
+                                customBackground.gravity = Gravity.CENTER
+                                binding.homeLayout.background = customBackground
                             }
                         }
                     }
@@ -211,43 +212,45 @@ class HomeFragment : Fragment() {
                 if(uri != ""){
                     if(activity != null) {
                         val contentResolver = requireContext().contentResolver
-                        val bitmap = try {
-                            MediaStore.Images.Media.getBitmap(contentResolver, Uri.parse(uri))
-                        } catch (e: Exception) {
-                            null
-                        }
-
-                        val customBackground = if(bitmap != null) {
-                            object : BitmapDrawable(resources, bitmap) {
-                                override fun draw(canvas: Canvas) {
-                                    val width = bounds.width()
-                                    val height = bounds.height()
-                                    val bitmapWidth = bitmap.width
-                                    val bitmapHeight = bitmap.height
-
-                                    val scale = maxOf(
-                                        width.toFloat() / bitmapWidth.toFloat(),
-                                        height.toFloat() / bitmapHeight.toFloat()
-                                    )
-
-                                    val scaledWidth = (bitmapWidth * scale).toInt()
-                                    val scaledHeight = (bitmapHeight * scale).toInt()
-
-                                    val left = (width - scaledWidth) / 2
-                                    val top = (height - scaledHeight) / 2
-
-                                    val src = Rect(0, 0, bitmapWidth, bitmapHeight)
-                                    val dst =
-                                        Rect(left, top, left + scaledWidth, top + scaledHeight)
-
-                                    canvas.drawBitmap(bitmap, src, dst, paint)
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val bitmap = try {
+                                val source = Uri.parse(uri)
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                                val sample = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 1600)
+                                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                                contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                null
+                            }
+                            withContext(Dispatchers.Main.immediate) {
+                                if (_binding?.root === view && bitmap != null) {
+                                    val customBackground = object : BitmapDrawable(resources, bitmap) {
+                                        override fun draw(canvas: Canvas) {
+                                            val width = bounds.width()
+                                            val height = bounds.height()
+                                            val bitmapWidth = bitmap.width
+                                            val bitmapHeight = bitmap.height
+                                            val scale = maxOf(
+                                                width.toFloat() / bitmapWidth,
+                                                height.toFloat() / bitmapHeight,
+                                            )
+                                            val scaledWidth = (bitmapWidth * scale).toInt()
+                                            val scaledHeight = (bitmapHeight * scale).toInt()
+                                            val left = (width - scaledWidth) / 2
+                                            val top = (height - scaledHeight) / 2
+                                            val src = Rect(0, 0, bitmapWidth, bitmapHeight)
+                                            val dst = Rect(left, top, left + scaledWidth, top + scaledHeight)
+                                            canvas.drawBitmap(bitmap, src, dst, paint)
+                                        }
+                                    }
+                                    customBackground.gravity = Gravity.CENTER
+                                    binding.homeLayout.background = customBackground
                                 }
                             }
-                        } else null
-
-                        customBackground?.gravity = Gravity.CENTER
-
-                        binding.homeLayout.background = customBackground
+                        }
                     }
                 }
             }
