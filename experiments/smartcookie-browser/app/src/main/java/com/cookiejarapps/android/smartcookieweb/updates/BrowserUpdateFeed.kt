@@ -16,7 +16,7 @@ internal class BrowserUpdateFeed private constructor(
 ) {
     data class Asset(val url: String, val size: Long, val sha256: String)
 
-    val releaseUrl: String get() = "https://github.com/yan450863-ui/jian-app/releases/tag/browser-v$versionName"
+    val releaseUrl: String get() = "https://github.com/yan450863-ui/jian-browser/releases/tag/browser-v$versionName"
 
     fun assetFor(abis: List<String>): Asset? = abis.firstNotNullOfOrNull(assets::get)
 
@@ -42,11 +42,11 @@ internal class BrowserUpdateFeed private constructor(
     }
 
     companion object {
-        const val URL = "https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json"
+        const val URL = "https://raw.githubusercontent.com/yan450863-ui/jian-browser/main/updates/browser.json"
         const val SITE_FEED = "https://jian.sugardot.top/updates/browser.json"
         const val SITE_APK = "https://jian.sugardot.top/download/browser"
-        const val RELEASES_URL = "https://github.com/yan450863-ui/jian-app/releases?q=browser-v&expanded=true"
-        private const val RELEASES = "https://github.com/yan450863-ui/jian-app/releases/download"
+        const val RELEASES_URL = "https://github.com/yan450863-ui/jian-browser/releases?q=browser-v&expanded=true"
+        private const val RELEASES = "https://github.com/yan450863-ui/jian-browser/releases/download"
         private const val MAX_APK_BYTES = 350L * 1024 * 1024
         private val versionPattern = Regex("[0-9]{1,8}(?:\\.[0-9]{1,8}){1,3}")
         private val sha256Pattern = Regex("[a-fA-F0-9]{64}")
