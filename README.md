@@ -6,7 +6,7 @@ Jian App is an Android toolbox for downloading files, organizing them in two sta
 
 [下载安装包 / Get the APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.8.0/jian-app-1.8.0.apk) · [选装模块 / Browse modules](#单独下载模块--individual-modules) · [SugarDot](https://github.com/yan450863-ui/SugarDot) · [简浏览器 / Jian Browser](https://github.com/yan450863-ui/jian-browser)
 
-简浏览器已迁至[独立仓库](https://github.com/yan450863-ui/jian-browser)，可在那里查看使用说明、下载和提交问题。 [Jian Browser releases](https://github.com/yan450863-ui/jian-browser/releases/latest)
+## 简浏览器 / Jian Browser`n`n简浏览器已经独立为单独的 Android 浏览器项目。它基于 GeckoView，提供广告拦截、网页翻译、书签整理、视频试看与下载、桌面模式和无痕浏览。`n`n[打开简浏览器独立仓库](https://github.com/yan450863-ui/jian-browser) · [下载最新版](https://github.com/yan450863-ui/jian-browser/releases/latest) · [查看截图与功能介绍](https://github.com/yan450863-ui/jian-browser#现在的界面)
 
 ## 准备一次周末散步 / Plan a weekend walk
 
@@ -26,7 +26,7 @@ Captured in Jian App 1.7.6 on an Android 15 emulator with a fictional itinerary.
 | --- | --- |
 | 简应用 1.8.0 / Jian App 1.8.0 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.8.0/jian-app-1.8.0.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.8.0) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.8.0/SHA256.txt) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
-| 简浏览器 2.42 / Jian Browser 2.42 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.42/jian-browser-2.42-arm64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-browser/releases/tag/browser-v2.42) · [SHA-256](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.42/SHA256.txt) |
+| 简浏览器 2.44 / Jian Browser 2.44 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.44/jian-browser-2.44-arm64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-browser/releases/tag/browser-v2.44) · [SHA-256](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.44/SHA256-2.44.txt) |
 
 ### 单独下载模块 / Individual modules
 
@@ -89,5 +89,6 @@ The current Jian App release uses the SugarDot 2.7.0 release certificate. The pr
 Code owned by the Jian project, including its own Jian Player code, is licensed under [Apache License 2.0](LICENSE). Third-party components retain their original terms. See the [license scope](LICENSE_SCOPE.md) for details.
 
 [构建 / Build](BUILD.md) · [第三方许可与源码 / Third-party licenses and sources](THIRD_PARTY.md)
+
 
 
