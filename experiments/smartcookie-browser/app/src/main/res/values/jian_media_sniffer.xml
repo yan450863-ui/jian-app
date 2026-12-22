@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="jian_browser_sniffer">媒体嗅探</string>
+    <string name="jian_browser_sniffer">嗅探资源</string>
+    <string name="jian_video_count">视频资源 · %1$d</string>
+    <string-array name="jian_quality_labels">
+        <item>自动</item><item>最高画质</item><item>2160p</item><item>1440p</item><item>1080p</item><item>720p</item><item>480p</item><item>360p</item>
+    </string-array>
+    <string-array name="jian_quality_values">
+        <item>0</item><item>-1</item><item>2160</item><item>1440</item><item>1080</item><item>720</item><item>480</item><item>360</item>
+    </string-array>
+    <string name="jian_hide_video_row">收起嗅探栏</string>
+    <string name="jian_video_settings">视频与下载</string>
+    <string name="jian_video_row">显示底栏视频提示</string>
+    <string name="jian_video_cache_info">试看缓存上限 2 GB，完全退出后清除。已下载的文件会保留。</string>
+    <string name="jian_layout_settings">外观与布局</string>
+    <string name="jian_video_controls">网页播放控制</string>
+    <string name="jian_video_shortcuts">网页视频快捷工具</string>
+    <string name="jian_video_shortcuts_summary">在视频上显示内置播放和下载按钮。试看缓存共用 2 GB，完全退出后清除。</string>
     <string name="jian_sniffer_scanning">正在检查当前网页…</string>
     <string name="jian_sniffer_empty">暂无媒体，播放网页视频后再看。</string>
     <string name="jian_sniffer_unavailable">暂时无法读取此页，请刷新网页后再试。</string>
@@ -16,8 +31,8 @@
     <plurals name="jian_sniffer_results">
         <item quantity="other">找到 %1$d 个媒体资源</item>
     </plurals>
-    <string name="jian_sniffer_segments">查看分片（%1$d）</string>
-    <string name="jian_sniffer_hide_segments">收起分片（%1$d）</string>
+    <string name="jian_sniffer_segments">其他资源（%1$d）</string>
+    <string name="jian_sniffer_hide_segments">收起（%1$d）</string>
     <string name="jian_sniffer_close">关闭</string>
     <string name="jian_sniffer_back_to_results">返回结果</string>
     <string name="jian_sniffer_address">资源地址</string>
@@ -35,8 +50,14 @@
     <string name="jian_sniffer_result_changed">此资源已变化，请返回结果重新选择。</string>
     <string name="jian_sniffer_row_changed">资源已变化，请重新选择。</string>
     <string name="jian_sniffer_hls">M3U8</string>
-    <string name="jian_sniffer_play_hls">播放 M3U8</string>
-    <string name="jian_sniffer_play_hls_named">播放 M3U8：%1$s</string>
+    <string name="jian_sniffer_play_hls">内置播放</string>
+    <string name="jian_sniffer_play_hls_named">内置播放 · %1$s</string>
+    <string name="jian_media_local">本地视频</string>
+    <string name="jian_media_preview_status">已缓存 %1$s</string>
+    <string name="jian_media_download">下载</string>
+    <string name="jian_media_exporting">正在合并 MP4</string>
+    <string name="jian_media_export_failed">合并或校验失败，可重试</string>
+    <string name="jian_media_unsupported_download">仅支持未加密、音画合一的点播清单</string>
     <string name="jian_sniffer_hls_download_named">交给简下载器：%1$s</string>
     <string name="jian_hls_loading">正在加载视频…</string>
     <string name="jian_hls_more_controls">更多播放操作</string>
@@ -59,9 +80,14 @@
     <string name="jian_hls_quality_auto">自动</string>
     <string name="jian_hls_quality_mode">清晰度 · %1$s</string>
     <string name="jian_hls_quality_changed">可用清晰度已变化，请重试。</string>
+    <string name="jian_playback_resume_title">继续观看？</string>
+    <string name="jian_playback_resume_message">上次播放到 %1$s</string>
+    <string name="jian_playback_resume">继续</string>
+    <string name="jian_playback_restart">从头播放</string>
     <string name="jian_sniffer_dash">MPD</string>
     <string name="jian_sniffer_video">视频</string>
     <string name="jian_sniffer_audio">音频</string>
     <string name="jian_sniffer_segment">分片</string>
     <string name="jian_sniffer_playing">播放中</string>
+    <string name="jian_view_resources">查看资源</string>
 </resources>

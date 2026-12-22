@@ -2,6 +2,8 @@
   "use strict";
   const topFrame = window === window.top;
   let port;
+  let sniffing = false;
+  browser.runtime.sendMessage({kind:"sniffState"}).then(value => { sniffing = value === true; }).catch(() => {});
   let active = true;
   let retryTimer;
   let retries = 0;
@@ -20,7 +22,8 @@
     return {src: (media.currentSrc || media.src || "").slice(0, 4097),
       audio: media.localName === "audio", playing: !media.paused && !media.ended,
       ready, mime: ready ? declaredSourceMime(media) : "",
-      duration: Number.isFinite(media.duration) && media.duration > 0 ? Math.min(media.duration, 86400) : 0,
+      duration: Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0,
+      height: media.videoHeight || 0,
       encrypted: encryptedMedia.has(media) || Boolean(media.mediaKeys)};
   }
 
@@ -45,6 +48,7 @@
     if (!event.isTrusted || !(event.target instanceof HTMLMediaElement)) return;
     if (event.type === "playing") played.set(event.target, Date.now());
     if (event.type === "encrypted") encryptedMedia.add(event.target);
+    if (!sniffing) return;
     const current = sample(event.target);
     const key = JSON.stringify(current);
     const now = Date.now();
@@ -319,6 +323,16 @@
   }
 
   browser.runtime.onMessage.addListener(message => {
+    if (message?.kind === 'sniffState') {
+      sniffing = message.enabled;
+      lastSample = "";
+      if (topFrame) {
+        if (!sniffing) shortcuts(false);
+        else notifyVideo();
+      }
+      return undefined;
+    }
+    if (message?.kind === 'videoChanged' && topFrame) { notifyVideo(); return undefined; }
     if (message?.kind === "queryMediaSamples") return Promise.resolve({url: location.href, samples: mediaSamples(message.focusUrl)});
     if (message?.kind === "queryPlayers") return Promise.resolve(findPlayers());
     if (message?.kind === "controlPlayer") return controlPlayer(message);
@@ -331,6 +345,71 @@
   });
   for (const event of ["loadedmetadata", "playing", "encrypted"]) addEventListener(event, report, true);
   if (!topFrame) return;
+
+  // Restrict the page gesture to actual empty space, including padding around text.
+  function isBlank(x, y) {
+    const node = document.elementFromPoint(x, y);
+    if (!node || node.isContentEditable || node.closest('a,button,input,textarea,select,label,video,audio,img,canvas,svg,iframe,[role=button],[onclick],[contenteditable]') ||
+        getComputedStyle(node).cursor === 'pointer' || !getSelection()?.isCollapsed) return false;
+    // Firefox may resolve a caret to the parent for user-select:all.
+    const bounds = document.createRange();
+    for (const child of node.childNodes) {
+      if (child.nodeType !== Node.TEXT_NODE || !child.textContent.trim()) continue;
+      bounds.selectNodeContents(child);
+      for (const box of bounds.getClientRects()) {
+        if (x >= box.left - 5 && x <= box.right + 5 && y >= box.top - 6 && y <= box.bottom + 6) return false;
+      }
+    }
+    const caret = document.caretPositionFromPoint?.(x, y);
+    const text = caret?.offsetNode;
+    if (text?.nodeType === Node.TEXT_NODE) {
+      const range = document.createRange();
+      range.setStart(text, Math.max(0, caret.offset - 1));
+      range.setEnd(text, Math.min(text.length, caret.offset + 1));
+      for (const box of range.getClientRects())
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return false;
+    }
+    return true;
+  }
+  let hold;
+  function cancelHold() { clearTimeout(hold); }
+  addEventListener('touchstart', e => {
+    cancelHold();
+    if (!e.isTrusted || e.touches.length !== 1) return;
+    const {clientX:x, clientY:y} = e.touches[0];
+    if (!isBlank(x,y)) return;
+    hold = setTimeout(() => {
+      if (!document.hidden && isBlank(x,y)) {
+        try { port?.postMessage({event:'toolbox', url:location.href}); } catch (_) {}
+      }
+    }, 550);
+  }, {capture:true, passive:true});
+  for (const type of ['touchmove','touchend','touchcancel','scroll','pagehide'])
+    addEventListener(type, cancelHold, {capture:true, passive:true});
+  let notice;
+  function notifyVideo() {
+    if (notice || document.hidden || !port) return;
+    notice = setTimeout(() => {
+      notice = undefined;
+      if (!port || document.hidden) return;
+      try { port.postMessage({event:'changed', url:location.href}); } catch (_) {}
+    }, 220);
+  }
+  const shortcuts = jianVideoShortcuts(media => !media.srcObject && !sample(media).encrypted &&
+    Boolean(media.currentSrc || media.src), (media, action) => {
+      if (!port || document.hidden) return;
+      if (action === 'choose') {
+        try { port.postMessage({event:'choose', url:location.href}); } catch (_) {}
+        return;
+      }
+      findPlayers();
+      const target = [...players.values()].find(player => player.media === media);
+      const url = publicMediaUrl(media.currentSrc || media.src);
+      if (url) url.hash = '';
+      try {
+        port.postMessage({event:action, url:location.href, playerId:target?.id || '', source:url?.href || ''});
+      } catch (_) {}
+    });
 
   function retryConnection() {
     if (!active || document.hidden || retryTimer !== undefined || retries >= 8) return;
@@ -351,9 +430,11 @@
       return;
     }
     port = target;
+    notifyVideo();
     target.onDisconnect.addListener(() => {
       if (port !== target) return;
       port = null;
+      shortcuts(false);
       retryConnection();
     });
     target.onMessage.addListener(async message => {
@@ -365,13 +446,17 @@
       try {
         const result = await browser.runtime.sendMessage({kind: message.action, page: url, samples, focusUrl: message.focusUrl,
           frameId: message.frameId, playerId: message.playerId, command: message.command, value: message.value});
-        if (port === target && url === location.href) target.postMessage({id: message.id, url, result: result || null});
+        if (port === target && url === location.href) {
+          target.postMessage({id: message.id, url, result: result || null});
+          if (typeof message.shortcuts === 'boolean') shortcuts(message.shortcuts && !!result && !result.protected);
+        }
       } catch (_) {}
     });
   }
 
   addEventListener("pagehide", () => {
     active = false;
+    shortcuts(false);
     clearTimeout(retryTimer);
     retryTimer = undefined;
     const previous = port;
@@ -381,6 +466,7 @@
   function resume() {
     retries = 0;
     connect();
+    notifyVideo();
   }
   addEventListener("pageshow", () => { active = true; resume(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) resume(); });

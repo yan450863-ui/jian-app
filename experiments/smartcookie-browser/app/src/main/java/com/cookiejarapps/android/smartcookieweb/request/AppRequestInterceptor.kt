@@ -14,9 +14,24 @@ import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.request.RequestInterceptor
 import mozilla.components.concept.engine.request.RequestInterceptor.InterceptionResponse
 import java.lang.ref.WeakReference
+import androidx.preference.PreferenceManager
+import mozilla.components.browser.state.action.BrowserAction
+import mozilla.components.browser.state.action.ContentAction
+import mozilla.components.browser.state.state.BrowserState
+import mozilla.components.concept.engine.prompt.PromptRequest
+import mozilla.components.lib.state.Middleware
 
 
 class AppRequestInterceptor(val context: Context) : RequestInterceptor {
+    private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+    internal val popupGuard: Middleware<BrowserState, BrowserAction> = { _, next, action ->
+        val popup = (action as? ContentAction.UpdatePromptRequestAction)?.promptRequest as? PromptRequest.Popup
+        if (popup != null && prefs.getBoolean("jian_block_popups", true)) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { popup.onDeny() }
+        } else next(action)
+    }
+
+    private val internalSchemes = setOf("about", "blob", "data", "javascript", "moz-extension", "resource", "file", "content", "view-source")
 
     private var navController: WeakReference<NavController>? = null
 
@@ -39,6 +54,24 @@ class AppRequestInterceptor(val context: Context) : RequestInterceptor {
             if (taskOrigin == BLANK_TASK_URL) return if (uri == BLANK_TASK_URL) null else InterceptionResponse.Deny
             val origin = backgroundOrigin(uri)
             return if (origin == null || (!isSubframeRequest && origin != taskOrigin)) InterceptionResponse.Deny else null
+        }
+        val scheme = android.net.Uri.parse(uri).scheme?.lowercase()
+        val web = scheme == "https" || scheme == "http"
+        if (!web && scheme != null && scheme !in internalSchemes &&
+            (isSubframeRequest || isRedirect || !hasUserGesture || prefs.getBoolean("jian_deny_apps", false))) {
+            return InterceptionResponse.Deny
+        }
+        // Preserve server redirects, explicit navigation and embedded site content.
+        if (web && !isSubframeRequest && !isDirectNavigation && !hasUserGesture && !isRedirect && !isSameDomain &&
+            prefs.getBoolean("jian_block_cross_site", true)) {
+            // The last request can be a denied app link, not the visible document.
+            val source = context.components.store.state.tabs.firstOrNull {
+                it.engineState.engineSession === engineSession
+            }?.content?.url ?: lastUri
+            if (source != null && (source.startsWith("https://") || source.startsWith("http://")) &&
+                !android.net.Uri.parse(source).host.equals(android.net.Uri.parse(uri).host, ignoreCase = true)) {
+                return InterceptionResponse.Deny
+            }
         }
         val response = context.components.appLinksInterceptor.onLoadRequest(
            engineSession, uri, lastUri, hasUserGesture, isSameDomain, isRedirect,

@@ -3,6 +3,8 @@ package com.cookiejarapps.android.smartcookieweb.downloads
 
 import android.content.Context
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.media.UnsupportedMediaException
+import com.cookiejarapps.android.smartcookieweb.media.MediaExportException
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -23,6 +25,8 @@ internal enum class DownloadFailureReason(val label: Int) {
     Permission(R.string.jian_download_failure_permission),
     Storage(R.string.jian_download_failure_storage),
     Incomplete(R.string.jian_download_failure_incomplete),
+    UnsupportedMedia(R.string.jian_media_unsupported_download),
+    MediaExport(R.string.jian_media_export_failed),
     Other(R.string.jian_downloads_failed);
 }
 
@@ -32,6 +36,8 @@ internal fun downloadFailureReason(error: Throwable, saving: Boolean = false): D
         return DownloadFailureReason.Space
     }
     if (causes.any { it is SecurityException }) return DownloadFailureReason.Permission
+    if (causes.any { it is UnsupportedMediaException }) return DownloadFailureReason.UnsupportedMedia
+    if (causes.any { it is MediaExportException }) return DownloadFailureReason.MediaExport
     causes.filterIsInstance<DownloadHttpException>().firstOrNull()?.let {
         return when (it.status) {
             401, 403 -> DownloadFailureReason.Access

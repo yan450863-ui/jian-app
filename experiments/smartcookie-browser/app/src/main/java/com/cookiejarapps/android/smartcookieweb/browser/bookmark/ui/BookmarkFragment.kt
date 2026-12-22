@@ -88,8 +88,13 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
 
         binding.toolBar.apply {
             inflateMenu(R.menu.bookmark_menu)
+            menu.findItem(R.id.bookmarkTransfer).isVisible = !isSheetPrivate
             val ink = context.getColor(R.color.jian_browser_library_ink)
-            setNavigationOnClickListener { if (!handleSheetBack()) dismiss() }
+            setNavigationOnClickListener {
+                if (currentFolder.parent == null && !searching) {
+                    menu.performIdentifierAction(R.id.addFolder, 0)
+                } else if (!handleSheetBack()) dismiss()
+            }
             for (index in 0 until menu.size()) {
                 menu.getItem(index).iconTintList = android.content.res.ColorStateList.valueOf(ink)
             }
@@ -99,6 +104,7 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         binding.toolBar.setOnMenuItemClickListener {
             when (it.itemId) {
                 R.id.sortBookmarks -> pickSort()
+                R.id.bookmarkTransfer -> SettingsActivity.open(activity, SettingsActivity.Section.PersonalCenter)
                 R.id.addBookmark -> addBookmark()
                 R.id.addFolder -> {
                     AddBookmarkFolderDialog(activity, manager, getString(R.string.new_folder_name), currentFolder)
@@ -148,6 +154,16 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         breadCrumbsView.listener = this
 
         setList(basePos)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A completed import swaps the bookmark tree while this sheet is in the background.
+        if (::currentFolder.isInitialized && !manager.containsFolder(currentFolder)) {
+            val folder = manager[currentFolder.id] as? BookmarkFolderItem ?: root
+            pathAdapter.setPath(folderPath(folder))
+            setList(folder)
+        }
     }
 
     private fun addBookmark() {
@@ -281,10 +297,11 @@ class BookmarkFragment : BrowserBottomSheet(), BookmarkAdapter.OnBookmarkRecycle
         val inSearch = searching
         val context = requireContext()
         val ink = context.getColor(R.color.jian_browser_library_ink)
-        val icon = if (atRoot) R.drawable.jian_chrome_down else R.drawable.jian_chrome_back
+        val showFolder = atRoot && !inSearch
+        val icon = if (showFolder) R.drawable.ic_baseline_create_new_folder else R.drawable.jian_chrome_back
         ui.bookmarkFolderTitle.text = getPath(currentFolder).title
         ui.toolBar.navigationIcon = ContextCompat.getDrawable(context, icon)?.mutate()?.apply { setTint(ink) }
-        ui.toolBar.setNavigationContentDescription(if (atRoot) R.string.jian_bookmarks_dismiss else R.string.jian_browser_back)
+        ui.toolBar.setNavigationContentDescription(if (showFolder) R.string.add_folder else R.string.jian_browser_back)
         ui.subBar.isVisible = !atRoot && !inSearch
     }
 

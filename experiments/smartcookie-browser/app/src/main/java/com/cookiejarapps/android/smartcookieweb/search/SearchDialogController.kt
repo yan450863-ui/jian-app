@@ -31,8 +31,14 @@ class SearchDialogController(
 
     override fun handleUrlCommitted(url: String) {
         val input = AddressBarInput.from(url) ?: return
+        remember(input.text)
         openSearchOrUrl(input.text)
         dismissDialog()
+    }
+
+    private fun remember(input: String) {
+        val state = fragmentStore.state
+        if (!state.isPrivate && !activity.isPrivateSearch(state.tabId)) RecentInputs.add(activity, input)
     }
 
     private fun openSearchOrUrl(url: String) {
@@ -63,6 +69,7 @@ class SearchDialogController(
     }
 
     override fun handleUrlTapped(url: String) {
+        remember(url)
         clearToolbarFocus()
 
         activity.openToBrowserAndLoad(
@@ -74,6 +81,7 @@ class SearchDialogController(
 
     override fun handleSearchTermsTapped(searchTerms: String, searchEngine: SearchEngine) {
         if (searchEngine != fragmentStore.state.searchEngineSource.searchEngine) return
+        remember(searchTerms)
         clearToolbarFocus()
 
         activity.openToBrowserAndLoad(

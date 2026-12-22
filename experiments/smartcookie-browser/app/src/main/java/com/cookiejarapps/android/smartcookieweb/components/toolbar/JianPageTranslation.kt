@@ -59,7 +59,6 @@ internal class JianPageTranslation(
     private var feedback: Snackbar? = null
     private var feedbackPage: Page? = null
     private var feedbackHost: SwipeGestureLayout? = null
-    private var bubble: JianTranslationBubble? = null
     private var autoScope: CoroutineScope? = null
     private var autoPage: Page? = null
     private var pendingDetection: Job? = null
@@ -104,7 +103,6 @@ internal class JianPageTranslation(
 
     fun open(scope: CoroutineScope) {
         if (isAutoEnabled) {
-            bubble?.reveal()
             val attemptedOrTimedOut = autoAttempted || pendingDetection?.isCompleted == true || operation?.timedOut == true
             val mayRetry = operation == null || mayRetryOperation()
             if (attemptedOrTimedOut && mayRetry && lookup?.isActive != true &&
@@ -113,16 +111,21 @@ internal class JianPageTranslation(
             }
             return
         }
-        val host = anchor.rootView.findViewById<ViewGroup>(R.id.browserLayout) ?: return
         if (mayRetryOperation()) finishOperation()
         memory.enabled = true
         autoScope = scope
-        bubble = JianTranslationBubble(host, memory) {
-            close()
-            notify(R.string.jian_translation_auto_stopped)
-        }
-        operation?.let { bubble?.status(operationStatus(it)) }
         onSessionChanged(currentSession())
+    }
+
+    fun toggle(scope: CoroutineScope) {
+        val selected = pageFor(currentSession())
+        val translated = currentSession()?.translationsState?.isTranslated == true
+        if (!isAutoEnabled && !translated) return request(scope)
+        close()
+        if (translated && selected != null) {
+            page = selected
+            submit(scope, selected)
+        }
     }
 
     private fun mayRetryOperation(): Boolean {
@@ -174,8 +177,6 @@ internal class JianPageTranslation(
         approvals.clearPrivate()
         targetPicker?.dismiss()
         targetPicker = null
-        bubble?.close()
-        bubble = null
         clearPage()
     }
 
@@ -193,12 +194,9 @@ internal class JianPageTranslation(
 
     private fun advanceAuto(session: SessionState?, selected: Page?, ready: Boolean) {
         val scope = autoScope ?: return
-        bubble?.show(session is TabSessionState && !session.readerState.active && isWebPage(session.content.url))
         if (autoPage != selected) {
             autoPage = selected
             autoAttempted = false
-            if (selected != null && session != null) notifyRecent(selected, session, ready)
-            else bubble?.status(R.string.jian_translation_checking)
         }
         if (selected == null || session == null || autoAttempted || operation != null || targetPicker?.isShowing == true) return
         page = selected
@@ -262,16 +260,6 @@ internal class JianPageTranslation(
         return true
     }
 
-    private fun notifyRecent(selected: Page, session: SessionState, ready: Boolean) {
-        val status = if (selected.privateMode) null else memory.status(selected.tabId, selected.url, selected.target)
-        val translated = ready && session.translationsState.isTranslated
-        if (status == R.string.jian_translation_done && !translated) {
-            bubble?.status(R.string.jian_translation_checking)
-            return
-        }
-        bubble?.status(status ?: R.string.jian_translation_checking)
-    }
-
     private fun presentModel(scope: CoroutineScope, page: Page, source: Language, target: Language, size: Long?) {
         if (!isCurrent(page)) return
         val model = TranslationPair(source.code, target.code)
@@ -283,7 +271,6 @@ internal class JianPageTranslation(
             size == 0L -> submit(scope, page, source.code, target.code)
             !page.privateMode && memory.skippedModel(page.tabId, page.url, page.target) == model -> skipModel()
             else -> {
-                bubble?.status(R.string.jian_translation_model)
                 show(page, MaterialAlertDialogBuilder(context)
                     .setTitle(R.string.jian_translation_model)
                     .setMessage(context.getString(R.string.jian_translation_model_size, Formatter.formatFileSize(context, size)))
@@ -368,8 +355,7 @@ internal class JianPageTranslation(
         if (!anchor.isAttachedToWindow || page != null && page != pageFor(currentSession())) return
         dismissFeedback()
         val selected = page
-        if (bubble != null && selected != null) {
-            bubble?.status(resource)
+        if (isAutoEnabled && selected != null) {
             if (!selected.privateMode && resource in stableStatuses) {
                 memory.remember(selected.tabId, selected.url, selected.target, resource, skippedModel)
             }

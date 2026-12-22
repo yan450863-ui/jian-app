@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.util.AttributeSet
 import android.view.View
 import android.view.KeyEvent
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import com.google.android.material.snackbar.Snackbar
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -300,6 +301,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
             BrowsingMode.fromBoolean(components.store.state.selectedTab?.content?.private == true)
         )
         currentTheme = browsingModeManager.mode
+        updateWindowPrivacy(currentTheme)
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         val view = binding.root
@@ -396,8 +398,16 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
         }
     }
 
+    // The same window hosts home and web content. A fragment leaving the screen must
+    // never clear protection on the next private page, including across recreation.
+    private fun updateWindowPrivacy(mode: BrowsingMode) {
+        val secure = mode.isPrivate || components.store.state.selectedTab?.content?.private == true
+        if (secure) window.addFlags(FLAG_SECURE) else window.clearFlags(FLAG_SECURE)
+    }
+
     protected open fun createBrowsingModeManager(initialMode: BrowsingMode): BrowsingModeManager {
         return DefaultBrowsingModeManager(initialMode) { newMode ->
+            updateWindowPrivacy(newMode)
             if (!jianTabChangeInProgress && newMode != currentTheme) {
                 if(!isFinishing) recreate()
             }
@@ -420,7 +430,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     @MainThread
-    internal fun openJianTab(privateMode: Boolean = isJianPrivateMode) = changeJianTab(focusOnAddressBar = true) {
+    internal fun openJianTab(privateMode: Boolean = isJianPrivateMode) = changeJianTab {
         addJianTab(privateMode)
     }
 
@@ -507,7 +517,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     }
 
     private fun addJianTab(privateMode: Boolean): String {
-        val url = UserPreferences(this).newTabUrl
+        val url = UserPreferences(this).newTabUrl.takeUnless { it == "about:blank" } ?: "about:homepage"
         return components.tabsUseCases.addTab(
             url,
             selectTab = true,
@@ -549,6 +559,7 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
                 return@launch
             }
 
+            if (selected.content.private) window.addFlags(FLAG_SECURE)
             if (selected.content.url == "about:homepage") {
                 if (homeSource != null && homeSource.content.private == selected.content.private) {
                     jianHomeReturn = HomeReturn(selected.id, homeSource.id)
@@ -604,10 +615,10 @@ open class BrowserActivity : LocaleAwareAppCompatActivity(), ComponentCallbacks2
     override fun onCreateView(parent: View?, name: String, context: Context, attrs: AttributeSet): View? =
         when (name) {
             EngineView::class.java.name -> components.engine.createView(context, attrs).apply {
-                selectionActionDelegate = DefaultSelectionActionDelegate(
+                selectionActionDelegate = JianSelectionActions(this@BrowserActivity, DefaultSelectionActionDelegate(
                         store = components.store,
                         context = context
-                )
+                ))
             }.asView()
             else -> super.onCreateView(parent, name, context, attrs)
         }

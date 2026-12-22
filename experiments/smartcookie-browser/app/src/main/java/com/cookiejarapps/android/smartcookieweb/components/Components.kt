@@ -147,7 +147,6 @@ open class Components(private val applicationContext: Context) {
     internal val mediaSniffer by lazy { MediaSniffer(applicationScope) }
     companion object {
         const val BROWSER_PREFERENCES = "browser_preferences"
-        const val PREF_LAUNCH_EXTERNAL_APP = "launch_external_app"
     }
 
     val publicSuffixList by lazy { PublicSuffixList(applicationContext) }
@@ -295,6 +294,7 @@ open class Components(private val applicationContext: Context) {
                         passwords,
                         tabKeepAlive,
                         tabSleepStatus,
+                        appRequestInterceptor.popupGuard,
                         siteMode.middleware(applicationScope),
                         DownloadRecovery(applicationContext, applicationScope, downloadFileUtils),
                         DownloadMiddleware(
@@ -401,12 +401,7 @@ open class Components(private val applicationContext: Context) {
     val appLinksInterceptor by lazy {
         AppLinksInterceptor(
                 applicationContext,
-                launchInApp = {
-                    applicationContext.components.preferences.getBoolean(
-                            PREF_LAUNCH_EXTERNAL_APP,
-                            false
-                    )
-                }
+                launchInApp = { false }
         )
     }
 

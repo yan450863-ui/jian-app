@@ -1,6 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <Preference
+        android:key="bookmarks_busy"
+        android:selectable="false"
+        android:title="@string/jian_bookmarks_busy" />
+
+    <PreferenceCategory android:title="@string/jian_html_bookmarks">
+        <Preference
+            android:key="import_html_bookmarks"
+            android:title="@string/jian_html_import"
+            android:summary="@string/jian_html_import_hint"
+            android:singleLineTitle="false" />
+        <Preference
+            android:key="export_html_bookmarks"
+            android:title="@string/jian_html_export"
+            android:summary="@string/jian_html_export_hint"
+            android:singleLineTitle="false" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/backup_bookmarks">
         <Preference
             android:key="@string/key_import_bookmarks"

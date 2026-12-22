@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import androidx.annotation.VisibleForTesting
 import androidx.core.view.updateLayoutParams
 import com.cookiejarapps.android.smartcookieweb.R
@@ -60,6 +61,15 @@ class ToolbarView(
             }
 
             private = isPrivate
+            if (isPrivate) {
+                findViewById<View>(R.id.mozac_browser_toolbar_url_view).apply {
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                    isSaveEnabled = false
+                    (this as? android.widget.TextView)?.let {
+                        it.imeOptions = it.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    }
+                }
+            }
 
             setOnEditListener(object : mozilla.components.concept.toolbar.Toolbar.OnEditListener {
                 override fun onCancelEditing(): Boolean {

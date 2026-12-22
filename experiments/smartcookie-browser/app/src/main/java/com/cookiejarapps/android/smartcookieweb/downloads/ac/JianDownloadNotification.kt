@@ -276,7 +276,7 @@ internal object JianDownloadNotification {
                 fileName = downloadState.fileName,
                 directoryPath = downloadState.directoryPath,
                 downloadContentType = downloadState.contentType,
-            ),
+            )?.let { com.cookiejarapps.android.smartcookieweb.media.MediaDownloads.openIntent(context, downloadState, it) },
             PendingIntent.FLAG_IMMUTABLE,
         )
 

@@ -10,6 +10,8 @@ import com.cookiejarapps.android.smartcookieweb.browser.bookmark.items.BookmarkS
 import com.cookiejarapps.android.smartcookieweb.utils.BookmarkUtils
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.JsonWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okio.buffer
 import okio.sink
 import okio.source
@@ -17,12 +19,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.Serializable
-import java.util.regex.Pattern
 
 class BookmarkManager private constructor(context: Context) : Serializable {
     val file = File(context.getDir("bookmarks", Context.MODE_PRIVATE), "bookmarks.dat")
-    val root = BookmarkFolderItem(null, null, -1)
-    private val siteIndex = ArrayList<BookmarkSiteItem>()
+    var root = BookmarkFolderItem(null, null, -1)
+        private set
+    private var revision = 0L
+    private var siteIndex = ArrayList<BookmarkSiteItem>()
     private val siteComparator: Comparator<BookmarkSiteItem> = Comparator { s1, s2 -> s1.url.hashCode().compareTo(s2.url.hashCode()) }
 
     init {
@@ -32,6 +35,7 @@ class BookmarkManager private constructor(context: Context) : Serializable {
     companion object {
         private var instance: BookmarkManager? = null
 
+        @Synchronized
         fun getInstance(context: Context): BookmarkManager {
             if (instance == null) {
                 instance = BookmarkManager(context.applicationContext)
@@ -42,24 +46,57 @@ class BookmarkManager private constructor(context: Context) : Serializable {
     }
 
     fun initialize(): Boolean {
-        root.clear()
-        siteIndex.clear()
-
-        if (!file.exists() || file.isDirectory){
-            return true
-        }
-
         try {
-            JsonReader.of(file.source().buffer()).use {
-                root.readForRoot(it)
-                createIndex()
-
-                return true
-            }
-        } catch (e: IOException) {
+            root = readSaved()
+            siteIndex = buildIndex(root)
+            revision++
+            return true
+        } catch (e: Exception) {
             Log.d("BookmarkManager", e.toString())
         }
         return false
+    }
+
+    internal fun readSaved(): BookmarkFolderItem {
+        val snapshot = BookmarkFolderItem(null, null, -1)
+        if (file.exists()) JsonReader.of(file.source().buffer()).use { reader ->
+            if (!snapshot.readForRoot(reader) || reader.peek() != JsonReader.Token.END_DOCUMENT) {
+                throw IOException("Invalid bookmark file")
+            }
+        }
+        return snapshot
+    }
+
+    // Work on a private snapshot. Only the atomic rename and the in-memory swap run on the UI thread.
+    internal suspend fun importBookmarks(merge: (BookmarkFolderItem) -> Boolean) {
+        val originalRevision = revision
+        withContext(Dispatchers.IO) {
+            val snapshot = readSaved()
+            if (!merge(snapshot)) return@withContext
+            val index = buildIndex(snapshot)
+            val pending = File.createTempFile("bookmarks-", ".tmp", file.parentFile)
+            try {
+                writePending(snapshot, pending)
+                withContext(Dispatchers.Main.immediate) {
+                    check(revision == originalRevision) { "Bookmarks changed during import" }
+                    Os.rename(pending.absolutePath, file.absolutePath)
+                    root = snapshot
+                    siteIndex = index
+                    revision++
+                }
+            } finally {
+                pending.delete()
+            }
+        }
+    }
+
+    private fun writePending(tree: BookmarkFolderItem, pending: File) {
+        FileOutputStream(pending).use { output ->
+            val writer = JsonWriter.of(output.sink().buffer())
+            if (!tree.writeForRoot(writer)) throw IOException("Could not write bookmarks")
+            writer.flush()
+            output.fd.sync()
+        }
     }
 
     fun save(): Boolean {
@@ -67,14 +104,10 @@ class BookmarkManager private constructor(context: Context) : Serializable {
         var pending: File? = null
         try {
             pending = File.createTempFile("bookmarks-", ".tmp", directory)
-            FileOutputStream(pending).use { output ->
-                val writer = JsonWriter.of(output.sink().buffer())
-                if (!root.writeForRoot(writer)) return false
-                writer.flush()
-                output.fd.sync()
-            }
+            writePending(root, pending)
             Os.rename(pending.absolutePath, file.absolutePath)
-            createIndex()
+            revision++
+            siteIndex = buildIndex(root)
             return true
         } catch (e: IOException) {
             Log.d("BookmarkManager", e.toString())
@@ -237,6 +270,8 @@ class BookmarkManager private constructor(context: Context) : Serializable {
         }
     }
 
+    internal fun siteFor(url: String) = siteIndex.firstOrNull { it.url == url }
+
     fun isBookmarked(url: String?): Boolean {
         if (url == null){
             return false
@@ -274,6 +309,7 @@ class BookmarkManager private constructor(context: Context) : Serializable {
                             return true
                         }
                     }
+                    return false
                 }
             }
         }
@@ -302,20 +338,17 @@ class BookmarkManager private constructor(context: Context) : Serializable {
         return null
     }
 
-    private fun createIndex() {
-        siteIndex.clear()
-        addToIndexFromFolder(root)
-    }
-
-    private fun addToIndexFromFolder(folder: BookmarkFolderItem) {
-        folder.list.forEach {
-            if (it is BookmarkFolderItem) {
-                addToIndexFromFolder(it)
-            }
-            if (it is BookmarkSiteItem) {
-                addToIndex(it)
+    private fun buildIndex(tree: BookmarkFolderItem): ArrayList<BookmarkSiteItem> {
+        val sites = ArrayList<BookmarkSiteItem>()
+        fun collect(folder: BookmarkFolderItem) {
+            for (item in folder.list) when (item) {
+                is BookmarkFolderItem -> collect(item)
+                is BookmarkSiteItem -> sites.add(item)
             }
         }
+        collect(tree)
+        sites.sortWith(siteComparator)
+        return sites
     }
 
     private fun addToIndex(site: BookmarkSiteItem) {

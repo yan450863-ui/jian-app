@@ -16,6 +16,7 @@ internal class HttpDownloadPart(context: Context, private val download: Download
         else File(context.noBackupFilesDir, "jian-download-parts")
     private val key = if (download.private) "$privateRun-${download.id}" else download.id
     val data = File(directory, "$key.part")
+    val video = File(directory, "$key.video")
     private val metadata = AtomicFile(File(directory, "$key.resume"))
 
     init { require(idPattern.matches(download.id)) }
@@ -61,6 +62,7 @@ internal class HttpDownloadPart(context: Context, private val download: Download
     fun clear() {
         metadata.delete()
         data.delete()
+        if (video.isDirectory) video.deleteRecursively()
     }
 
     companion object {

@@ -42,7 +42,7 @@ import com.cookiejarapps.android.smartcookieweb.addons.JianAddon
 import com.cookiejarapps.android.smartcookieweb.addons.JianScriptTools
 import com.cookiejarapps.android.smartcookieweb.browser.JianWebAppUrl
 import com.cookiejarapps.android.smartcookieweb.browser.bookmark.repository.BookmarkManager
-import com.cookiejarapps.android.smartcookieweb.browser.bookmark.repository.BookmarkManager.SavePageResult
+import com.cookiejarapps.android.smartcookieweb.browser.bookmark.ui.AddBookmarkSiteDialog
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutDatabase
 import com.cookiejarapps.android.smartcookieweb.browser.shortcuts.ShortcutEntity
 import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadsActivity
@@ -51,9 +51,7 @@ import com.cookiejarapps.android.smartcookieweb.offline.OfflineLibraryActivity
 import com.cookiejarapps.android.smartcookieweb.offline.offlineCopySource
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.media.MediaSniffer
-import com.cookiejarapps.android.smartcookieweb.media.MediaSnifferDialog
-import com.cookiejarapps.android.smartcookieweb.media.WebPlaybackDialog
-import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
+import com.cookiejarapps.android.smartcookieweb.media.VideoToolbar
 import com.cookiejarapps.android.smartcookieweb.settings.activity.SettingsActivity
 import com.cookiejarapps.android.smartcookieweb.utils.copyCleanLink
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -104,8 +102,10 @@ class JianBrowserChrome(
 ) : LifecycleAwareFeature, DefaultLifecycleObserver {
     private var scope: CoroutineScope? = null
     private var toolbox: OpenToolbox? = null
-    private var mediaResults: androidx.appcompat.app.AlertDialog? = null
-    private var webPlayback: androidx.appcompat.app.AlertDialog? = null
+    private val video = if (isHomePage || sessionId != null) null else VideoToolbar(toolbar,
+        store.flow().map { it.findCustomTabOrSelectedTab(sessionId) as? TabSessionState }) {
+        currentSession as? TabSessionState
+    }
     private var historyLookup: Job? = null
     private var tabCounterView: View? = null
     private val addressBackground = toolbar.findViewById<View>(BrowserToolbarResources.id.mozac_browser_toolbar_background)
@@ -122,6 +122,7 @@ class JianBrowserChrome(
         isPrivate = { privateMode },
         onSettings = { interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Settings) },
         onExit = {
+            com.cookiejarapps.android.smartcookieweb.media.PreviewCache.clear(context)
             generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
                 .filterIsInstance<android.app.Activity>().firstOrNull()?.finishAndRemoveTask()
         })
@@ -161,8 +162,6 @@ class JianBrowserChrome(
                     activity.openJianTab()
                     true
                 }
-                ViewCompat.replaceAccessibilityAction(this, AccessibilityActionCompat.ACTION_LONG_CLICK,
-                    context.getString(R.string.jian_tabs_new_tab)) { host, _ -> host.performLongClick() }
             }
             minimumWidth = JianChromeStyle.dp(context, 48)
             minimumHeight = JianChromeStyle.dp(context, 48)
@@ -170,6 +169,8 @@ class JianBrowserChrome(
             elevation = 0f
             val ink = context.getColor(R.color.jian_browser_ink)
             findViewById<ImageView>(TabCounterResources.id.counter_box)?.apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                contentDescription = null
                 imageTintList = ColorStateList.valueOf(ink)
                 layoutParams = layoutParams.apply {
                     width = JianChromeStyle.dp(context, ACTION_ICON_SIZE)
@@ -177,6 +178,7 @@ class JianBrowserChrome(
                 }
             }
             findViewById<TextView>(TabCounterResources.id.counter_text)?.apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 setTextColor(ink)
                 includeFontPadding = false
                 gravity = Gravity.CENTER
@@ -199,9 +201,17 @@ class JianBrowserChrome(
 
     private fun updateTabCounterAccessibility(state: BrowserState) {
         val view = tabCounterView ?: return
-        val count = state.tabs.count { it.content.private == privateMode }
-        view.contentDescription = context.getString(R.string.jian_browser_tabs, count)
+        val privateGroup = state.findCustomTabOrSelectedTab(sessionId)?.content?.private ?: privateMode
+        val count = state.tabs.count { it.content.private == privateGroup }
+        val label = context.getString(if (privateGroup) R.string.jian_browser_private_tabs else R.string.jian_browser_tabs, count)
+        if (label == view.contentDescription && label == view.tooltipText) return
+        view.contentDescription = label
         view.tooltipText = view.contentDescription
+        if (sessionId == null && activity != null) {
+            ViewCompat.replaceAccessibilityAction(view, AccessibilityActionCompat.ACTION_LONG_CLICK,
+                context.getString(if (privateGroup) R.string.jian_tabs_new_private_tab else R.string.jian_tabs_new_tab)
+            ) { host, _ -> host.performLongClick() }
+        }
     }
     private val menu = NavigationAction(R.drawable.jian_chrome_menu,
         { R.string.jian_browser_tools }, { true }) { panel.showTools(tools(store.state)) }
@@ -264,6 +274,7 @@ class JianBrowserChrome(
         }
         // AC's action containers already allocate 48dp; its nested site button defaults to 40dp.
         toolbar.findViewById<View>(BrowserToolbarResources.id.mozac_browser_toolbar_site_info_indicator)?.apply {
+            contentDescription = context.getString(R.string.jian_site_information)
             layoutParams = (layoutParams as ConstraintLayout.LayoutParams).apply {
                 width = JianChromeStyle.dp(context, 48)
                 height = JianChromeStyle.dp(context, 48)
@@ -298,7 +309,7 @@ class JianBrowserChrome(
         scope = store.flowScoped(dispatcher = Dispatchers.Main) { flow ->
             flow.map { state ->
                 val tab = state.findCustomTabOrSelectedTab(sessionId)
-                listOf(tab?.id, tab?.content?.canGoBack, tab?.content?.canGoForward,
+                listOf(tab?.id, state.tabs.size, tab?.content?.canGoBack, tab?.content?.canGoForward,
                     tab?.content?.loading, tab?.content?.url, tab?.content?.private,
                     (tab as? TabSessionState)?.readerState,
                     tab?.translationsState, tab?.translationsState?.translationEngineState?.let(System::identityHashCode),
@@ -317,6 +328,14 @@ class JianBrowserChrome(
                 toolbox?.refresh?.invoke()
             }
         }
+        scope?.let { video?.start(it) }
+        if (video != null) scope?.launch {
+            context.components.mediaSniffer.videoEvents.collect { event ->
+                val tab = currentSession
+                if (event.action == "toolbox" && toolbar.hasWindowFocus() && toolbar.isShown &&
+                    event.session === tab?.engineState?.engineSession && event.url == tab?.content?.url) showToolbox()
+            }
+        }
         if (!isHomePage && translationMemory.enabled) scope?.let(translation::open)
         toolbar.invalidateActions()
     }
@@ -324,6 +343,7 @@ class JianBrowserChrome(
     override fun stop() {
         scope?.cancel()
         scope = null
+        video?.stop()
         dismissMenu()
         translation.detach()
     }
@@ -335,10 +355,7 @@ class JianBrowserChrome(
         navigationHistory.dismiss()
         toolbox?.dialog?.dismiss()
         toolbox = null
-        mediaResults?.dismiss()
-        mediaResults = null
-        webPlayback?.dismiss()
-        webPlayback = null
+        video?.dismiss()
     }
 
     override fun onStart(owner: LifecycleOwner) = start()
@@ -376,18 +393,31 @@ class JianBrowserChrome(
         val autoTranslating = canTranslate && translation.isAutoEnabled
         val loading = tab?.content?.loading == true
         val quick = if (sessionId != null || activity == null) emptyList() else listOfNotNull(
-            JianToolPanel.Tool("new-tab", context.getString(if (privateMode) R.string.jian_tabs_new_private_tab
-                else R.string.jian_tabs_new_tab), R.drawable.jian_chrome_add) { activity.openJianTab() },
-            if (isHomePage || tab == null) null else item("reload", if (loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
+            item("reload", if (!isHomePage && loading) R.string.jian_browser_stop else R.string.jian_browser_reload,
                 if (loading) R.drawable.jian_chrome_stop else R.drawable.jian_chrome_reload,
-                if (loading) ToolbarMenu.Item.Stop else ToolbarMenu.Item.Reload(false)).copy(enabled = !tab.engineState.crashed),
-            if (isHomePage) null else item("find", R.string.jian_browser_find, R.drawable.jian_chrome_search,
+                if (loading) ToolbarMenu.Item.Stop else ToolbarMenu.Item.Reload(false)).copy(enabled = !isHomePage && tab?.engineState?.crashed == false),
+            JianToolPanel.Tool("web-video", context.getString(R.string.jian_browser_sniffer),
+                Icons.drawable.mozac_ic_play_fill_24, enabled = video != null && tab != null && MediaSniffer.canOpen(tab),
+                selected = context.components.mediaSniffer.enabled.value, toggle = true,
+                longAction = if (context.components.mediaSniffer.enabled.value) ({ video?.open() }) else null,
+                longActionLabel = R.string.jian_view_resources) { video?.toggle() },
+            if (privateMode) null else JianToolPanel.Tool("block-ads", context.getString(R.string.jian_block_ads),
+                R.drawable.jian_chrome_shield, enabled = webpage && tab?.readerState?.active == false,
+                longAction = { JianScriptTools.open(context, JianAddon.BlockAds) },
+                selected = webpage && state.extensions[JianAddon.BlockAds.id]?.enabled == true,
+                toggle = true, longActionLabel = R.string.jian_addon_options) { toggleAdBlocking() },
+            item("find", R.string.jian_browser_find, R.drawable.jian_chrome_search,
                 ToolbarMenu.Item.FindInPage).copy(enabled = webpage),
-            if (isHomePage) null else item("share", R.string.jian_browser_share, R.drawable.jian_chrome_share,
+            item("share", R.string.jian_browser_share, R.drawable.jian_chrome_share,
                 ToolbarMenu.Item.Share).copy(enabled = webpage),
         )
-        return quick + listOf(
+        return quick + listOfNotNull(
             item("bookmarks", R.string.jian_browser_bookmarks, R.drawable.jian_chrome_bookmark, ToolbarMenu.Item.Bookmarks),
+            JianToolPanel.Tool("new-bookmark", context.getString(R.string.jian_new_bookmark),
+                R.drawable.jian_chrome_bookmark_add, enabled = webpage && !privateMode && tab != null &&
+                    !tab.content.loading && canBookmark(tab.content.url)) {
+                tab?.let { saveBookmark(it.id, it.content.url) }
+            },
             item("history", R.string.jian_browser_history, R.drawable.jian_chrome_history, ToolbarMenu.Item.History),
             JianToolPanel.Tool("downloads", context.getString(
                 if (privateMode) R.string.jian_downloads_private else R.string.jian_browser_downloads),
@@ -396,11 +426,10 @@ class JianBrowserChrome(
             },
             item("home", R.string.jian_browser_home, R.drawable.ic_home, ToolbarMenu.Item.Home)
                 .copy(enabled = !isHomePage && sessionId == null),
-            JianToolPanel.Tool("translate", context.getString(
-                if (canTranslate) R.string.jian_browser_translate else R.string.jian_translation_target),
-                if (translated) R.drawable.jian_chrome_translate_active else R.drawable.jian_chrome_translate,
-                enabled = sessionId == null,
-                selected = autoTranslating,
+            JianToolPanel.Tool("translate", context.getString(R.string.jian_browser_translate),
+                R.drawable.jian_chrome_translate,
+                enabled = canTranslate && sessionId == null,
+                selected = canTranslate && (autoTranslating || translated), toggle = true,
                 stateDescription = when {
                     autoTranslating -> R.string.jian_translation_auto_active
                     translated -> R.string.jian_translation_page_translated
@@ -408,7 +437,7 @@ class JianBrowserChrome(
                 },
                 longAction = { scope?.let(translation::chooseSettings) },
                 longActionLabel = R.string.jian_translation_target) {
-                scope?.let { if (canTranslate) translation.request(it) else translation.chooseSettings(it) }
+                scope?.let(translation::toggle)
             },
             JianToolPanel.Tool("toolbox", context.getString(R.string.jian_browser_toolbox), R.drawable.jian_chrome_toolbox,
                 enabled = webpage) { showToolbox() },
@@ -444,8 +473,6 @@ class JianBrowserChrome(
             JianToolPanel.Tool("clean", context.getString(R.string.jian_cleanup), R.drawable.jian_chrome_clean, page = 1) {
                 SettingsActivity.open(context, SettingsActivity.Section.Cleanup)
             },
-            JianToolPanel.Tool("block-ads", context.getString(R.string.jian_block_ads), R.drawable.jian_chrome_shield,
-                enabled = webpage && !privateMode && tab?.readerState?.active == false, page = 1) { openAdPanel() },
         )
     }
 
@@ -466,24 +493,13 @@ class JianBrowserChrome(
         }
         add(item("site-information", R.string.jian_site_information, R.drawable.ic_baseline_info,
             ToolbarMenu.Item.SiteInformation))
-        if (MediaSniffer.canOpen(tab)) {
-            add(JianToolPanel.Tool("web-playback", context.getString(R.string.jian_playback_title), Icons.drawable.mozac_ic_play_fill_24) {
-                scope?.let { active ->
-                    webPlayback?.dismiss()
-                    val pages = store.flow().map { it.findCustomTabOrSelectedTab(sessionId) as? TabSessionState }
-                    webPlayback = WebPlaybackDialog.show(context, active, context.components.mediaSniffer, tab, pages) {
-                        currentSession as? TabSessionState
-                    }
-                }
-            })
-            add(JianToolPanel.Tool("media-sniffer", context.getString(R.string.jian_browser_sniffer), R.drawable.jian_chrome_sniffer) {
-                scope?.let { active ->
-                    mediaResults?.dismiss()
-                    mediaResults = MediaSnifferDialog.show(context, active, context.components.mediaSniffer, tab) {
-                        currentSession as? TabSessionState
-                    }
-                }
-            })
+        if (!privateMode && store.state.extensions[JianAddon.BlockAds.id]?.enabled == true) {
+            add(JianToolPanel.Tool("site-ads", context.getString(R.string.jian_site_ads),
+                R.drawable.jian_chrome_shield) { openAdPanel() })
+        }
+        if (video != null && MediaSniffer.canOpen(tab)) {
+            add(JianToolPanel.Tool("web-video", context.getString(R.string.jian_browser_sniffer),
+                Icons.drawable.mozac_ic_play_fill_24, selected = context.components.mediaSniffer.enabled.value, toggle = true) { video.toggle() })
         }
         if (!privateMode && !tab.readerState.active && canBookmark(tab.content.url)) {
             add(JianToolPanel.Tool("save-bookmark", context.getString(R.string.jian_browser_save_bookmark),
@@ -560,7 +576,7 @@ class JianBrowserChrome(
                 !page.content.loading && !page.readerState.active && attachedPageController() === it
         }
         fun buildRows(page: TabSessionState): List<JianToolPanel.Tool> {
-            val bottomActions = listOf("save-bookmark", "find", "web-playback", "media-sniffer", "share", "reload")
+            val bottomActions = listOf("save-bookmark", "find", "web-video", "share", "reload")
             return webpageTools(page, externalAppAvailable, supportsPinning, savedCopy, scrollController(page))
                 .filter { it.enabled }
                 .sortedBy { bottomActions.indexOf(it.key).takeIf { index -> index >= 0 }?.plus(1) ?: 0 }
@@ -780,7 +796,7 @@ class JianBrowserChrome(
     private fun canOpenInApp(url: String) = context.components.appLinksUseCases.appLinkRedirect(url).hasExternalApp()
 
     private fun toolboxTone(key: String) = when (key) {
-        "web-playback", "media-sniffer" -> JianChromeStyle.Tone.Download
+        "web-video" -> JianChromeStyle.Tone.Reading
         "save-bookmark", "quick-access", "save-offline", "pdf" -> JianChromeStyle.Tone.Library
         "share", "copy-clean-link", "home", "install-website", "external", "print" -> JianChromeStyle.Tone.System
         else -> JianChromeStyle.Tone.Reading
@@ -788,13 +804,44 @@ class JianBrowserChrome(
 
     private data class OpenToolbox(val dialog: AlertDialog, val refresh: () -> Unit)
 
+    private var changingAds = false
+
+    private fun toggleAdBlocking() {
+        if (changingAds || privateMode || isHomePage) return
+        scope?.launch {
+            changingAds = true
+            fun finishChange(message: Int) {
+                changingAds = false
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+            try {
+                val manager = context.components.addonManager
+                val addon = manager.getAddonByID(JianAddon.BlockAds.id)
+                if (addon == null) {
+                    changingAds = false
+                    JianScriptTools.open(context, JianAddon.BlockAds)
+                } else if (addon.isEnabled()) {
+                    manager.disableAddon(addon, onSuccess = { finishChange(R.string.jian_ads_disabled) },
+                        onError = { finishChange(R.string.jian_addon_error) })
+                } else {
+                    manager.enableAddon(addon, onSuccess = { finishChange(R.string.jian_ads_enabled) },
+                        onError = { finishChange(R.string.jian_addon_error) })
+                }
+            } catch (cancelled: CancellationException) {
+                changingAds = false
+                throw cancelled
+            } catch (_: mozilla.components.feature.addons.AddonManagerException) {
+                finishChange(R.string.jian_addon_error)
+            }
+        }
+    }
+
     private fun openAdPanel() {
         val tab = currentSession as? TabSessionState ?: return
         if (isHomePage || tab.content.private || tab.readerState.active || !canBookmark(tab.content.url)) return
         val extension = store.state.extensions[JianAddon.BlockAds.id]?.takeIf { it.enabled }
         if (extension == null) {
-            Snackbar.make(toolbar, R.string.jian_mark_ad_not_ready, Snackbar.LENGTH_LONG)
-                .setAction(R.string.jian_addon_options) { JianScriptTools.open(context, JianAddon.BlockAds) }.show()
+            JianScriptTools.open(context, JianAddon.BlockAds)
             return
         }
         val action = extension.browserAction?.copyWithOverride(tab.extensionState[extension.id]?.browserAction)
@@ -833,21 +880,10 @@ class JianBrowserChrome(
         val tab = currentSession as? TabSessionState ?: return
         if (tab.id != tabId || tab.content.url != url || tab.content.private || tab.content.loading ||
             tab.readerState.active || !canBookmark(url)) return
-        val preferences = UserPreferences(context)
-        val result = BookmarkManager.getInstance(context).addCurrentPage(tab.content.title, url,
-            if (preferences.bookmarkFolder) preferences.bookmarkFolderId else -1L)
-        val message = when (result) {
-            SavePageResult.SAVED -> R.string.jian_browser_bookmark_saved
-            SavePageResult.ALREADY_SAVED -> R.string.jian_browser_bookmark_exists
-            SavePageResult.FAILED -> R.string.jian_browser_bookmark_failed
-        }
-        val feedback = Snackbar.make(toolbar, message, if (result == SavePageResult.FAILED) Snackbar.LENGTH_LONG else Snackbar.LENGTH_SHORT)
-        if (result == SavePageResult.SAVED) {
-            feedback.setAction(R.string.jian_browser_bookmarks) {
-                interactor.onBrowserToolbarMenuItemTapped(ToolbarMenu.Item.Bookmarks)
-            }
-        }
-        feedback.show()
+        val manager = BookmarkManager.getInstance(context)
+        val existing = manager.siteFor(url)
+        if (existing != null) AddBookmarkSiteDialog(context, manager, existing).show()
+        else AddBookmarkSiteDialog(context, tab.content.title.ifBlank { url }, url).show()
     }
 
     private fun showNavigationHistory(forward: Boolean) {

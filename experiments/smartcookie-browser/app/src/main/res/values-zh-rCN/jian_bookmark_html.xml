@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_html_bookmarks">HTML 书签</string>
+    <string name="jian_html_transfer">HTML 导入与导出</string>
+    <string name="jian_html_search_terms">导入与导出 导入书签 导出书签 X浏览器 X 浏览器 收藏夹 书签备份 设置备份</string>
+    <string name="jian_html_import">导入 HTML 书签</string>
+    <string name="jian_html_import_hint">选择 X 浏览器等导出的文件。保留原书签，跳过同一文件夹里的重复网址。</string>
+    <string name="jian_html_export">导出 HTML 书签</string>
+    <string name="jian_html_export_hint">将网页书签和文件夹保存到一个 .html 文件，可在其他浏览器中导入。</string>
+    <string name="jian_html_imported">已导入 %1$d 条书签，重复 %2$d 条，跳过无效或不支持的网址 %3$d 条</string>
+    <string name="jian_html_exported">已导出 %1$d 条书签，跳过 %2$d 条非网页链接</string>
+    <string name="jian_html_empty">没有可导入的网页书签，请选择浏览器导出的 HTML 文件</string>
+    <string name="jian_html_no_export">没有可导出的书签</string>
+    <string name="jian_bookmarks_busy">正在处理书签…</string>
+    <string name="jian_bookmarks_large">文件超过 32 MB，请分批导入</string>
+    <string name="jian_bookmarks_import_failed">导入失败，原书签已保留。请检查文件或重试。</string>
+    <string name="jian_bookmarks_export_failed">导出失败，请检查保存位置和可用空间</string>
+    <string name="jian_bookmarks_restore_confirm">恢复简浏览器备份会替换现有书签。其他浏览器的 HTML 文件只会合并。继续选择文件吗？</string>
+    <string name="jian_bookmarks_no_picker">无法打开系统文件选择器</string>
+</resources>

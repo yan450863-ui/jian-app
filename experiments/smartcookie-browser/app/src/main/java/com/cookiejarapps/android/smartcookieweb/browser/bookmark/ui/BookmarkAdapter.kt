@@ -53,14 +53,30 @@ open class BookmarkAdapter(
             holder.url.text = secondary
             holder.url.isVisible = secondary.isNotBlank() && secondary != holder.title.text.toString()
             holder.iconRequest?.cancel()
-            val placeholder = context.getDrawable(R.drawable.jian_chrome_bookmark)?.mutate()?.apply {
-                setTint(context.getColor(R.color.jian_browser_library_ink))
-            }
+            val address = Uri.parse(url)
+            val domain = address.host.orEmpty().lowercase(Locale.ROOT).removePrefix("www.")
+            val placeholder = siteBadge(domain.ifBlank { holder.title.text.toString() })
             holder.icon.setImageDrawable(placeholder)
-            holder.iconRequest = url.takeIf { it.isNotBlank() }?.let {
-                context.components.icons.loadIntoView(holder.icon, IconRequest(it), placeholder, placeholder)
+            holder.iconRequest = url.takeIf { domain.isNotBlank() && address.scheme in listOf("http", "https") && address.userInfo == null }?.let {
+                val favicon = address.buildUpon().path("/favicon.ico").clearQuery().fragment(null).build().toString()
+                val resource = IconRequest.Resource(favicon, IconRequest.Resource.Type.FAVICON)
+                context.components.icons.loadIntoView(holder.icon, IconRequest(it, resources = listOf(resource)), placeholder, placeholder)
             }
         }
+    }
+
+    private fun siteBadge(domain: String): android.graphics.drawable.Drawable {
+        val colors = intArrayOf(0xff33669a.toInt(), 0xff267166.toInt(), 0xff92552e.toInt(), 0xff685784.toInt())
+        val glyph = domain.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "•"
+        val bitmap = android.graphics.Bitmap.createBitmap(80, 80, android.graphics.Bitmap.Config.ARGB_8888)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors[(domain.hashCode() and Int.MAX_VALUE) % colors.size]
+            textSize = 62f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        android.graphics.Canvas(bitmap).drawText(glyph, 40f, 40f - (paint.ascent() + paint.descent()) / 2, paint)
+        return android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
     }
 
     override fun onViewRecycled(holder: BookmarkItemHolder) {

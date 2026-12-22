@@ -83,7 +83,6 @@ class HomeFragment : Fragment() {
     private val args by navArgs<HomeFragmentArgs>()
     private lateinit var bundleArgs: Bundle
 
-    private val browsingModeManager get() = (activity as BrowserActivity).browsingModeManager
 
     private val store: BrowserStore
         get() = components.store
@@ -96,8 +95,8 @@ class HomeFragment : Fragment() {
 
     private fun updateHomeLayout() {
         val wide = resources.getBoolean(R.bool.jian_wide_window)
-        binding.homeLibrary.isVisible = wide
-        binding.appName.textSize = if (wide) 26f else 20f
+        binding.homeLibrary.isVisible = true
+        binding.appName.textSize = if (wide) 28f else 25f
         (binding.homeSearchRow.layoutParams as LinearLayout.LayoutParams).topMargin =
             JianChromeStyle.dp(requireContext(), if (wide) 24 else 12)
         val toolbarId = binding.jianHomeToolbar.id
@@ -438,12 +437,6 @@ class HomeFragment : Fragment() {
             )
         )
 
-        if (browsingModeManager.mode.isPrivate) {
-            requireActivity().window.addFlags(FLAG_SECURE)
-        } else {
-            requireActivity().window.clearFlags(FLAG_SECURE)
-        }
-
         if (bundleArgs.getBoolean(FOCUS_ON_ADDRESS_BAR)) {
             navigateToSearch()
         }
@@ -463,7 +456,6 @@ class HomeFragment : Fragment() {
 
         _binding = null
         bundleArgs.clear()
-        requireActivity().window.clearFlags(FLAG_SECURE)
     }
 
     private fun navigateToSearch(pastedText: String? = null) {
@@ -483,7 +475,7 @@ class HomeFragment : Fragment() {
         fun libraryAction(label: Int, icon: Int, tone: JianChromeStyle.Tone, action: () -> Unit) {
             val button = TextView(context).apply {
                 setText(label)
-                textSize = 15f
+                textSize = 13f
                 setTextColor(context.getColor(tone.ink))
                 gravity = Gravity.CENTER
                 minimumHeight = JianChromeStyle.dp(context, 48)
@@ -500,7 +492,7 @@ class HomeFragment : Fragment() {
                     }
                 }
             }
-            home.homeLibrary.addView(button, LinearLayout.LayoutParams(JianChromeStyle.dp(context, 104), ViewGroup.LayoutParams.WRAP_CONTENT))
+            home.homeLibrary.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         libraryAction(R.string.jian_browser_bookmarks, R.drawable.jian_chrome_bookmark, JianChromeStyle.Tone.Library, browser::openJianBookmarks)
         libraryAction(R.string.jian_browser_history, R.drawable.jian_chrome_history, JianChromeStyle.Tone.Reading, browser::openJianHistory)

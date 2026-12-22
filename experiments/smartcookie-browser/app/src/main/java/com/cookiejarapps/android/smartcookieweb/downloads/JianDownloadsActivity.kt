@@ -1,5 +1,8 @@
 package com.cookiejarapps.android.smartcookieweb.downloads
 
+import com.cookiejarapps.android.smartcookieweb.media.tile
+import com.cookiejarapps.android.smartcookieweb.media.SKY
+import com.cookiejarapps.android.smartcookieweb.media.OCEAN
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -39,6 +42,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.cookiejarapps.android.smartcookieweb.R
+import com.cookiejarapps.android.smartcookieweb.media.MediaDownloads
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -80,13 +84,13 @@ internal class JianDownloadsActivity : AppCompatActivity() {
 
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(JianChromeStyle.color(context, R.color.jian_browser_surface))
+            setBackgroundColor(SKY)
         }
         val tone = if (privateMode) JianChromeStyle.Tone.Private else JianChromeStyle.Tone.Download
         val savedQuery = if (privateMode) null else savedInstanceState?.getString(SEARCH_QUERY)
         root.addView(createHeading(tone, savedQuery))
-        root.addView(View(this).apply { setBackgroundColor(getColor(R.color.jian_browser_menu_divider)) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        addFilters(listOf("全部", "下载中", "已完成"), false)
+        addFilters(listOf("视频", "音频", "文档", "图片"), true)
 
         val content = FrameLayout(this)
         rows = DownloadRows()
@@ -125,13 +129,57 @@ internal class JianDownloadsActivity : AppCompatActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
+    private fun category(name: String?): Int = when (name.orEmpty().substringAfterLast('.', "").lowercase()) {
+        "mp4", "mkv", "mov", "webm", "avi", "m4v", "ts", "m3u8" -> 1
+        "mp3", "aac", "flac", "wav", "m4a", "ogg" -> 2
+        "pdf", "doc", "docx", "xls", "xlsx", "txt", "ppt", "pptx", "epub" -> 3
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "avif" -> 4
+        else -> 0
+    }
+
+
+    private fun addFilters(labels: List<String>, types: Boolean) {
+        val bar = LinearLayout(this)
+        fun select(value: Int) {
+            for (i in labels.indices) {
+                val index = if (types) i + 1 else i
+                val button = bar.getChildAt(i) as TextView
+                button.isSelected = index == value
+                button.setTextColor(if (button.isSelected) OCEAN else getColor(R.color.jian_browser_muted))
+                button.setTypeface(null, if (button.isSelected) Typeface.BOLD else Typeface.NORMAL)
+                if (types) button.tile(if (button.isSelected) getColor(R.color.jian_browser_selected) else 0, 20)
+                else button.background = android.graphics.drawable.LayerDrawable(arrayOf(
+                    android.graphics.drawable.ColorDrawable(if (button.isSelected) OCEAN else getColor(R.color.jian_browser_menu_divider))
+                )).apply {
+                    setLayerHeight(0, dp(if (button.isSelected) 2 else 1))
+                    setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                }
+            }
+        }
+        labels.forEachIndexed { i, title ->
+            bar.addView(label(14, R.color.jian_browser_ink).apply {
+                text = title
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    val old = searchState.value
+                    val value = if (!types) i else if (old.type == i + 1) 0 else i + 1
+                    select(value)
+                    searchState.value = if (types) old.copy(type = value) else old.copy(tab = value)
+                    list.scrollToPosition(0)
+                }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+        }
+        select(0)
+        root.addView(bar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(13), dp(6), dp(13), 0) })
+    }
+
     private fun createHeading(tone: JianChromeStyle.Tone, savedQuery: String?): View {
         val heading = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(64)
             setPaddingRelative(dp(4), dp(4), dp(8), dp(4))
         }
-        val title = label(20, tone.ink).apply {
+        val title = label(18, R.color.jian_browser_ink).apply {
             setText(if (privateMode) R.string.jian_downloads_private else R.string.jian_browser_downloads)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             val icon = if (privateMode) Icons.drawable.mozac_ic_private_mode_24 else Icons.drawable.mozac_ic_download_24
@@ -171,7 +219,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             input.text.clear()
         }
         fun showSearch(show: Boolean) {
-            searchState.value = DownloadSearch(show, if (show) input.text.toString() else "")
+            searchState.value = searchState.value.copy(show, if (show) input.text.toString() else "")
             title.isVisible = !show
             search.isVisible = !show
             input.isVisible = show
@@ -209,7 +257,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
         input.doAfterTextChanged { text ->
             if (searchState.value.active) {
                 clear.visibility = if (text.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
-                searchState.value = DownloadSearch(active = true, query = text.toString())
+                searchState.value = searchState.value.copy(active = true, query = text.toString())
             }
         }
         return heading
@@ -231,13 +279,21 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                     .sortedWith(compareByDescending<DownloadState> { it.createdTime }.thenBy { it.id })
                     .map {
                         DownloadRow(it.id, it.fileName, it.currentBytesCopied, it.contentLength, it.status,
-                            it.isHttpTransfer(), source = sources[it.id], failure = DownloadFailures.get(this@JianDownloadsActivity).reason(it))
+                            it.isHttpTransfer(), created = it.createdTime, source = sources[it.id], failure = DownloadFailures.get(this@JianDownloadsActivity).reason(it),
+                            merging = it.status == Status.DOWNLOADING && it.contentLength != null &&
+                                it.currentBytesCopied == it.contentLength && MediaDownloads.marker(this@JianDownloadsActivity, it)?.startsWith("hls\n") == true)
                     }
             }.distinctUntilChanged()
             combine(queue, pendingRequests, searchState, renamingIds) { downloads, pending, search, renaming ->
                 val matches = downloadFilenameFilter(search.query)
                 search to downloads.asSequence()
-                    .filter { matches(displayName(it.name)) }
+                    .filter { matches(displayName(it.name)) && (search.type == 0 || category(it.name) == search.type) &&
+                        when (search.tab) {
+                            1 -> sectionFor(it.status) == QueueSection.Pending
+                            2 -> it.status == Status.COMPLETED
+                            else -> true
+                        }
+                    }
                     .map { row ->
                         val request = pending[row.id]?.kind?.takeIf { it.accepts(row.status) }
                         row.copy(requested = request, renaming = row.id in renaming)
@@ -251,12 +307,20 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                 rows.submitList(buildList {
                     for (section in QueueSection.entries) {
                         val tasks = sections[section] ?: continue
-                        add(SectionRow(section))
-                        addAll(tasks)
+                        if (section == QueueSection.Finished) {
+                            val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                            tasks.groupBy { date.format(java.util.Date(it.created)) }.forEach { (day, group) ->
+                                add(SectionRow(section, day))
+                                addAll(group)
+                            }
+                        } else {
+                            add(SectionRow(section))
+                            addAll(tasks)
+                        }
                     }
                 }) {
                     if (search != searchState.value) return@submitList
-                    empty.setText(if (search.query.isBlank()) R.string.jian_downloads_empty else R.string.jian_downloads_no_results)
+                    empty.setText(if (search.query.isBlank() && search.tab == 0 && search.type == 0) R.string.jian_downloads_empty else R.string.jian_downloads_no_results)
                     empty.isVisible = downloads.isEmpty()
                     list.isVisible = downloads.isNotEmpty()
                     val scroll = restoredScroll
@@ -433,7 +497,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             val open = components.downloadFileUtils.createOpenFileIntent(
                 download.fileName, download.directoryPath, download.contentType)
             if (open?.action == Intent.ACTION_VIEW && open.data?.scheme == "content") {
-                startActivity(open)
+                startActivity(MediaDownloads.openIntent(this, download, open))
                 return
             }
         } catch (_: ActivityNotFoundException) {
@@ -458,7 +522,12 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     private fun dp(value: Int) = JianChromeStyle.dp(this, value)
 
     private inner class RowView(val layout: LinearLayout) : RecyclerView.ViewHolder(layout) {
-        val name = label(16, R.color.jian_browser_ink).apply {
+        val badge = label(12, R.color.jian_browser_ink).apply { gravity = Gravity.CENTER }
+        var sampleId = ""
+        var sampleTime = 0L
+        var sampleBytes = 0L
+        var rate = ""
+        val name = label(15, R.color.jian_browser_ink).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -468,7 +537,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             ellipsize = TextUtils.TruncateAt.MIDDLE
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val details = label(14, R.color.jian_browser_muted).apply {
+        val details = label(12, R.color.jian_browser_muted).apply {
             setPaddingRelative(0, dp(3), 0, 0)
         }
         val transfer = JianChromeStyle.icon(this@JianDownloadsActivity, Icons.drawable.mozac_ic_pause_24,
@@ -492,6 +561,8 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPaddingRelative(0, 0, dp(12), 0)
             }
+            (layout.layoutParams as RecyclerView.LayoutParams).setMargins(dp(6), dp(4), dp(6), dp(4))
+            layout.addView(badge, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(10) })
             text.addView(name)
             text.addView(source)
             text.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12)))
@@ -510,7 +581,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
             if (viewType == TYPE_SECTION) {
-                SectionView(label(13, R.color.jian_browser_muted).apply {
+                SectionView(label(16, R.color.jian_browser_ink).apply {
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setPaddingRelative(dp(12), dp(12), dp(12), dp(4))
                     layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -522,7 +593,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (val row = getItem(position)) {
-                is SectionRow -> (holder as SectionView).label.setText(row.section.title)
+                is SectionRow -> (holder as SectionView).label.text = row.day ?: getString(row.section.title)
                 is DownloadRow -> bindTask(holder as RowView, row)
             }
         }
@@ -540,6 +611,12 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             val name = displayName(row.name)
             val source = row.source?.let(::displayHost)
             val description = source?.let { getString(R.string.jian_downloads_name_with_source, name, it) }
+            val kind = category(row.name)
+            holder.badge.apply {
+                text = name.substringAfterLast('.', "").uppercase().takeIf { it.length in 1..5 } ?: "文件"
+                tile(getColor(R.color.jian_browser_address), 8)
+                setTextColor(getColor(R.color.jian_browser_system_ink))
+            }
             holder.name.text = name
             holder.name.contentDescription = description
             holder.source.text = source
@@ -564,7 +641,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
             } else {
                 holder.transfer.setOnClickListener(null)
             }
-            holder.layout.background = if (canOpen) JianChromeStyle.background(holder.layout.context, 8) else null
+            holder.layout.tile(-1, 0)
             holder.layout.setOnClickListener(if (canOpen) View.OnClickListener { openDownload(row.id) } else null)
             holder.layout.isClickable = canOpen
             holder.layout.isFocusable = canOpen
@@ -573,7 +650,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
         private fun bindProgress(holder: RowView, row: DownloadRow) {
             val status = getString(row.requested?.feedback ?: when (row.status) {
                 Status.INITIATED -> R.string.jian_downloads_waiting
-                Status.DOWNLOADING -> R.string.jian_downloads_active
+                Status.DOWNLOADING -> if (row.merging) R.string.jian_media_exporting else R.string.jian_downloads_active
                 Status.PAUSED -> R.string.jian_downloads_paused
                 Status.CANCELLED -> R.string.jian_downloads_cancelled
                 Status.FAILED -> row.failure?.label ?: R.string.jian_downloads_failed
@@ -597,6 +674,19 @@ internal class JianDownloadsActivity : AppCompatActivity() {
                 row.bytes > 0 -> getString(R.string.jian_downloads_bytes, status, bytes)
                 else -> status
             }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (holder.sampleId != row.id || row.status != Status.DOWNLOADING || row.bytes < holder.sampleBytes || row.merging) {
+                holder.sampleId = row.id
+                holder.sampleTime = now
+                holder.sampleBytes = row.bytes
+                holder.rate = ""
+            } else if (now - holder.sampleTime >= 500) {
+                val speed = (row.bytes - holder.sampleBytes) * 1000 / (now - holder.sampleTime)
+                holder.rate = Formatter.formatShortFileSize(this@JianDownloadsActivity, speed) + "/s"
+                holder.sampleTime = now
+                holder.sampleBytes = row.bytes
+            }
+            if (holder.rate.isNotEmpty()) holder.details.append("  ·  " + holder.rate)
             holder.progress.isVisible = row.status == Status.DOWNLOADING || row.status == Status.PAUSED && total != null
             holder.progress.isIndeterminate = total == null
             if (total != null) holder.progress.progress = (row.bytes.toDouble() / total * 1000).toInt().coerceIn(0, 1000)
@@ -649,11 +739,11 @@ internal class JianDownloadsActivity : AppCompatActivity() {
     private class TransferRequest(val kind: RequestKind)
 
     private sealed interface QueueRow
-    private data class DownloadSearch(val active: Boolean = false, val query: String = "")
-    private data class SectionRow(val section: QueueSection) : QueueRow
+    private data class DownloadSearch(val active: Boolean = false, val query: String = "", val tab: Int = 0, val type: Int = 0)
+    private data class SectionRow(val section: QueueSection, val day: String? = null) : QueueRow
     private data class DownloadRow(val id: String, val name: String?, val bytes: Long, val total: Long?, val status: Status,
-        val http: Boolean, val source: String?, val requested: RequestKind? = null, val renaming: Boolean = false,
-        val failure: DownloadFailureReason? = null) : QueueRow
+        val http: Boolean, val created: Long, val source: String?, val requested: RequestKind? = null, val renaming: Boolean = false,
+        val failure: DownloadFailureReason? = null, val merging: Boolean = false) : QueueRow
     private object ProgressChanged
 
     companion object {
@@ -665,7 +755,7 @@ internal class JianDownloadsActivity : AppCompatActivity() {
         private val DIFF = object : DiffUtil.ItemCallback<QueueRow>() {
             override fun areItemsTheSame(oldItem: QueueRow, newItem: QueueRow) = when {
                 oldItem is DownloadRow && newItem is DownloadRow -> oldItem.id == newItem.id
-                oldItem is SectionRow && newItem is SectionRow -> oldItem.section == newItem.section
+                oldItem is SectionRow && newItem is SectionRow -> oldItem == newItem
                 else -> false
             }
 

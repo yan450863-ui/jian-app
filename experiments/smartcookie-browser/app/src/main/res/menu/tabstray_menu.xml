@@ -3,19 +3,8 @@
     xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@+id/newTab"
-        android:icon="@drawable/mozac_ic_tab_new_24"
+        android:icon="@drawable/jian_chrome_add"
         android:title="@string/jian_tabs_new_tab"
-        app:showAsAction="always" />
-    <item
-        android:id="@+id/privateModeSwitch"
-        android:title="@string/jian_tabs_show_private"
-        app:actionLayout="@layout/jian_tab_private_switch"
-        app:showAsAction="always" />
-    <item
-        android:id="@+id/searchTabs"
-        android:icon="@drawable/mozac_ic_search_24"
-        android:title="@string/jian_tabs_search"
-        app:iconTint="?android:attr/textColorPrimary"
         app:showAsAction="always" />
     <item
         android:id="@+id/changeTabLayout"

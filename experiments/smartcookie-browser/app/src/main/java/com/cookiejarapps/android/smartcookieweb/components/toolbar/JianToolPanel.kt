@@ -175,7 +175,8 @@ internal class JianToolPanel(
         val wide = context.resources.getBoolean(R.bool.jian_wide_window)
         val usableWidth = root.width - root.paddingLeft - root.paddingRight
         val width = if (wide) minOf(usableWidth - dp(16), dp(408)) else usableWidth
-        val available = root.height - root.paddingTop - root.paddingBottom
+        val edgeMargin = if (wide) dp(8) else 0
+        val available = root.height - root.paddingTop - root.paddingBottom - 2 * edgeMargin
         if (width <= 0 || available <= 0) return
         val signature = "$wide/$width/$available/${context.resources.configuration.fontScale}/${root.layoutDirection}"
         if (signature == geometry) return
@@ -225,11 +226,18 @@ internal class JianToolPanel(
         val paddingTop = if (compact) 0 else standardPadding
         val sidePadding = minOf(paddingTop, ((width - minimumPanelWidth) / 2).coerceAtLeast(0))
         val pagerWidth = width - sidePadding * 2
-        val columns = if (compact) compactColumns else columnsThatFit(pagerWidth, compact = false)
+        val columns = when {
+            pagerWidth < touchSize * 5 -> 1
+            compact -> compactColumns
+            else -> columnsThatFit(pagerWidth, compact = false)
+        }
         val verticalList = columns == 1
         val compactTiles = compact || verticalList
         val rowHeight = if (compactTiles) compactRow else normalRow
-        val indicatorHeight = if (compact || verticalList) 0 else pagerIndicatorHeight
+        val wideRows = if (wide && !verticalList) wideMenuRows(
+            tools.size, columns, rowHeight, footer + dividerHeight + paddingTop, available,
+        ) else null
+        val indicatorHeight = if (compact || verticalList || wideRows != null) 0 else pagerIndicatorHeight
         val fixedHeight = footer + dividerHeight + indicatorHeight + paddingTop
         val threeRowHeight = rowHeight * 3 + fixedHeight
         val portraitGridFits = !compact && maxRows == 3 && threeRowHeight <= (available * 0.65).toInt() &&
@@ -239,6 +247,7 @@ internal class JianToolPanel(
         val contentRows = (toolGroups.maxOfOrNull { (it.size + columns - 1) / columns } ?: 1).coerceAtLeast(1)
         val rows = when {
             verticalList -> 1
+            wideRows != null -> wideRows
             compact -> minOf(compactRows, contentRows)
             else -> ((rowBudget - fixedHeight) / rowHeight).coerceIn(1, minOf(maxRows, contentRows))
         }
@@ -266,7 +275,10 @@ internal class JianToolPanel(
         val preferredKey = focusedKey?.takeIf { key ->
             tools.any { it.key == key && it.enabled }
         }
-        pageItems = toolGroups.flatMap { it.chunked(slots) }
+        // Keep normal phone pages. A tight grid must not strand a tool on its own page.
+        pageItems = if (wideRows != null || toolGroups.any { it.size > slots }) {
+            tools.chunked(slots)
+        } else toolGroups.toList()
         pages = max(1, pageItems.size)
         fun pageFor(key: String): Int? = pageItems.indexOfFirst { page -> page.any { it.key == key } }.takeIf { it >= 0 }
         currentPage = (preferredKey?.let(::pageFor) ?: previousKeys.firstNotNullOfOrNull(::pageFor) ?: previousPage)
@@ -278,9 +290,9 @@ internal class JianToolPanel(
             val edge = if (UserPreferences(context).shouldUseBottomToolbar) Gravity.BOTTOM else Gravity.TOP
             sheet.background = JianChromeStyle.shape(context, context.getColor(R.color.jian_browser_surface), 20)
             sheet.layoutParams = FrameLayout.LayoutParams(width, height, Gravity.END or edge).apply {
-                marginEnd = dp(8)
-                topMargin = dp(8)
-                bottomMargin = dp(8)
+                marginEnd = edgeMargin
+                topMargin = edgeMargin
+                bottomMargin = edgeMargin
             }
         } else {
             sheet.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM)
@@ -329,21 +341,17 @@ internal class JianToolPanel(
             marginEnd = dp(8)
         })
         val actions = FrameLayout(context)
-        val targetWidth = (pagerWidth / 4).coerceIn(touchSize, dp(72))
-        fun addFooter(slot: Int, label: Int, drawable: Int, size: Int, action: () -> Unit) {
-            val center = (2 * slot + 1) * pagerWidth / 6
-            val button = JianChromeStyle.icon(context, drawable, context.getString(label), iconSize = size) {
+        val targetWidth = (pagerWidth / 5).coerceIn(touchSize, dp(72))
+        fun addFooter(edge: Int, label: Int, drawable: Int, action: () -> Unit) {
+            val button = JianChromeStyle.icon(context, drawable, context.getString(label), iconSize = 26) {
                 dismiss()
                 action()
             }
             button.tag = label
-            actions.addView(button, FrameLayout.LayoutParams(targetWidth, footer, Gravity.START).apply {
-                marginStart = center - targetWidth / 2
-            })
+            actions.addView(button, FrameLayout.LayoutParams(targetWidth, footer, edge))
         }
-        addFooter(0, R.string.jian_browser_settings, R.drawable.jian_chrome_settings, 28, onSettings)
-        addFooter(1, R.string.jian_browser_close_tools, if (wide) R.drawable.mozac_ic_cross_24 else R.drawable.jian_chrome_down, 28) {}
-        addFooter(2, R.string.jian_browser_exit, R.drawable.jian_chrome_exit, 28, onExit)
+        addFooter(Gravity.START, R.string.jian_browser_exit, R.drawable.jian_chrome_exit, onExit)
+        addFooter(Gravity.END, R.string.jian_browser_settings, R.drawable.jian_chrome_settings, onSettings)
         sheet.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, footer))
         val restoredPage = currentPage
         (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(restoredPage, 0)
@@ -466,7 +474,7 @@ internal class JianToolPanel(
         minHeight = dp(48)
         val verticalPadding = dp(if (compact) 2 else 1)
         setPadding(dp(4), verticalPadding, dp(4), verticalPadding)
-        gravity = Gravity.CENTER
+        gravity = if (compact) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         contentDescription = tool.label
@@ -480,7 +488,7 @@ internal class JianToolPanel(
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
                 info.isCheckable = tool.toggle
-                info.isChecked = tool.toggle && host.isSelected
+                info.isChecked = tool.toggle && host.isActivated
                 if (host.isEnabled && host.isLongClickable && tool.longActionLabel != null) {
                     val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK
                     info.removeAction(action)
@@ -505,10 +513,13 @@ internal class JianToolPanel(
     private fun updateToolButton(button: Button, tool: Tool, compact: Boolean) {
         button.isEnabled = tool.enabled
         button.isLongClickable = tool.enabled && tool.longAction != null
-        button.isSelected = tool.selected
+        button.isActivated = tool.selected
+        if (tool.enabled && tool.selected) button.setTextColor(context.getColor(R.color.jian_browser_reading_ink))
+        else button.setTextColor(JianChromeStyle.ink(context))
         ViewCompat.setStateDescription(button, tool.stateDescription?.let(context::getString))
-        val icon = JianChromeStyle.badge(context, tool.icon, toolTone(tool.key), tool.enabled, compact,
-            iconSize = if (compact) 24 else 28, selected = tool.selected)
+        val tone = if (tool.selected) JianChromeStyle.Tone.Reading else JianChromeStyle.Tone.System
+        val icon = JianChromeStyle.badge(context, tool.icon, tone, tool.enabled, compact,
+            iconSize = 23)
         if (compact) button.setCompoundDrawablesRelative(icon, null, null, null)
         else button.setCompoundDrawables(null, icon, null, null)
     }
@@ -534,3 +545,7 @@ internal fun singleColumnMenuHeight(rowHeight: Int, toolCount: Int, preferredHei
 
 internal fun compactMenuRows(rowHeight: Int, fixedHeight: Int, preferredHeight: Int): Int =
     if (preferredHeight - fixedHeight >= 2 * rowHeight) 2 else 1
+
+/** The side panel may use the full safe height when that eliminates paging. */
+internal fun wideMenuRows(count: Int, columns: Int, rowHeight: Int, fixedHeight: Int, available: Int): Int? =
+    ((count + columns - 1) / columns).takeIf { it > 0 && it * rowHeight + fixedHeight <= available }

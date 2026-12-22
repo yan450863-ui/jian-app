@@ -29,6 +29,11 @@
                 android:textAppearance="?attr/textAppearanceTitleSmall"
                 android:textColor="@color/jian_browser_ink" />
 
+            <androidx.appcompat.widget.AppCompatSpinner
+                android:id="@+id/download_quality"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:visibility="gone" />
             <TextView
                 android:id="@+id/download_prompt_details"
                 android:layout_width="match_parent"

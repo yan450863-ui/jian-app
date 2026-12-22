@@ -1,6 +1,23 @@
 (() => {
   "use strict";
   const pages = new Map();
+  let enabled = false;
+  function activate(value) {
+    enabled = value;
+    if (!enabled) pages.clear();
+    browser.tabs.query({}).then(tabs => {
+      for (const tab of tabs) if (!tab.incognito)
+        browser.tabs.sendMessage(tab.id, {kind:"sniffState", enabled}).catch(() => {});
+    }).catch(() => {});
+  }
+  function connectControl() {
+    try {
+      const port = browser.runtime.connectNative("jianSnifferControl");
+      port.onMessage.addListener(message => activate(message.enabled === true));
+      port.onDisconnect.addListener(() => { activate(false); setTimeout(connectControl, 1500); });
+    } catch (_) { setTimeout(connectControl, 1500); }
+  }
+  connectControl();
   const filter = {urls: ["http://*/*", "https://*/*"], types: ["media", "xmlhttprequest", "other"]};
   const baseRank = {HLS: 80, DASH: 80, Video: 52, Audio: 34, Segment: 0};
   const genericTypes = new Set(["", "application/octet-stream", "binary/octet-stream", "application/download", "application/force-download"]);
@@ -28,6 +45,7 @@
   }
 
   function reset(tabId, value) {
+    if (!enabled) return null;
     const url = pageKey(value);
     pages.delete(tabId);
     if (!url || tabId < 0) return null;
@@ -153,6 +171,8 @@
       (duration >= 60 ? 12 : 0) - (advert ? 55 : 0);
     const directory = isManifest(kind) ? new URL(".", url).href : "";
     const candidate = {url: key, kind, directory, originalKind, authority: maxAuthority, fragmentHint, playerConfirmed, duration, advert, score,
+      height: player?.height || previous?.height || 0,
+      bytes: response?.bytes || previous?.bytes || 0,
       fileName: response?.name || previous?.fileName || hint?.fileName || "",
       contentType: mime || previous?.contentType || hint?.contentType || "",
       referrerUrl: response ? response.referrerUrl : previous?.referrerUrl || hint?.referrerUrl || ""};
@@ -182,7 +202,7 @@
   browser.tabs.onRemoved.addListener(tabId => pages.delete(tabId));
 
   browser.webRequest.onBeforeRequest.addListener(event => {
-    if (event.tabId < 0 || event.incognito || event.method !== "GET") return;
+    if (!enabled || event.tabId < 0 || event.incognito || event.method !== "GET") return;
     const document = pageKey(event.documentUrl);
     const page = pages.get(event.tabId) || (event.frameId === 0 && document && reset(event.tabId, document));
     if (!page || (event.frameId === 0 && document && document !== page.url)) return;
@@ -190,7 +210,7 @@
   }, filter);
 
   browser.webRequest.onBeforeSendHeaders.addListener(event => {
-    if (event.tabId < 0 || event.incognito) return;
+    if (!enabled || event.tabId < 0 || event.incognito) return;
     const pending = pages.get(event.tabId)?.pending.get(event.requestId);
     if (!pending) return;
     const raw = event.requestHeaders?.find(entry => entry.name.toLowerCase() === "referer")?.value || "";
@@ -198,15 +218,18 @@
   }, filter, ["requestHeaders"]);
 
   browser.webRequest.onResponseStarted.addListener(event => {
-    if (event.tabId < 0 || event.incognito) return;
+    if (!enabled || event.tabId < 0 || event.incognito) return;
     const page = pages.get(event.tabId);
     const pending = page?.pending.get(event.requestId);
     if (!pending || !page.pending.delete(event.requestId) || event.statusCode < 200 || event.statusCode >= 300 ||
         [204, 205].includes(event.statusCode)) return;
     const header = name => event.responseHeaders?.find(entry => entry.name.toLowerCase() === name)?.value || "";
     const mime = header("content-type").toLowerCase().split(";", 1)[0].trim();
+    const count = page.media.size;
     add(page, event.url, {mime, name: filenameOf(header("content-disposition").slice(0, 4096)),
+      bytes: Number(header("content-range").match(/\/(\d+)$/)?.[1] || (event.statusCode === 200 ? header("content-length") : 0)),
       referrerUrl: pending.referrerUrl, type: event.type});
+    if (count !== page.media.size) notifyTop(event.tabId);
   }, filter, ["responseHeaders"]);
   browser.webRequest.onErrorOccurred.addListener(event => pages.get(event.tabId)?.pending.delete(event.requestId), filter);
 
@@ -296,7 +319,8 @@
         if (sample.playing) playing.add(item.url);
       }
     }
-    const serialize = ({url, kind, fileName, contentType, referrerUrl}) => ({url, kind, playing: playing.has(url),
+    const serialize = ({url, kind, fileName, contentType, referrerUrl, height, duration, bytes}) => ({url, kind, playing: playing.has(url),
+      ...(height ? {height} : {}), ...(duration ? {duration} : {}), ...(bytes ? {bytes} : {}),
       ...(fileName ? {fileName} : {}), ...(contentType ? {contentType} : {}), ...(referrerUrl ? {referrerUrl} : {})});
     if (focusUrl) {
       const match = playerMedia.get(focusUrl);
@@ -331,14 +355,23 @@
     } catch (_) { return {error: "changed"}; }
   }
 
+  function notifyTop(tabId) {
+    browser.tabs.sendMessage(tabId, {kind:'videoChanged'}, {frameId:0}).catch(() => {});
+  }
+
   browser.runtime.onMessage.addListener((message, sender) => {
     if (!message || !sender.tab || sender.tab.incognito || !httpUrl(sender.url)) return undefined;
+    if (message.kind === "sniffState") return Promise.resolve(enabled);
+    if (!enabled) return undefined;
     const top = sender.frameId === 0;
     const url = pageKey(message.page);
     let page = pages.get(sender.tab.id);
     if (top && url && !page) page = reset(sender.tab.id, message.page);
     if (!page || (top && page.url !== url)) return undefined;
-    if (message.kind === "player") note(page, message.sample);
+    if (message.kind === "player") {
+      note(page, message.sample);
+      notifyTop(sender.tab.id);
+    }
     if (top && message.kind === "queryPlayback") return queryPlayback(sender.tab.id, page);
     if (top && message.kind === "controlPlayback") return controlPlayback(sender.tab.id, page, message);
     if (message.kind !== "snapshot" || !top) return undefined;

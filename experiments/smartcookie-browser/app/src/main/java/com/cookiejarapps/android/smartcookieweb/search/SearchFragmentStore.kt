@@ -74,7 +74,7 @@ data class SearchFragmentState(
 
 internal fun BrowserActivity.isPrivateSearch(tabId: String?): Boolean {
     val tab = tabId?.let { components.store.state.findTabOrCustomTab(it) }
-    return browsingModeManager.mode.isPrivate || tab?.content?.private == true
+    return isJianPrivateMode || browsingModeManager.mode.isPrivate || tab?.content?.private == true
 }
 
 fun createInitialSearchFragmentState(

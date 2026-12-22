@@ -40,6 +40,10 @@ import com.cookiejarapps.android.smartcookieweb.downloads.DownloadHttpException
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadIncompleteException
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadStorageException
 import com.cookiejarapps.android.smartcookieweb.downloads.downloadFailureReason
+import com.cookiejarapps.android.smartcookieweb.media.BrowserVod
+import com.cookiejarapps.android.smartcookieweb.media.MediaDownloads
+import com.cookiejarapps.android.smartcookieweb.media.PreviewCache
+import com.cookiejarapps.android.smartcookieweb.media.mediaKey
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -146,6 +150,7 @@ abstract class JianFetchDownloadService : Service() {
         @Volatile var pauseRequested: Boolean = false,
         @Volatile var publishing: Boolean = false,
         @Volatile var activeResponse: Response? = null,
+        @Volatile var vod: BrowserVod? = null,
         @GuardedBy("context") var status: Status,
         var foregroundServiceId: Int = 0,
         var downloadDeleted: Boolean = false,
@@ -361,6 +366,7 @@ abstract class JianFetchDownloadService : Service() {
         val response = synchronized(context) {
             if (task.status != DOWNLOADING || task.publishing || !task.state.isHttpTransfer() || task.pauseRequested) return
             task.pauseRequested = true
+            task.vod?.cancel()
             task.activeResponse
         }
         response?.let { ioScope.launch { it.close() } }
@@ -393,6 +399,7 @@ abstract class JianFetchDownloadService : Service() {
             ) return
             task.lastNotificationUpdate = dateTimeProvider.currentTimeMillis()
             setDownloadJobStatus(task, CANCELLED)
+            task.vod?.cancel()
             task.activeResponse
         }
         coroutineScope.launch {
@@ -500,6 +507,7 @@ abstract class JianFetchDownloadService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        PreviewCache.clear(this)
         super.onTaskRemoved(rootIntent)
     }
 
@@ -547,7 +555,14 @@ abstract class JianFetchDownloadService : Service() {
         try {
             if (task.state.isHttpTransfer()) {
                 val part = HttpDownloadPart(context, task.state)
-                part.exclusive { performHttpDownload(task, part) }
+                part.exclusive {
+                    val marker = MediaDownloads.marker(context, task.state)
+                    when {
+                        marker?.startsWith("hls\n") == true -> performVodDownload(task, part, marker.substringAfter('\n'))
+                        marker == "video" && copyPreview(task, part) -> publishPart(task, part)
+                        canWrite(task) -> performHttpDownload(task, part)
+                    }
+                }
             } else performDownload(task)
         } catch (error: Exception) {
             synchronized(context) {
@@ -559,6 +574,7 @@ abstract class JianFetchDownloadService : Service() {
         } finally {
             synchronized(context) {
                 task.activeResponse = null
+                task.vod = null
                 task.publishing = false
                 if (task.pauseRequested && task.status == DOWNLOADING) setDownloadJobStatus(task, PAUSED)
             }
@@ -716,6 +732,43 @@ abstract class JianFetchDownloadService : Service() {
         }
     }
 
+    private fun performVodDownload(task: DownloadJobState, part: HttpDownloadPart, variant: String) {
+        val vod = BrowserVod(task.state)
+        task.vod = vod
+        if (!canWrite(task)) return
+        var last = 0L
+        vod.download(part.video, part.data, variant) { bytes, total ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - last >= PROGRESS_UPDATE_INTERVAL || bytes == total) {
+                updateHttpProgress(task, bytes, total.takeIf { it > 0 })
+                last = now
+            }
+        }
+        publishPart(task, part)
+    }
+
+    // A partial preview is only extended if the same strong validator and byte range are confirmed.
+    private fun copyPreview(task: DownloadJobState, part: HttpDownloadPart): Boolean {
+        val state = task.state
+        val key = mediaKey(state.url, state.referrerUrl)
+        val hit = PreviewCache.read(key, prefix = true) ?: return false
+        hit.input.use { input ->
+            if (!canWrite(task) || hit.length <= part.size() && part.checkpoint() != null) return false
+            part.begin(hit.tag?.let { HttpCheckpoint(state.url, it, hit.total) })
+            part.data.outputStream().use { output ->
+                val buffer = ByteArray(128 * 1024)
+                while (canWrite(task)) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                }
+                output.fd.sync()
+            }
+            updateHttpProgress(task, part.size(), hit.total)
+            return part.size() == hit.total
+        }
+    }
+
     private fun performHttpDownload(task: DownloadJobState, part: HttpDownloadPart) {
         val start = task.state
         if (start.url.length > 8192) throw IOException("Download address is too long")
@@ -799,10 +852,15 @@ abstract class JianFetchDownloadService : Service() {
             selected.close()
         }
 
+        publishPart(task, part)
+    }
+
+    private fun publishPart(task: DownloadJobState, part: HttpDownloadPart) {
         val size = part.size()
         synchronized(context) {
             if (!canWrite(task)) return
             task.publishing = true
+            updateHttpProgress(task, size, size)
         }
         // The public destination is only opened after the complete body has been checked.
         downloadFileWriter.useFileStream(

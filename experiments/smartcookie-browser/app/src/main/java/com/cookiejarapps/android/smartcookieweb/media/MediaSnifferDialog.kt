@@ -3,9 +3,7 @@ package com.cookiejarapps.android.smartcookieweb.media
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.PersistableBundle
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -25,9 +23,10 @@ import com.cookiejarapps.android.smartcookieweb.R
 import com.cookiejarapps.android.smartcookieweb.components.toolbar.JianChromeStyle
 import com.cookiejarapps.android.smartcookieweb.databinding.JianSnifferResultRowBinding
 import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadHandoff
-import com.cookiejarapps.android.smartcookieweb.downloads.DownloadNames
+import com.cookiejarapps.android.smartcookieweb.downloads.JianDownloadsActivity
 import com.cookiejarapps.android.smartcookieweb.downloads.showDownloadConfirmation
-import com.cookiejarapps.android.smartcookieweb.ext.components
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
@@ -36,9 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import mozilla.components.browser.state.action.DownloadAction
 import mozilla.components.browser.state.state.TabSessionState
-import mozilla.components.browser.state.state.content.DownloadState
 import com.google.android.material.R as MaterialResources
 
 internal object MediaSnifferDialog {
@@ -50,8 +47,9 @@ internal object MediaSnifferDialog {
         sniffer: MediaSniffer,
         tab: TabSessionState,
         playbackDownload: PlaybackDownload? = null,
+        webControls: (() -> Unit)? = null,
         current: () -> TabSessionState?,
-    ): AlertDialog {
+    ): BottomSheetDialog {
         fun dp(value: Int) = JianChromeStyle.dp(context, value)
         val status = TextView(context).apply {
             textSize = 14f
@@ -60,15 +58,32 @@ internal object MediaSnifferDialog {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setText(R.string.jian_sniffer_scanning)
         }
-        val downloaderAvailable = JianDownloadHandoff.isAvailable(context)
-        fun hlsPlaybackUrl(item: MediaSniffer.Candidate): String? =
-            if (playbackDownload == null && item.kind == MediaSniffer.Kind.HLS) {
-                JianDownloadHandoff.publicUrl(item.url, tab.content.private)
-            } else null
+        fun canPreview(item: MediaSniffer.Candidate) = item.kind in videoKinds &&
+            JianDownloadHandoff.publicUrl(item.url, tab.content.private) != null
 
-        fun hlsQuickDownloadUrl(item: MediaSniffer.Candidate): String? =
-            if (downloaderAvailable) hlsPlaybackUrl(item) else null
-
+        val streams = mutableMapOf<String, Map<Int, String>>()
+        val info = mutableMapOf<String, StreamQuality.Info>()
+        val selected = mutableMapOf<String, Int>()
+        val preference = defaultQuality(context)
+        fun height(url: String) = selected[url] ?: streams[url]?.keys?.toList()?.resolveQuality(preference) ?: preference
+        fun summary(item: MediaSniffer.Candidate, uri: Uri): String {
+            val video = info[item.url]
+            val hls = item.kind == MediaSniffer.Kind.HLS
+            val chosen = height(item.url).takeIf { it > 0 && streams[item.url]?.containsKey(it) == true }
+            val resolution = chosen ?: video?.options?.keys?.firstOrNull() ?: item.height
+            val seconds = video?.seconds?.takeIf { it > 0 } ?: item.seconds
+            val rate = video?.rates?.get(resolution) ?: 0L
+            val details = buildList {
+                if (resolution > 0) add(if (chosen == null && video != null && video.options.size > 1) "最高${resolution}p" else "${resolution}p")
+                if (video?.live == true) add("直播") else {
+                    if (seconds > 0) add(android.text.format.DateUtils.formatElapsedTime(seconds))
+                    if (hls && seconds > 0 && rate > 0) add("约" + android.text.format.Formatter.formatShortFileSize(context, rate / 8 * seconds))
+                    if (!hls && item.kind != MediaSniffer.Kind.DASH && item.bytes > 0) add(android.text.format.Formatter.formatShortFileSize(context, item.bytes))
+                }
+            }
+            return if (details.isEmpty()) metadata(context, item, uri) else details.joinToString(" · ") + "\n" + metadata(context, item, uri)
+        }
+        lateinit var choose: (MediaSniffer.Candidate) -> Unit
         lateinit var openResult: (MediaSniffer.Candidate) -> Unit
         lateinit var playResult: (MediaSniffer.Candidate) -> Unit
         lateinit var downloadResult: (MediaSniffer.Candidate) -> Unit
@@ -76,19 +91,27 @@ internal object MediaSnifferDialog {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row = convertView?.let(JianSnifferResultRowBinding::bind)
                     ?: JianSnifferResultRowBinding.inflate(LayoutInflater.from(context), parent, false).apply {
-                        snifferResultDetails.background = JianChromeStyle.background(context)
+                        snifferResultDetails.setBackgroundColor(0)
                         snifferResultDetails.isFocusable = true
-                        snifferResultPlay.background = JianChromeStyle.background(context, tone = JianChromeStyle.Tone.Reading)
+                        snifferResultPlay.tile(0xffeef3f8.toInt(), 24)
+                        snifferResultPlay.imageTintList = android.content.res.ColorStateList.valueOf(VIOLET)
                         snifferResultPlay.isFocusable = true
-                        snifferResultDownload.background = JianChromeStyle.background(context, tone = JianChromeStyle.Tone.Download)
+                        snifferResultDownload.background = JianChromeStyle.background(context, 24)
                         snifferResultDownload.isFocusable = true
                     }
                 val item = requireNotNull(getItem(position))
                 val uri = Uri.parse(item.url)
                 val title = title(context, item, uri)
-                val source = metadata(context, item, uri)
-                val canPlay = hlsPlaybackUrl(item) != null
-                val canHandoff = hlsQuickDownloadUrl(item) != null
+                val source = summary(item, uri)
+                val canPlay = canPreview(item)
+                row.snifferResultQuality.apply {
+                    isVisible = streams[item.url].orEmpty().size > 1
+                    val value = height(item.url)
+                    text = if (value > 0) "${value}p ▾" else "自动 ▾"
+                    contentDescription = "清晰度，$text"
+                    setOnClickListener { choose(item) }
+                }
+                row.snifferResultTitle.setTextColor(if (item.playing) OCEAN else context.getColor(R.color.jian_browser_ink))
                 row.snifferResultTitle.text = title
                 row.snifferResultSource.text = source
                 row.snifferResultDetails.apply {
@@ -102,11 +125,9 @@ internal object MediaSnifferDialog {
                     setOnClickListener { playResult(item) }
                 }
                 row.snifferResultDownload.apply {
-                    isVisible = canHandoff || playbackDownload == null && localDownloadUrl(context, item, tab.content.private) != null
-                    val label = if (canHandoff) R.string.jian_sniffer_hls_download_named else R.string.jian_sniffer_download_named
-                    val tooltip = if (canHandoff) R.string.jian_download_confirm_host else R.string.jian_download_confirm_local
-                    contentDescription = context.getString(label, title)
-                    tooltipText = context.getString(tooltip)
+                    isVisible = localDownloadUrl(context, item, tab.content.private) != null
+                    contentDescription = context.getString(R.string.jian_sniffer_download_named, title)
+                    tooltipText = context.getString(R.string.jian_media_download)
                     setOnClickListener { downloadResult(item) }
                 }
                 return row.root
@@ -120,22 +141,86 @@ internal object MediaSnifferDialog {
                 return super.dispatchTouchEvent(event)
             }
         }.apply {
+            divider = android.graphics.drawable.ColorDrawable(context.getColor(R.color.jian_browser_menu_divider))
+            dividerHeight = dp(1)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             adapter = rows
             setItemsCanFocus(true)
             visibility = View.GONE
         }
+        val dialog = object : BottomSheetDialog(context) {
+            private var downX = 0f
+            private var downY = 0f
+            private var canPull = false
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        val bounds = android.graphics.Rect()
+                        canPull = !list.getGlobalVisibleRect(bounds) || !bounds.contains(downX.toInt(), downY.toInt()) || !list.canScrollVertically(-1)
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> canPull = false
+                    MotionEvent.ACTION_MOVE -> if (canPull && event.rawY - downY > dp(64) &&
+                        event.rawY - downY > kotlin.math.abs(event.rawX - downX) * 1.5f) {
+                        canPull = false
+                        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        dismiss()
+                        return true
+                    }
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }
+        val header = LinearLayout(context).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(8), dp(8), 0)
+            addView(TextView(context).apply {
+                setText(if (playbackDownload == null) R.string.jian_browser_sniffer else R.string.jian_playback_download)
+                textSize = 18f
+                setTextColor(context.getColor(R.color.jian_browser_ink))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(JianChromeStyle.icon(context, R.drawable.jian_chrome_download,
+                context.getString(R.string.jian_browser_downloads)) {
+                dialog.dismiss()
+                JianDownloadsActivity.open(context, false)
+            })
+            addView(JianChromeStyle.icon(context, R.drawable.ic_round_close,
+                context.getString(R.string.jian_sniffer_close)) { dialog.dismiss() })
+        }
+        val segments = MaterialButton(context, null, MaterialResources.attr.materialButtonOutlinedStyle).apply { mediaStyle() }
+        val actions = LinearLayout(context).apply {
+            setPadding(dp(12), dp(4), dp(12), dp(12))
+            webControls?.let { open ->
+                addView(MaterialButton(context, null, MaterialResources.attr.materialButtonTonalStyle).apply {
+                    mediaStyle()
+                    setText(R.string.jian_video_controls)
+                    setOnClickListener { dialog.dismiss(); open() }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            addView(segments)
+        }
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            tile(SKY, 26)
+            addView(View(context).apply { tile(0xffc7d3e3.toInt()) }, LinearLayout.LayoutParams(dp(44), dp(4)).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                topMargin = dp(12)
+            })
+            addView(header)
             addView(status)
-            addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(list, LinearLayout.LayoutParams(-1, -2, 1f))
+            addView(actions)
         }
-        val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle(if (playbackDownload == null) R.string.jian_browser_sniffer else R.string.jian_playback_download)
-            .setView(layout)
-            .setPositiveButton(R.string.jian_sniffer_close, null)
-            .setNeutralButton(android.R.string.cancel, null)
-            .show()
-        val segments = dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+        dialog.setContentView(layout)
+        dialog.behavior.apply {
+            skipCollapsed = true
+            state = BottomSheetBehavior.STATE_EXPANDED
+        }
+        dialog.show()
         var snapshot: MediaSniffer.Snapshot? = null
         var shown: List<MediaSniffer.Candidate> = emptyList()
         var expanded = false
@@ -150,11 +235,15 @@ internal object MediaSnifferDialog {
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
 
         fun render(result: MediaSniffer.Snapshot?, loading: Boolean) {
-            val media = result?.media.orEmpty().filter {
+            val all = result?.media.orEmpty().filter {
                 playbackDownload == null || it.url == playbackDownload.url &&
-                    (it.kind == MediaSniffer.Kind.Video || it.kind == MediaSniffer.Kind.HLS && downloaderAvailable)
+                    it.kind in videoKinds
             }
-            val pieces = if (playbackDownload == null) result?.pieces.orEmpty() else emptyList()
+            val children = all.flatMap { streams[it.url].orEmpty().values }.toSet()
+            val visible = all.filter { it.url !in children || !streams[it.url].isNullOrEmpty() }
+            val media = visible.filter { it.kind in videoKinds }.sortedByDescending { it.playing }
+                .ifEmpty { visible }
+            val pieces = if (playbackDownload == null) (visible - media.toSet()) + result?.pieces.orEmpty() else emptyList()
             val next = media + if (expanded) pieces else emptyList()
             if (next != shown) {
                 val preserveScroll = list.isInTouchMode || list.selectedItemPosition < 0
@@ -203,19 +292,44 @@ internal object MediaSnifferDialog {
             }
         }
 
+        var qualityChanged = false
         fun renderLatest() {
             if (!dialog.isShowing) return
             if (snapshot?.protected != true && (touchingList || listScrolling || quickPending || detail?.isShowing == true)) return
             render(snapshot, current()?.content?.loading == true)
+            if (qualityChanged) {
+                rows.notifyDataSetChanged()
+                qualityChanged = false
+            }
         }
 
+        val probes = mutableListOf<Job>()
+        val slots = kotlinx.coroutines.sync.Semaphore(2)
+        fun probe(result: MediaSniffer.Snapshot) {
+            for (item in result.media) {
+                if (streams.size >= 16 || item.kind != MediaSniffer.Kind.HLS || !canPreview(item) || item.url in streams) continue
+                streams[item.url] = emptyMap()
+                probes += scope.launch {
+                    slots.acquire()
+                    val resultInfo = try { StreamQuality.inspect(item) } finally { slots.release() }
+                    if (dialog.isShowing && MediaSniffer.matches(tab, current()) && snapshot?.protected == false) {
+                        streams[item.url] = resultInfo.options
+                        info[item.url] = resultInfo
+                        qualityChanged = true
+                        renderLatest()
+                    }
+                }
+            }
+        }
         suspend fun refreshSnapshot(): MediaSniffer.Snapshot? = snapshotLock.withLock {
             if (!dialog.isShowing || !MediaSniffer.matches(tab, current())) return@withLock null
             val result = sniffer.snapshot(tab, current, focusUrl = playbackDownload?.url)
             if (!dialog.isShowing || !MediaSniffer.matches(tab, current())) return@withLock null
             refreshFailed = result == null
             if (result != null) snapshot = result
+            if (result != null && !result.protected) probe(result)
             if (result?.protected == true) {
+                probes.forEach { it.cancel() }
                 quickFeedback = null
                 detail?.dismiss()
             }
@@ -269,7 +383,7 @@ internal object MediaSnifferDialog {
             }
         }
 
-        fun runQuickAction(item: MediaSniffer.Candidate, failure: Int, action: () -> Boolean) {
+        fun runQuickAction(item: MediaSniffer.Candidate, failure: Int, action: suspend () -> Boolean) {
             if (quickPending || !dialog.isShowing || detail?.isShowing == true) return
             if (!isCurrentResult(item)) {
                 if (snapshot?.protected != true) {
@@ -296,79 +410,71 @@ internal object MediaSnifferDialog {
                 }
             }
         }
-        fun playHls(url: String, item: MediaSniffer.Candidate): Boolean {
-            val started = HlsPlaybackActivity.open(context, url, item.referrerUrl)
+        suspend fun preview(item: MediaSniffer.Candidate): Boolean {
+            if (!canPreview(item)) return false
+            val target = sniffer.playbackChoices(tab, current)?.players?.firstOrNull { it.video }
+            val resolved = target?.let { sniffer.playback(tab, current, it, "downloadSource") }
+            val matched = resolved?.player?.takeIf { resolved.downloadUrl == item.url && resolved.error == null }
+            if (!dialog.isShowing || !isCurrentResult(item)) return false
+            if (matched?.playing == true) sniffer.playback(tab, current, matched, "pause")
+            if (!dialog.isShowing || !isCurrentResult(item)) return false
+            val at = matched?.position?.takeIf { it < (matched.duration ?: 0.0) } ?: 0.0
+            val started = HlsPlaybackActivity.open(context, item, tab.content.title, (at * 1000).toLong(), shown.filter(::canPreview), selected[item.url] ?: preference)
             if (started) dialog.dismiss()
             return started
         }
+        choose = { item ->
+            val options = listOf(0) + streams[item.url].orEmpty().keys
+            if (isCurrentResult(item) && !quickPending && options.size > 2) {
+                detail = MaterialAlertDialogBuilder(context).setTitle(R.string.jian_playback_quality)
+                    .setSingleChoiceItems(options.map { if (it == 0) "自动" else "${it}p" }.toTypedArray(), options.indexOf(height(item.url))) { picker, index ->
+                        if (isCurrentResult(item)) selected[item.url] = options[index]
+                        picker.dismiss()
+                        rows.notifyDataSetChanged()
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }
+        }
         fun confirmDownload(item: MediaSniffer.Candidate): Boolean {
-            val url = JianDownloadHandoff.publicUrl(item.url, tab.content.private) ?: return false
-            val hls = item.kind == MediaSniffer.Kind.HLS
-            val type = if (hls) "application/vnd.apple.mpegurl" else item.contentType
-            val download = DownloadState(url = url, sessionId = tab.id, contentType = type,
-                fileName = DownloadNames.suggestion(url, item.fileName, tab.content.title, type, hls),
-                referrerUrl = item.referrerUrl,
-                directoryPath = context.components.downloadFileUtils.currentDownloadLocation)
+            localDownloadUrl(context, item, tab.content.private) ?: return false
+            val download = MediaDownloads.proposal(context, item, tab.content.title, tab.id)
             detail?.dismiss()
             var submitting = false
-            fun submit(named: DownloadState, prompt: AlertDialog, handoff: Boolean) {
-                if (submitting) return
-                submitting = true
-                scope.launch {
-                    val checked = recheck(item, false, R.string.jian_sniffer_row_changed)
-                    if (!prompt.isShowing) return@launch
-                    if (checked == null) {
-                        if (handoff) {
-                            if (JianDownloadHandoff.launch(context, named.url, tab.content.private,
-                                    named.fileName, type, named.referrerUrl)) dialog.dismiss()
-                            else Toast.makeText(context, R.string.jian_sniffer_download_failed, Toast.LENGTH_SHORT).show()
-                        } else {
-                            context.components.store.dispatch(DownloadAction.AddDownloadAction(named))
-                            completeLocalDownload(context, dialog)
-                        }
-                    } else Toast.makeText(context, checked, Toast.LENGTH_SHORT).show()
-                    prompt.dismiss()
-                }
-            }
+            val chosen = selected[item.url] ?: 0
+            val quality = com.cookiejarapps.android.smartcookieweb.downloads.DownloadQuality(streams[item.url].orEmpty(), chosen)
             val confirmation = showDownloadConfirmation(context, download,
+                quality = quality,
                 valid = { dialog.isShowing && isCurrentResult(item) },
-                local = if (localDownloadUrl(context, item, tab.content.private) == null) null else { named, prompt ->
-                    submit(named, prompt, false)
-                },
-                host = if (!downloaderAvailable) null else { named, prompt ->
-                    submit(named, prompt, true)
-                })
+                local = { named, prompt ->
+                    if (!submitting) {
+                        submitting = true
+                        scope.launch {
+                            val error = recheck(item, false, R.string.jian_sniffer_row_changed)
+                            if (!prompt.isShowing) return@launch
+                            if (error == null) {
+                                MediaDownloads.enqueue(context, named, item.kind, quality.variant)
+                                dialog.dismiss()
+                            } else Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+                            prompt.dismiss()
+                        }
+                    }
+                }, host = null)
             detail = confirmation
             confirmation.setOnDismissListener { if (detail === confirmation) { detail = null; renderLatest() } }
             return true
         }
-        playResult = quickPlay@{ item ->
-            val url = hlsPlaybackUrl(item) ?: return@quickPlay
-            runQuickAction(item, R.string.jian_hls_play_failed) { playHls(url, item) }
-        }
-        downloadResult = quickDownload@{ item ->
-            val hlsUrl = hlsQuickDownloadUrl(item)
-            if (hlsUrl != null) {
-                runQuickAction(item, R.string.jian_sniffer_download_failed) { confirmDownload(item) }
-            } else if (playbackDownload == null) {
-                localDownloadUrl(context, item, tab.content.private) ?: return@quickDownload
-                runQuickAction(item, R.string.jian_sniffer_local_failed) { confirmDownload(item) }
-            }
-        }
+        playResult = { item -> runQuickAction(item, R.string.jian_hls_play_failed) { preview(item) } }
+        downloadResult = { item -> runQuickAction(item, R.string.jian_sniffer_local_failed) { confirmDownload(item) } }
         openResult = showDetails@{ item ->
             if (quickPending || !isCurrentResult(item)) return@showDetails
             quickFeedback = null
             val uri = Uri.parse(item.url)
-            val publicUrl = JianDownloadHandoff.publicUrl(item.url, privateMode = tab.content.private)
             val canSave = localDownloadUrl(context, item, tab.content.private) != null
-            val canHandoff = publicUrl != null && downloaderAvailable &&
-                (item.kind in directKinds || item.kind == MediaSniffer.Kind.HLS)
             val body = LayoutInflater.from(context).inflate(R.layout.dialog_jian_sniffer_detail, null, false)
-            body.findViewById<TextView>(R.id.sniffer_detail_source).text = metadata(context, item, uri)
+            body.findViewById<TextView>(R.id.sniffer_detail_source).text = summary(item, uri)
             body.findViewById<TextView>(R.id.sniffer_detail_address).text = item.url
             body.findViewById<TextView>(R.id.sniffer_detail_hint).apply {
                 val hint = when {
-                    !canSave && !canHandoff -> R.string.jian_sniffer_copy_only
+                    !canSave -> R.string.jian_sniffer_copy_only
                     else -> null
                 }
                 isVisible = hint != null
@@ -401,7 +507,7 @@ internal object MediaSnifferDialog {
                 actionStatus.isVisible = true
             }
 
-            fun runCheckedAction(allowPieces: Boolean, failure: Int, action: () -> Boolean) {
+            fun runCheckedAction(allowPieces: Boolean, failure: Int, action: suspend () -> Boolean) {
                 if (actionJob?.isActive == true) return
                 actions.forEach { it.isEnabled = false }
                 showActionStatus(R.string.jian_sniffer_download_checking)
@@ -414,20 +520,12 @@ internal object MediaSnifferDialog {
                 }
             }
 
-            fun runDownload(handoff: Boolean) {
-                val url = publicUrl ?: return
-                val failure = if (handoff) R.string.jian_sniffer_download_failed else R.string.jian_sniffer_local_failed
-                runCheckedAction(allowPieces = false, failure = failure) {
-                    confirmDownload(item)
-                }
+            if (canPreview(item)) addAction(R.string.jian_sniffer_play_hls) {
+                runCheckedAction(false, R.string.jian_hls_play_failed) { preview(item) }
             }
-            hlsPlaybackUrl(item)?.let { url ->
-                addAction(R.string.jian_sniffer_play_hls) {
-                    runCheckedAction(allowPieces = false, failure = R.string.jian_hls_play_failed) { playHls(url, item) }
-                }
+            if (canSave) addAction(R.string.jian_media_download) {
+                runCheckedAction(false, R.string.jian_sniffer_local_failed) { confirmDownload(item) }
             }
-            if (canSave) addAction(R.string.jian_download_confirm_local) { runDownload(handoff = false) }
-            if (canHandoff) addAction(R.string.jian_download_confirm_host) { runDownload(handoff = true) }
             addAction(R.string.jian_sniffer_copy) {
                 runCheckedAction(allowPieces = true, failure = R.string.jian_sniffer_copy_failed) {
                     val clip = ClipData.newPlainText(context.getString(R.string.jian_browser_sniffer), item.url)
@@ -459,7 +557,7 @@ internal object MediaSnifferDialog {
                 if (!MediaSniffer.matches(tab, current())) break
                 if (needsConfirmation && dialog.isShowing && shown.isNotEmpty()) {
                     needsConfirmation = false
-                    openResult(shown.first())
+                    downloadResult(shown.first())
                 }
                 delay(1350)
             }
@@ -468,24 +566,18 @@ internal object MediaSnifferDialog {
         dialog.setOnDismissListener {
             list.removeCallbacks(finishListTouch)
             scanner.cancel()
+            probes.forEach { it.cancel() }
             quickAction?.cancel()
             detail?.dismiss()
         }
         return dialog
     }
 
-    private val directKinds = setOf(MediaSniffer.Kind.Video, MediaSniffer.Kind.Audio)
+    private val videoKinds = setOf(MediaSniffer.Kind.Video, MediaSniffer.Kind.HLS)
 
     private fun localDownloadUrl(context: Context, item: MediaSniffer.Candidate, privateMode: Boolean): String? =
-        if (item.kind in directKinds && canSaveLocally(context)) JianDownloadHandoff.publicUrl(item.url, privateMode) else null
-
-    private fun completeLocalDownload(context: Context, dialog: AlertDialog) {
-        dialog.dismiss()
-        Toast.makeText(context, R.string.jian_sniffer_download_queued, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun canSaveLocally(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
-        context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        if ((item.kind in videoKinds || item.kind == MediaSniffer.Kind.Audio) && MediaDownloads.canSave(context))
+            JianDownloadHandoff.publicUrl(item.url, privateMode) else null
 
     private fun MediaSniffer.Candidate.sameResource(other: MediaSniffer.Candidate) =
         url == other.url && kind == other.kind

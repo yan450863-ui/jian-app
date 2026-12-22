@@ -1,0 +1,7 @@
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <ListPreference app:key="jian_video_quality" app:title="默认播放画质" app:useSimpleSummaryProvider="true"
+        app:defaultValue="0" app:entries="@array/jian_quality_labels" app:entryValues="@array/jian_quality_values" />
+    <SwitchPreferenceCompat app:key="jian_video_row" app:title="@string/jian_video_row" app:defaultValue="true" />
+    <SwitchPreferenceCompat app:key="jian_video_shortcuts" app:title="@string/jian_video_shortcuts" app:defaultValue="true" />
+    <Preference app:key="video_downloads" app:title="@string/jian_browser_downloads" app:summary="@string/jian_video_cache_info" />
+</PreferenceScreen>

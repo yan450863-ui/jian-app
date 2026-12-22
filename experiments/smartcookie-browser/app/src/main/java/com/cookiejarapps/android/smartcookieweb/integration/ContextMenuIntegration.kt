@@ -91,7 +91,24 @@ class ContextMenuIntegration(
                     },
                 )
             }
-            listOfNotNull(foreground) + defaults.flatMap { candidate ->
+            val siteActions = foreground?.let { base ->
+                listOf(
+                    base.copy(id = "jian.copy_domain", label = context.getString(R.string.jian_copy_domain), action = { source, hit ->
+                        if (browserStore.state.selectedTabId == source.id) hit.webLinkForNewTab()?.let {
+                            context.copyCleanLink(URI(it).host, source.content.private)
+                        }
+                    }),
+                    base.copy(id = "jian.link_home", label = context.getString(R.string.jian_link_home), action = { source, hit ->
+                        if (browserStore.state.selectedTabId == source.id) hit.webLinkForNewTab()?.let {
+                            val url = URI(it)
+                            val home = URI(url.scheme, null, url.host, url.port, "/", null, null)
+                            tabsUseCases.addTab(url = home.toString(), selectTab = true, parentId = source.id,
+                                contextId = source.contextId, private = source.content.private)
+                        }
+                    })
+                )
+            }.orEmpty()
+            listOfNotNull(foreground) + siteActions + defaults.flatMap { candidate ->
                 when (candidate.id) {
                     BACKGROUND -> listOf(candidate.copy(label = context.getString(R.string.jian_context_open_background)))
                     PRIVATE_BACKGROUND -> listOf(candidate.copy(label = context.getString(R.string.jian_context_open_private_background)))

@@ -61,20 +61,20 @@ abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
         val sheet = dialog as BottomSheetDialog
         val resize = view.findViewById<ImageButton>(R.id.jian_sheet_resize)
-        resize.background = JianChromeStyle.background(resize.context)
-        resize.setOnClickListener {
+        resize?.background = JianChromeStyle.background(view.context)
+        resize?.setOnClickListener {
             restoreHalfAfterInput = false
             when (sheet.behavior.state) {
                 BottomSheetBehavior.STATE_EXPANDED -> sheet.behavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED
                 BottomSheetBehavior.STATE_HALF_EXPANDED, BottomSheetBehavior.STATE_COLLAPSED -> expandSheet()
             }
         }
-        resize.isVisible = !fullHeight && !isTabletWindow()
-        updateResizeButton(resize, sheet.behavior.state)
+        resize?.isVisible = !fullHeight && !isTabletWindow()
+        resize?.let { updateResizeButton(it, sheet.behavior.state) }
         resizeCallback = object : BottomSheetBehavior.BottomSheetCallback() {
             override fun onStateChanged(bottomSheet: View, newState: Int) {
                 if (newState == BottomSheetBehavior.STATE_DRAGGING) restoreHalfAfterInput = false
-                updateResizeButton(resize, newState)
+                resize?.let { updateResizeButton(it, newState) }
                 scheduleViewportUpdate()
             }
 
@@ -192,7 +192,7 @@ abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
         val visibleBottom = minOf(hostTop + host.height, windowBottom)
         val resize = content.findViewById<ImageButton>(R.id.jian_sheet_resize)
         val toolbar = content.findViewById<View>(R.id.toolbar_appbar)
-        val extraResizeHeight = if (toolbar.findViewById<View>(R.id.jian_sheet_resize) === resize) 0 else resize.layoutParams.height
+        val extraResizeHeight = if (resize == null || toolbar.findViewById<View>(R.id.jian_sheet_resize) === resize) 0 else resize.layoutParams.height
         if (!isTabletWindow()) preferredHalfBodyHeight()?.let { bodyHeight ->
             val wanted = toolbar.measuredHeight + extraResizeHeight + bodyHeight +
                 (hostTop + host.height - visibleBottom) + JianChromeStyle.dp(content.context, 2)
@@ -205,7 +205,7 @@ abstract class BrowserBottomSheet : BottomSheetDialogFragment() {
         val halfTop = hostTop + (host.height * (1f - behavior.halfExpandedRatio)).toInt()
         val minimumHalfHeight = extraResizeHeight + toolbar.measuredHeight + minimumHalfBodyHeight()
         val halfFits = visibleBottom - halfTop >= minimumHalfHeight
-        resize.isVisible = !fullHeight && !isTabletWindow() && halfFits
+        resize?.isVisible = !fullHeight && !isTabletWindow() && halfFits
         if (restoreHalfAfterInput && insets?.isVisible(WindowInsetsCompat.Type.ime()) == false) {
             restoreHalfAfterInput = false
             if (expanded && halfFits) behavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED

@@ -44,12 +44,18 @@ class BrowserApp : Application() {
         }
 
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+        com.cookiejarapps.android.smartcookieweb.media.PreviewCache.install(this)
         Facts.registerProcessor(LogFactProcessor())
 
         components.engine.warmUp()
         components.offlineCapture.start(components.engine, components.store)
         components.mediaSniffer.start(components.engine, components.store)
         if (BuildConfig.JIAN_ECOSYSTEM) components.ecosystemPageRead.start(components.engine, components.store, components.spaces.ai.store)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+                components.mediaSniffer.setActive(false)
+            }
+        })
         val preferences = UserPreferences(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             BackgroundTabSleep(components.store, components.applicationScope, components.tabKeepAlive, components.tabSleepStatus,

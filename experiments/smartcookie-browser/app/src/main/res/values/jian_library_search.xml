@@ -1,0 +1,16 @@
+<resources>
+    <style name="JianLibrarySearch" parent="Widget.AppCompat.EditText">
+        <item name="android:textSize">15sp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:drawableStart">@drawable/mozac_ic_search_24</item>
+        <item name="android:drawablePadding">10dp</item>
+        <item name="android:drawableTint">@color/jian_browser_muted</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">@color/jian_browser_ink</item>
+        <item name="android:textColorHint">@color/jian_browser_muted</item>
+    </style>
+</resources>

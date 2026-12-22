@@ -72,7 +72,7 @@ abstract class BookmarkItem(var title: String?, val id: Long) : Serializable {
             BookmarkSiteItem.BOOKMARK_ITEM_ID -> BookmarkSiteItem(title, itemId)
             else -> return null
         }
-        item.readMain(lastName, reader)
+        if (!item.readMain(lastName, reader)) return null
         while (reader.peek() != JsonReader.Token.END_OBJECT) {
             reader.skipValue()
         }

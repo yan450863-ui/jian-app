@@ -5,11 +5,11 @@
     <string name="jian_header_management">Browsing library</string>
     <string name="jian_header_extensions">Extensions</string>
     <string name="jian_header_application">App</string>
-    <string name="jian_header_backup_title">@string/settings_import_and_export</string>
+    <string name="jian_header_backup_title">Personal center</string>
     <string name="jian_header_general_summary">@string/settings_general_explain</string>
     <string name="jian_header_customization_summary">@string/settings_customization_explain</string>
     <string name="jian_header_privacy_summary">@string/settings_privacy_and_security_explain</string>
-    <string name="jian_header_backup_summary">@string/settings_import_and_export_explain</string>
+    <string name="jian_header_backup_summary">Import and export HTML bookmarks, backup and restore</string>
     <string name="jian_header_advanced_summary">@string/settings_advanced_explain</string>
     <string name="jian_settings_search">Search settings</string>
     <string name="jian_settings_quick_results">Settings</string>

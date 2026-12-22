@@ -26,7 +26,7 @@ import com.cookiejarapps.android.smartcookieweb.settings.fragment.PrivacyAndSecu
 import com.cookiejarapps.android.smartcookieweb.settings.fragment.SettingsFragment
 
 class SettingsActivity : AppCompatActivity() {
-    internal enum class Section { TextSize, Cleanup }
+    internal enum class Section { TextSize, Cleanup, PersonalCenter }
     internal val privateMode get() = intent.getBooleanExtra(EXTRA_PRIVATE, false)
     private val entrySection get() = intent.getStringExtra(EXTRA_SECTION)
     private val libraryPage = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -97,6 +97,7 @@ class SettingsActivity : AppCompatActivity() {
                     arguments = Bundle().apply { putBoolean("scroll_to_font", true) }
                 }
                 Section.Cleanup.name -> PrivacyAndSecuritySettingsFragment()
+                Section.PersonalCenter.name -> ImportExportSettingsFragment()
                 else -> SettingsFragment()
             }
             supportFragmentManager
@@ -138,12 +139,14 @@ class SettingsActivity : AppCompatActivity() {
             when (entrySection) {
                 Section.TextSize.name -> R.string.jian_web_text_size
                 Section.Cleanup.name -> R.string.jian_cleanup
+                Section.PersonalCenter.name -> R.string.jian_header_backup_title
                 else -> R.string.settings
             }
         } else {
             when (fragments.findFragmentById(R.id.container)) {
                 is GeneralSettingsFragment -> R.string.settings_general
-                is CustomizationSettingsFragment -> R.string.settings_customization
+                is CustomizationSettingsFragment -> R.string.jian_layout_settings
+                is com.cookiejarapps.android.smartcookieweb.settings.fragment.VideoSettingsFragment -> R.string.jian_video_settings
                 is PrivacyAndSecuritySettingsFragment -> R.string.settings_privacy_and_security
                 is ImportExportSettingsFragment -> R.string.jian_header_backup_title
                 is AdvancedSettingsFragment -> R.string.settings_advanced

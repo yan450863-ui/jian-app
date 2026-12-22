@@ -385,7 +385,8 @@ abstract class BaseBrowserFragment : Fragment(), UserInteractionHandler, Activit
                 store = store,
                 sessionId = customTabSessionId,
                 fragmentManager = parentFragmentManager,
-                launchInApp = { UserPreferences(context).launchInApp },
+                launchInApp = { false },
+                shouldPrompt = { true },
                 loadUrlUseCase = context.components.sessionUseCases.loadUrl
             ),
             owner = this,

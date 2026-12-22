@@ -90,6 +90,11 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         val view = binding.root
         val activity = requireActivity() as BrowserActivity
         val isPrivate = activity.isPrivateSearch(args.sessionId)
+        if (isPrivate) {
+            dialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            binding.toolbar.isSaveFromParentEnabled = false
+            binding.toolbar.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
         firstUpdate = true
         configureInputRow(isPrivate)
 
@@ -135,6 +140,30 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         )
 
         awesomeBarView.view.setOnEditSuggestionListener(toolbarView.view::setSearchTerms)
+        val recent = if (isPrivate) emptyList() else RecentInputs.items(requireContext())
+        if (recent.isNotEmpty()) {
+            binding.recentRows.addView(android.widget.TextView(requireContext()).apply {
+                setText(R.string.jian_recent_queries)
+                setTextColor(context.getColor(R.color.jian_browser_muted))
+                textSize = 13f
+            })
+            recent.forEach { value ->
+                binding.recentRows.addView(android.widget.TextView(requireContext()).apply {
+                    text = value
+                    textSize = 15f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    minimumHeight = JianChromeStyle.dp(context, 44)
+                    setTextColor(context.getColor(R.color.jian_browser_ink))
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.jian_chrome_history, 0, 0, 0)
+                    compoundDrawableTintList = ColorStateList.valueOf(context.getColor(R.color.jian_browser_muted))
+                    compoundDrawablePadding = JianChromeStyle.dp(context, 12)
+                    background = JianChromeStyle.background(context)
+                    setOnClickListener { interactor.onUrlCommitted(value) }
+                }, android.widget.LinearLayout.LayoutParams(-1, -2))
+            }
+        }
 
         components.engine.speculativeCreateSession(isPrivate)
 
@@ -166,11 +195,14 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             val gutter = ((root.width - safe.left - safe.right - JianChromeStyle.dp(root.context, 760)) / 2).coerceAtLeast(0)
-            root.updatePadding(left = safe.left + gutter, top = safe.top, right = safe.right + gutter, bottom = safe.bottom)
+            val centerInset = if (UserPreferences(root.context).shouldUseBottomToolbar)
+                (root.height / 2 - JianChromeStyle.dp(root.context, 32)).coerceAtLeast(0) else 0
+            root.updatePadding(left = safe.left + gutter, top = safe.top, right = safe.right + gutter,
+                bottom = maxOf(safe.bottom, centerInset))
             insets
         }
-        view.addOnLayoutChangeListener { root, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left != oldRight - oldLeft) ViewCompat.requestApplyInsets(root)
+        view.addOnLayoutChangeListener { root, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) ViewCompat.requestApplyInsets(root)
         }
 
         // When displayed above browser, dismisses dialog on clicking scrim area
@@ -209,7 +241,8 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
             * */
             if (it.url != it.query) firstUpdate = false
             val showSuggestions = shouldShowAwesomebar(it)
-            binding.awesomeBar.visibility = if (showSuggestions) View.VISIBLE else View.INVISIBLE
+            binding.recentInputs.isVisible = binding.recentRows.childCount > 0 && !it.isPrivate && !showSuggestions
+            binding.awesomeBar.visibility = if (showSuggestions) View.VISIBLE else if (binding.recentInputs.isVisible) View.GONE else View.INVISIBLE
             updateClipboardSuggestion(it)
             updateSearchEngineButton(it)
             toolbarView.update(it)
@@ -256,7 +289,9 @@ class SearchDialogFragment : AppCompatDialogFragment(), UserInteractionHandler {
         val context = root.context
         val fill = context.getColor(if (isPrivate) R.color.jian_browser_private_fill else R.color.jian_browser_address)
         val ink = context.getColor(if (isPrivate) R.color.jian_browser_private_ink else R.color.jian_browser_reading_ink)
-        inputRow.background = JianChromeStyle.shape(context, fill, 16)
+        inputRow.background = JianChromeStyle.shape(context, fill, 28)
+        inputRow.removeView(searchEnginesShortcutButton)
+        inputRow.addView(searchEnginesShortcutButton, 0)
         inputRow.updatePaddingRelative(start = JianChromeStyle.dp(context, if (isPrivate) 12 else 4))
         val privateLabel = context.getString(R.string.jian_search_mode_private)
         searchMode.isVisible = isPrivate

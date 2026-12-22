@@ -55,7 +55,7 @@ internal object JianChromeStyle {
         intArrayOf(color(context, R.color.jian_browser_disabled), color(context, R.color.jian_browser_ink))
     )
 
-    fun badgeSize(compact: Boolean) = if (compact) 32 else 38
+    fun badgeSize(compact: Boolean) = if (compact) 28 else 32
 
     fun badge(
         context: Context,
@@ -73,9 +73,9 @@ internal object JianChromeStyle {
             else -> tone.ink
         }
         val fill = when {
-            !enabled -> R.color.jian_browser_address
+            !enabled -> android.R.color.transparent
             selected -> tone.ink
-            else -> tone.fill
+            else -> android.R.color.transparent
         }
         val size = dp(context, badgeSize(compact))
         val glyphSize = dp(context, iconSize)

@@ -123,6 +123,7 @@ class PrivacyAndSecuritySettingsFragment : BaseSettingsFragment() {
             val components = requireContext().components
             val cutoff = timeArray[spinner.selectedItemPosition]
             components.recentlyClosed.clearSince(cutoff)
+            com.cookiejarapps.android.smartcookieweb.search.RecentInputs.clearSince(requireContext(), cutoff)
             historyDialog.dismiss()
             val progress = MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.jian_site_data_clearing)
@@ -284,6 +285,7 @@ class PrivacyAndSecuritySettingsFragment : BaseSettingsFragment() {
     }
 
     private fun clearCache(){
+        com.cookiejarapps.android.smartcookieweb.media.PreviewCache.clear(requireContext())
         requireContext().components.engine.clearData(
             Engine.BrowsingData.select(Engine.BrowsingData.ALL_CACHES)
         )

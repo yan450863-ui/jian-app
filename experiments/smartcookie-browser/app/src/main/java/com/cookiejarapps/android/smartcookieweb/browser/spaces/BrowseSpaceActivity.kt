@@ -10,6 +10,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -69,6 +70,7 @@ internal class BrowseSpaceActivity : AppCompatActivity() {
         val space = BrowseSpace.entries.find { it.key == key && it != BrowseSpace.GENERAL } ?: return finish()
         group = components.spaces.group(space)
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        if (space == BrowseSpace.TEMPORARY) window.addFlags(FLAG_SECURE)
         buildViews()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

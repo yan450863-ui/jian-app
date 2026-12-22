@@ -7,6 +7,17 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
+// The Windows build mounts this project at S:\, outside its physical parent.
+def mediaRoot = file(providers.environmentVariable('JIAN_MEDIA_ROOT').getOrElse(
+    rootProject.file('../../apps/简应用/制作文件').absolutePath))
+def mediaSources = tasks.register('syncJianMediaSources', Sync) {
+    from(new File(mediaRoot, 'module-downloader/src/main/java')) { include 'cn/jianapp/downloader/core/HlsVod.java' }
+    from(new File(mediaRoot, 'engine-video/src/main/java')) {
+        include 'cn/jianapp/LocalHls.java', 'cn/jianapp/HlsConverter.java', 'cn/jianapp/HlsOutput.java'
+    }
+    from(new File(mediaRoot, 'module-player/src/restored/java')) { include 'com/simpleplayer/app/PlaybackRules.java' }
+    into(layout.buildDirectory.dir('generated/jianMedia/java'))
+}
 def useEcosystemSigning = providers.gradleProperty('jianEcosystemSigning').orNull == 'true'
 def ecosystemValue = { String name ->
     def value = providers.environmentVariable(name).orNull
@@ -25,14 +36,15 @@ android {
     }
 
     namespace 'com.cookiejarapps.android.smartcookieweb'
+    sourceSets.main.java.srcDir(layout.buildDirectory.dir('generated/jianMedia/java').get().asFile)
 
     defaultConfig {
         applicationId "cn.jianbrowser.smartcookielab"
         minSdkVersion 26
         targetSdkVersion 37
         // ABI splits share the same installation version.
-        versionCode 55
-        versionName "2.30"
+        versionCode 67
+        versionName "2.42"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders = [jianBrowserBridgeEnabled: 'false']
         buildConfigField 'boolean', 'JIAN_ECOSYSTEM', 'false'
@@ -104,6 +116,8 @@ android {
     }
 }
 
+tasks.named('preBuild').configure { dependsOn(mediaSources) }
+
 androidComponents {
     beforeVariants(selector().withBuildType('ecosystem')) { variant ->
         variant.enable = useEcosystemSigning
@@ -121,6 +135,11 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-process:2.11.0'
     implementation 'androidx.media3:media3-exoplayer-hls:1.11.1'
     implementation 'androidx.media3:media3-ui:1.11.1'
+    implementation 'androidx.media3:media3-database:1.11.1'
+    implementation 'androidx.media3:media3-datasource:1.11.1'
+    implementation files(new File(mediaRoot, 'third-party/ffmpeg/ffmpeg-kit-main-min-16kb-6.1.4.aar'),
+        new File(mediaRoot, 'third-party/ffmpeg/smart-exception-java-0.2.1.jar'),
+        new File(mediaRoot, 'third-party/ffmpeg/smart-exception-common-0.2.1.jar'))
     implementation 'androidx.core:core-ktx:1.19.0'
     implementation "androidx.constraintlayout:constraintlayout:2.2.1"
     implementation "androidx.drawerlayout:drawerlayout:1.2.0"

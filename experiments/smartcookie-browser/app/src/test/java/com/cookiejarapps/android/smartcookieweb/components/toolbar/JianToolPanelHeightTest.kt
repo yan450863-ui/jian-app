@@ -1,6 +1,7 @@
 package com.cookiejarapps.android.smartcookieweb.components.toolbar
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class JianToolPanelHeightTest {
@@ -26,5 +27,15 @@ class JianToolPanelHeightTest {
         assertEquals(1, compactMenuRows(rowHeight = 48, fixedHeight = 49, preferredHeight = 70))
         assertEquals(1, compactMenuRows(rowHeight = 56, fixedHeight = 49, preferredHeight = 154))
         assertEquals(2, compactMenuRows(rowHeight = 56, fixedHeight = 49, preferredHeight = 240))
+    }
+
+    @Test fun wideMenuUsesAllSafeRowsWhenItsItemsFit() {
+        assertEquals(4, wideMenuRows(count = 13, columns = 4, rowHeight = 76, fixedHeight = 67, available = 400))
+        assertEquals(2, wideMenuRows(count = 4, columns = 3, rowHeight = 76, fixedHeight = 67, available = 220))
+    }
+
+    @Test fun wideMenuKeepsPagingWhenFullHeightCannotFitAllItems() {
+        assertNull(wideMenuRows(count = 14, columns = 3, rowHeight = 76, fixedHeight = 67, available = 400))
+        assertNull(wideMenuRows(count = 0, columns = 4, rowHeight = 76, fixedHeight = 67, available = 400))
     }
 }

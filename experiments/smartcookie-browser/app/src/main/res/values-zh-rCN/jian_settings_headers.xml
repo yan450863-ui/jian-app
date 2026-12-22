@@ -5,11 +5,11 @@
     <string name="jian_header_management">网页资料</string>
     <string name="jian_header_extensions">扩展管理</string>
     <string name="jian_header_application">应用</string>
-    <string name="jian_header_backup_title">导入与导出</string>
+    <string name="jian_header_backup_title">个人中心</string>
     <string name="jian_header_general_summary">搜索引擎、翻译、标签页</string>
     <string name="jian_header_customization_summary">首页、导航栏、字体</string>
     <string name="jian_header_privacy_summary">清除浏览数据和站点权限</string>
-    <string name="jian_header_backup_summary">备份与恢复书签、浏览器设置</string>
+    <string name="jian_header_backup_summary">HTML 书签导入导出、备份与恢复</string>
     <string name="jian_header_advanced_summary">外部下载器、远程调试</string>
     <string name="jian_settings_search">搜索设置</string>
     <string name="jian_settings_quick_results">设置项</string>

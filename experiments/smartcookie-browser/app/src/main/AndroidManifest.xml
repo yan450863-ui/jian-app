@@ -98,6 +98,7 @@
     <activity android:name=".offline.OfflineLibraryActivity"
         android:exported="false" android:windowSoftInputMode="adjustResize" />
 
+    <service android:name=".media.PreviewCleanupService" android:exported="false" android:stopWithTask="false" />
     <activity android:name=".media.HlsPlaybackActivity"
         android:exported="false"
         android:resizeableActivity="true"

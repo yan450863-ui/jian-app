@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import mozilla.components.browser.state.state.TabSessionState
@@ -27,7 +28,8 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
     enum class Kind { HLS, DASH, Video, Audio, Segment }
 
     data class Candidate(val url: String, val kind: Kind, val playing: Boolean,
-        val fileName: String? = null, val contentType: String? = null, val referrerUrl: String? = null)
+        val fileName: String? = null, val contentType: String? = null, val referrerUrl: String? = null,
+        val height: Int = 0, val seconds: Long = 0, val bytes: Long = 0)
 
     data class Snapshot(
         val media: List<Candidate>,
@@ -55,12 +57,27 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
     }
     data class Playback(val player: Player?, val error: String?, val downloadUrl: String? = null)
     data class PlaybackChoices(val players: List<Player>, val error: String?)
+    data class VideoEvent(val session: EngineSession, val url: String, val action: String,
+        val playerId: String, val source: String?)
+    val videoEvents = MutableSharedFlow<VideoEvent>(extraBufferCapacity = 8)
 
     private data class Request(
         val session: EngineSession,
         val url: String,
         val reply: CompletableDeferred<JSONObject?>,
     )
+
+    val enabled = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private var control: Port? = null
+    private fun syncControl() {
+        try { control?.postMessage(JSONObject().put("enabled", enabled.value)) }
+        catch (_: IllegalStateException) { control = null }
+    }
+    fun setActive(value: Boolean) {
+        enabled.value = value
+        syncControl()
+        if (!value) pending.values.forEach { it.reply.complete(null) }
+    }
 
     private val installed = CompletableDeferred<WebExtension?>()
     private var started = false
@@ -70,6 +87,17 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         override fun onPortMessage(message: Any, port: Port) {
             val data = message as? JSONObject ?: return
             scope.launch {
+                if (data.has("event")) {
+                    val session = port.engineSession ?: return@launch
+                    val url = data.optString("url")
+                    val event = data.optString("event")
+                    if (!enabled.value && event != "toolbox") return@launch
+                    if (event !in setOf("toolbox", "changed", "preview", "download", "choose") || !isHttp(url) ||
+                        !sameOrigin(port.senderUrl(), url)) return@launch
+                    videoEvents.tryEmit(VideoEvent(session, url, event, data.optString("playerId").take(64),
+                        data.optString("source").takeIf(::isHttp)))
+                    return@launch
+                }
                 val task = pending[data.optString("id")] ?: return@launch
                 if (port.engineSession !== task.session || data.optString("url") != task.url ||
                     !sameOrigin(port.senderUrl(), task.url)) return@launch
@@ -86,6 +114,10 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
             { installed.complete(it) }, { installed.complete(null) })
         scope.launch {
             val extension = installed.await() ?: return@launch
+            extension.registerBackgroundMessageHandler("jianSnifferControl", object : MessageHandler {
+                override fun onPortConnected(port: Port) { control = port; syncControl() }
+                override fun onPortDisconnected(port: Port) { if (control === port) control = null }
+            })
             store.flow().map { state ->
                 state.tabs.filterNot { it.content.private }.mapNotNull { it.engineState.engineSession }
             }.distinctUntilChanged().collect { sessions ->
@@ -98,8 +130,10 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
         if (attached.add(session)) extension.registerContentMessageHandler(session, PORT, messages)
     }
 
-    suspend fun snapshot(tab: TabSessionState, current: () -> TabSessionState?, focusUrl: String? = null): Snapshot? =
-        request(tab, current, JSONObject().put("action", "snapshot").put("focusUrl", focusUrl))?.let { result ->
+    suspend fun snapshot(tab: TabSessionState, current: () -> TabSessionState?, focusUrl: String? = null,
+        shortcuts: Boolean? = null): Snapshot? =
+        request(tab, current, JSONObject().put("action", "snapshot").put("focusUrl", focusUrl)
+            .put("shortcuts", shortcuts))?.let { result ->
             val protected = result.optBoolean("protected")
             Snapshot(
                 if (protected) emptyList() else parse(result.optJSONArray("media"), 20),
@@ -169,10 +203,10 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
     }
 
     private suspend fun request(tab: TabSessionState, current: () -> TabSessionState?, message: JSONObject): JSONObject? {
-        if (!matches(tab, current())) return null
+        if (!enabled.value || !matches(tab, current())) return null
         val session = tab.engineState.engineSession ?: return null
         val extension = withTimeoutOrNull(2500) { installed.await() } ?: return null
-        if (!matches(tab, current())) return null
+        if (!enabled.value || !matches(tab, current())) return null
         attach(extension, session)
         val port = withTimeoutOrNull(1400) {
             var connection = extension.getConnectedPort(PORT, session)
@@ -182,7 +216,7 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
             }
             connection
         } ?: return null
-        if (!matches(tab, current())) return null
+        if (!enabled.value || !matches(tab, current())) return null
         val requestId = UUID.randomUUID().toString()
         val task = Request(session, tab.content.url, CompletableDeferred())
         pending[requestId] = task
@@ -193,7 +227,7 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
                 return null
             }
             val result = withTimeoutOrNull(1600) { task.reply.await() }
-            result.takeIf { matches(tab, current()) }
+            result.takeIf { enabled.value && matches(tab, current()) }
         } finally {
             pending.remove(requestId)
         }
@@ -208,7 +242,8 @@ internal class MediaSniffer(private val scope: CoroutineScope) {
             if (isHttp(url)) add(Candidate(url, kind, item.optBoolean("playing"),
                 item.optString("fileName").takeIf { it.isNotBlank() && it.length <= 4096 },
                 item.optString("contentType").takeIf { it.matches(Regex("[a-z0-9!#\\$&^_.+-]+/[a-z0-9!#\\$&^_.+-]+")) },
-                item.optString("referrerUrl").takeIf(::isHttp)))
+                item.optString("referrerUrl").takeIf(::isHttp), item.optInt("height"),
+                item.optLong("duration"), item.optLong("bytes")))
         }
     }
 

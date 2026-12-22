@@ -5,6 +5,7 @@ import android.content.Context
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadFailures
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadRenamer
 import com.cookiejarapps.android.smartcookieweb.downloads.DownloadRenameJournal
+import com.cookiejarapps.android.smartcookieweb.media.MediaDownloads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,9 +66,19 @@ internal class DownloadRecovery(
         when (action) {
             is DownloadAction.AddDownloadAction -> store.state.downloads[action.download.id]?.let(sources::remember)
             is DownloadAction.UpdateDownloadAction -> store.state.downloads[action.download.id]?.let(sources::remember)
-            is DownloadAction.RemoveDownloadAction -> sources.remove(action.downloadId)
-            is DownloadAction.RemoveAllDownloadsAction -> sources.removeAll()
+            is DownloadAction.RemoveDownloadAction -> {
+                sources.remove(action.downloadId)
+                MediaDownloads.forget(context, action.downloadId)
+            }
+            is DownloadAction.RemoveAllDownloadsAction -> {
+                sources.removeAll()
+                removedIds.forEach { MediaDownloads.forget(context, it) }
+            }
             else -> Unit
+        }
+        if (action is DownloadAction.UpdateDownloadAction &&
+            (action.download.status == Status.COMPLETED || action.download.status == Status.CANCELLED)) {
+            MediaDownloads.forget(context, action.download.id)
         }
         when (action) {
             is DownloadAction.AddDownloadAction -> if (action.download.status != Status.FAILED) failures.remove(action.download.id)

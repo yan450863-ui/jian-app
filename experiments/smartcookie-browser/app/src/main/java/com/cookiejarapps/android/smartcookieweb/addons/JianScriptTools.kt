@@ -138,9 +138,17 @@ class JianScriptToolsActivity : AppCompatActivity() {
             return
         }
         if (enabled) {
-            val manage = if (tool == JianAddon.Scripts) R.string.jian_addon_dashboard else R.string.jian_addon_filter_rules
-            button(manage, MaterialResources.attr.materialButtonStyle) {
-                openManagementPage(addon)
+            if (tool == JianAddon.BlockAds) {
+                button(R.string.jian_ad_lists, MaterialResources.attr.materialButtonStyle) {
+                    openManagementPage(addon, "3p-filters.html")
+                }
+                button(R.string.jian_ad_custom) { openManagementPage(addon, "1p-filters.html") }
+                button(R.string.jian_ad_trusted) { openManagementPage(addon, "whitelist.html") }
+                button(R.string.jian_ad_dashboard) { openManagementPage(addon) }
+            } else {
+                button(R.string.jian_addon_dashboard, MaterialResources.attr.materialButtonStyle) {
+                    openManagementPage(addon)
+                }
             }
         }
         val toggleStyle = if (enabled) MaterialResources.attr.materialButtonOutlinedStyle else MaterialResources.attr.materialButtonStyle
@@ -163,7 +171,7 @@ class JianScriptToolsActivity : AppCompatActivity() {
         }
     }
 
-    private fun openManagementPage(displayedAddon: Addon) {
+    private fun openManagementPage(displayedAddon: Addon, panel: String? = null) {
         if (busy) return
         busy = true
         drawStatus(R.string.jian_addon_loading)
@@ -187,7 +195,10 @@ class JianScriptToolsActivity : AppCompatActivity() {
                 } else {
                     showAddon(current)
                     if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                        startActivity(AddonSettingsActivity.managementIntent(this@JianScriptToolsActivity, current, url))
+                        val target = if (tool == JianAddon.BlockAds && panel != null) {
+                            Uri.parse(url).buildUpon().path("/dashboard.html").clearQuery().fragment(panel).build().toString()
+                        } else url
+                        startActivity(AddonSettingsActivity.managementIntent(this@JianScriptToolsActivity, current, target))
                     }
                 }
             } catch (_: AddonManagerException) {
@@ -292,10 +303,31 @@ class JianScriptToolsActivity : AppCompatActivity() {
 
     private fun drawStatus(message: Int) {
         body.removeAllViews()
+        if (tool == JianAddon.BlockAds) {
+            val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+            body.addView(TextView(this).apply {
+                setText(R.string.jian_guard_title)
+                textSize = 17f
+                setTextColor(getColor(R.color.jian_browser_ink))
+            }, rowLayout(4))
+            fun guard(key: String, label: Int, default: Boolean) {
+                body.addView(androidx.appcompat.widget.SwitchCompat(this).apply {
+                    setText(label)
+                    textSize = 15f
+                    minimumHeight = dp(48)
+                    isChecked = prefs.getBoolean(key, default)
+                    setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(key, checked).apply() }
+                }, rowLayout(0))
+            }
+            guard("jian_block_popups", R.string.jian_guard_popup, true)
+            guard("jian_block_cross_site", R.string.jian_guard_jump, true)
+            guard("jian_deny_apps", R.string.jian_guard_apps, false)
+            showFeedback(R.string.jian_guard_tip)
+        }
         val tone = if (message == R.string.jian_addon_enabled) JianChromeStyle.Tone.Extension else JianChromeStyle.Tone.System
         val ink = getColor(tone.ink)
         body.addView(TextView(this).apply {
-            setText(message)
+            text = if (tool == JianAddon.BlockAds) getString(R.string.jian_ad_engine_status, getString(message)) else getString(message)
             textSize = 16f
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48)

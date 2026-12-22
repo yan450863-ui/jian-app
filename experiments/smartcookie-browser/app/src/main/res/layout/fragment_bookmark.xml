@@ -6,19 +6,11 @@
         xmlns:android="http://schemas.android.com/apk/res/android"
         xmlns:app="http://schemas.android.com/apk/res-auto">
 
-        <include
-            layout="@layout/jian_navigation_sheet_resize"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
-
         <com.google.android.material.appbar.AppBarLayout
             android:id="@+id/toolbar_appbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@color/jian_browser_library_fill"
+            android:background="@color/jian_browser_surface"
             app:elevation="0dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -80,6 +72,7 @@
 
                     <androidx.appcompat.widget.AppCompatEditText
                         android:id="@+id/bookmarkSearchInput"
+                        style="@style/JianLibrarySearch"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -89,12 +82,8 @@
                         android:importantForAutofill="no"
                         android:inputType="textFilter|textNoSuggestions"
                         android:maxLength="160"
-                        android:minHeight="48dp"
-                        android:paddingHorizontal="12dp"
                         android:saveEnabled="false"
-                        android:singleLine="true"
-                        android:textColor="@color/jian_browser_ink"
-                        android:textColorHint="@color/jian_browser_muted" />
+                        android:singleLine="true" />
 
                     <androidx.appcompat.widget.AppCompatImageButton
                         android:id="@+id/bookmarkSearchClear"

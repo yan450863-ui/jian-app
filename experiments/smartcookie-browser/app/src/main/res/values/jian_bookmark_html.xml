@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_html_bookmarks">HTML bookmarks</string>
+    <string name="jian_html_transfer">Import and export HTML</string>
+    <string name="jian_html_search_terms">XBrowser X Browser import bookmarks export bookmarks favorites restore settings</string>
+    <string name="jian_html_import">Import HTML bookmarks</string>
+    <string name="jian_html_import_hint">Choose a file from X Browser or another browser. Existing bookmarks stay in place. Duplicate URLs in the same folder are skipped.</string>
+    <string name="jian_html_export">Export HTML bookmarks</string>
+    <string name="jian_html_export_hint">Save web bookmarks and folders in one .html file for other browsers.</string>
+    <string name="jian_html_imported">Imported %1$d bookmarks. Skipped %2$d duplicates and %3$d invalid or unsupported links.</string>
+    <string name="jian_html_exported">Exported %1$d bookmarks. Skipped %2$d non-web links.</string>
+    <string name="jian_html_empty">No web bookmarks found. Select an HTML file exported by a browser.</string>
+    <string name="jian_html_no_export">There are no bookmarks to export.</string>
+    <string name="jian_bookmarks_busy">Processing bookmarks…</string>
+    <string name="jian_bookmarks_large">File exceeds 32 MB. Import in smaller batches.</string>
+    <string name="jian_bookmarks_import_failed">Import failed. Existing bookmarks are safe. Check the file or try again.</string>
+    <string name="jian_bookmarks_export_failed">Export failed. Check the destination and available space.</string>
+    <string name="jian_bookmarks_restore_confirm">Restoring a browser backup replaces existing bookmarks. HTML files are merged. Continue to the file picker?</string>
+    <string name="jian_bookmarks_no_picker">Could not open the system file picker.</string>
+</resources>

@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.Menu
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -40,7 +39,6 @@ import com.cookiejarapps.android.smartcookieweb.databinding.JianRecentlyClosedIt
 import com.cookiejarapps.android.smartcookieweb.ext.components
 import com.cookiejarapps.android.smartcookieweb.preferences.UserPreferences
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.ceil
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -114,15 +112,13 @@ class TabsTrayFragment : BrowserBottomSheet() {
         binding.tabCloseUndo.setOnClickListener { undoClose() }
 
         binding.toolbar.inflateMenu(R.menu.tabstray_menu)
-        adaptSearchEntry(binding)
-        (binding.toolbar.menu.findItem(R.id.privateModeSwitch).actionView as? MaterialSwitch)?.let { switch ->
-            switch.setOnClickListener { showTabGroup(switch.isChecked) }
-        }
+        binding.searchTabs.setOnClickListener { openSearch() }
+        binding.clearGroup.setOnClickListener { removeTabsDialog(all = true) }
+        binding.privateModeSwitch.root.setOnClickListener { showTabGroup(binding.privateModeSwitch.root.isChecked) }
         binding.toolbar.setOnMenuItemClickListener {
             when (it.itemId) {
                 R.id.newTab -> createTab()
                 R.id.dismissTabs -> closeTabsTray()
-                R.id.searchTabs -> openSearch()
                 R.id.changeTabLayout -> toggleTabLayout()
                 R.id.sortTabs -> openTabOrder()
                 R.id.selectTabsToClose -> selectTabsToClose()
@@ -299,13 +295,13 @@ class TabsTrayFragment : BrowserBottomSheet() {
             setTextColor(ink)
             iconTint = tint
         }
-        (binding.toolbar.menu.findItem(R.id.privateModeSwitch).actionView as? MaterialSwitch)?.isChecked = isPrivate
+        binding.privateModeSwitch.root.isChecked = isPrivate
     }
 
     private fun updateEmptyCreate(ui: FragmentTabstrayBinding) {
         val show = ui.tabEmptyState.isVisible && !ui.tabSearchRow.isVisible
         ui.tabEmptyCreate.isVisible = show
-        ui.toolbar.menu.findItem(R.id.newTab).isVisible = !show && !ui.tabSearchRow.isVisible
+        ui.toolbar.menu.findItem(R.id.newTab).isVisible = !ui.tabSearchRow.isVisible
     }
 
     private fun emptyMessage(query: CharSequence?): Int = when {
@@ -314,20 +310,6 @@ class TabsTrayFragment : BrowserBottomSheet() {
         else -> R.string.jian_tabs_empty
     }
 
-    private fun adaptSearchEntry(ui: FragmentTabstrayBinding) {
-        val searchItem = ui.toolbar.menu.findItem(R.id.searchTabs)
-        val minimumRowWidth = JianChromeStyle.dp(ui.root.context, MIN_ROW_WIDTH_FOR_SEARCH_ICON_DP)
-        var searchInToolbar = true
-        ui.toolbarAppbar.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-            val width = right - left
-            val fitsInToolbar = width >= minimumRowWidth
-            if (width > 0 && searchInToolbar != fitsInToolbar) {
-                searchInToolbar = fitsInToolbar
-                ui.toolbar.dismissPopupMenus()
-                searchItem.setShowAsAction(if (fitsInToolbar) MenuItem.SHOW_AS_ACTION_ALWAYS else MenuItem.SHOW_AS_ACTION_NEVER)
-            }
-        }
-    }
 
     override fun minimumHalfBodyHeight(): Int {
         val ui = binding
@@ -402,8 +384,8 @@ class TabsTrayFragment : BrowserBottomSheet() {
             if (searchStartedHalfExpanded) restoreHalfSheetAfterInput()
             ui.toolbar.post {
                 if (_binding === ui && ui.tabActionRow.isVisible && !ui.toolbar.isInTouchMode) {
-                    if (ui.toolbar.findViewById<View>(R.id.searchTabs)?.requestFocus() != true) {
-                        ui.tabActionRow.findViewById<View>(R.id.jian_sheet_resize)?.requestFocus()
+                    if (!ui.searchTabs.requestFocus()) {
+                        ui.toolbar.requestFocus()
                     }
                 }
             }
@@ -419,6 +401,8 @@ class TabsTrayFragment : BrowserBottomSheet() {
         val groupSize = tabs.count { it.filterFromConfig(configuration) }
         ui.toolbar.menu.findItem(R.id.sortTabs).isEnabled = groupSize > 1
         ui.toolbar.menu.findItem(R.id.removeTabs).isEnabled = groupSize > 0
+        ui.clearGroup.isEnabled = groupSize > 0
+        ui.clearGroup.alpha = if (groupSize > 0) 1f else 0.35f
         ui.toolbar.menu.findItem(R.id.selectTabsToClose).isEnabled = groupSize > 1
     }
 
@@ -510,7 +494,7 @@ class TabsTrayFragment : BrowserBottomSheet() {
         }
     }
 
-    private fun removeTabsDialog() {
+    private fun removeTabsDialog(all: Boolean = false) {
         if (tabActionDialog?.isShowing == true) return
         val activeGroup = configuration
         val app = components
@@ -521,6 +505,12 @@ class TabsTrayFragment : BrowserBottomSheet() {
         val keepOpen = app.tabKeepAlive.ids
         val selection = TabCloseSelection(tabs, privateGroup, task, keepOpen)
         fun retainedCount(keepId: String? = null) = tabs.count { it.id != keepId && (it.id == task || it.id in keepOpen) }
+        if (all) {
+            if (selection.bulkIds(null).isEmpty()) {
+                Toast.makeText(requireContext(), R.string.jian_tabs_close_none, Toast.LENGTH_SHORT).show()
+            } else confirmCloseTabs(activeGroup, selection, retainedCount())
+            return
+        }
         val selected = tabs.firstOrNull { it.id == state.selectedTabId }
         val commands = buildList<Pair<Int, () -> Unit>> {
             if (selected != null) {
@@ -922,7 +912,6 @@ class TabsTrayFragment : BrowserBottomSheet() {
 
     companion object {
         private const val PRIVATE_GROUP = "private_group"
-        private const val MIN_ROW_WIDTH_FOR_SEARCH_ICON_DP = 312
 
         internal fun create(privateGroup: Boolean) = TabsTrayFragment().apply {
             arguments = Bundle().apply { putBoolean(PRIVATE_GROUP, privateGroup) }

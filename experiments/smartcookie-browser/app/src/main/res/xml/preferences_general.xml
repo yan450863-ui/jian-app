@@ -56,4 +56,10 @@
         app:singleLineTitle="false"
         app:persistent="false"/>
 
+    <SwitchPreferenceCompat
+        app:key="jian_video_shortcuts"
+        app:title="@string/jian_video_shortcuts"
+        app:summary="@string/jian_video_shortcuts_summary"
+        app:defaultValue="true" />
+
 </PreferenceScreen>

@@ -107,6 +107,14 @@ internal object WebPlaybackDialog {
             context.getString(R.string.jian_playback_mute), JianChromeStyle.Tone.Reading) {}.apply { isVisible = false }
         val download = JianChromeStyle.icon(context, R.drawable.jian_chrome_download,
             context.getString(R.string.jian_playback_download), JianChromeStyle.Tone.Download) {}.apply { isVisible = false }
+        val preview = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(R.string.jian_sniffer_play_hls)
+            minimumHeight = minimum
+            isVisible = false
+        }
+        listOf(speed, selector, quality, goLive, backward, forward).forEach { it.mediaStyle() }
+        preview.mediaStyle(primary = true)
+        toggle.tile(0xffe8eef5.toInt(), 28)
         val tools = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(speed, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -128,6 +136,7 @@ internal object WebPlaybackDialog {
             addView(goLive, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(tools, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(quality, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(preview, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         val body = ScrollView(context).apply { addView(layout) }
         val dialog = MaterialAlertDialogBuilder(context).setTitle(R.string.jian_playback_title)
@@ -142,7 +151,7 @@ internal object WebPlaybackDialog {
         var player: MediaSniffer.Player? = null
         var candidates = emptyList<MediaSniffer.Player>()
         var work: Job? = null
-        var chooser: AlertDialog? = null
+        var chooser: android.app.Dialog? = null
         var dragging = false
         var cancelledDrag = false
         var leftPage = false
@@ -214,6 +223,7 @@ internal object WebPlaybackDialog {
                 }
             }
             download.isVisible = updated?.video == true
+            preview.isVisible = updated?.video == true && !tab.content.private
             quality.isVisible = updated?.video == true && updated.qualities.size > 1
             if (quality.isVisible) {
                 quality.text = updated?.quality?.let { context.getString(R.string.jian_playback_quality_value, it) }
@@ -226,6 +236,7 @@ internal object WebPlaybackDialog {
                 speed.isEnabled = true
                 quality.isEnabled = true
                 download.isEnabled = true
+                preview.isEnabled = true
                 timeline.isEnabled = true
                 val label = context.getString(if (updated.playing) R.string.jian_playback_pause else R.string.jian_playback_play)
                 if (toggle.contentDescription != label) {
@@ -266,7 +277,8 @@ internal object WebPlaybackDialog {
             showResult(MediaSniffer.Playback(null, "changed"), samePage = false)
         }
 
-        fun request(command: String? = null, value: Double? = null, target: MediaSniffer.Player? = player) {
+        fun request(command: String? = null, value: Double? = null, target: MediaSniffer.Player? = player,
+                    openPreview: Boolean = false) {
             if (!dialog.isShowing || leftPage || work?.isActive == true || dragging) return
             if (command != null && target == null) return
             if (!MediaSniffer.matches(tab, currentPage())) {
@@ -280,7 +292,7 @@ internal object WebPlaybackDialog {
             })
             status.isVisible = true
             revision++
-            listOf(backward, forward, toggle, speed, timeline, selector, quality, goLive, mute, download).forEach { it.isEnabled = false }
+            listOf(backward, forward, toggle, speed, timeline, selector, quality, goLive, mute, download, preview).forEach { it.isEnabled = false }
             refresh.isEnabled = false
             work = scope.launch {
                 val choices = if (command == null) media.playbackChoices(tab, ::currentPage) else null
@@ -304,11 +316,28 @@ internal object WebPlaybackDialog {
                     showResult(result, samePage = true)
                     val source = result?.downloadUrl
                     if (command == "downloadSource" && source != null && result.error == null && target != null) {
+                        if (openPreview) {
+                            val item = media.snapshot(tab, ::currentPage, source)?.media?.firstOrNull {
+                                it.url == source && (it.kind == MediaSniffer.Kind.Video || it.kind == MediaSniffer.Kind.HLS)
+                            }
+                            val checked = media.playback(tab, ::currentPage, target, "downloadSource")
+                            if (!dialog.isShowing || !MediaSniffer.matches(tab, currentPage())) return@launch
+                            if (item == null || checked?.downloadUrl != source || checked.error != null) {
+                                status.setText(R.string.jian_playback_download_missing)
+                                status.isVisible = true
+                                return@launch
+                            }
+                            if (checked.player?.playing == true) media.playback(tab, ::currentPage, target, "pause")
+                            val at = checked.player?.position?.takeIf { it < (checked.player.duration ?: 0.0) } ?: 0.0
+                            if (dialog.isShowing && MediaSniffer.matches(tab, currentPage()) &&
+                                HlsPlaybackActivity.open(context, item, tab.content.title, (at * 1000).toLong())) dialog.dismiss()
+                            return@launch
+                        }
                         chooser = MediaSnifferDialog.show(context, scope, media, tab,
                             MediaSnifferDialog.PlaybackDownload(source) {
                                 val updated = media.playback(tab, ::currentPage, target, "downloadSource")
                                 updated?.error == null && updated?.downloadUrl == source
-                            }, ::currentPage)
+                            }, current = ::currentPage)
                     }
                 }
             }
@@ -347,6 +376,7 @@ internal object WebPlaybackDialog {
         mute.setOnClickListener { player?.muted?.let { request(if (it) "unmute" else "mute") } }
         refresh.setOnClickListener { request() }
         download.setOnClickListener { if (chooser?.isShowing != true) request("downloadSource") }
+        preview.setOnClickListener { if (chooser?.isShowing != true) request("downloadSource", openPreview = true) }
         quality.setOnClickListener {
             val target = player ?: return@setOnClickListener
             if (chooser?.isShowing == true || target.qualities.size < 2) return@setOnClickListener

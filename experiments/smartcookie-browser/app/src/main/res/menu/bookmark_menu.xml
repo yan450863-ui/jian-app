@@ -20,4 +20,10 @@
         android:icon="@drawable/ic_baseline_create_new_folder"
         app:showAsAction="never"/>
 
+    <item
+        android:id="@+id/bookmarkTransfer"
+        android:title="@string/jian_html_transfer"
+        android:icon="@drawable/ic_settings_import_export"
+        app:showAsAction="never"/>
+
 </menu>
