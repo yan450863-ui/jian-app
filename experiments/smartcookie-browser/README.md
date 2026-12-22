@@ -1,16 +1,35 @@
-# 简浏览器 2.30 | Jian Browser 2.30
+# 简浏览器 2.42 | Jian Browser 2.42
 
-一款基于 GeckoView 的 Android 浏览器：搜索和浏览网页、翻译与查找页面内容、管理书签和下载，也能从媒体嗅探打开 M3U8 独立播放器。简浏览器可独立使用；支持的下载任务可交给简应用。
+简浏览器是一款基于 GeckoView 的 Android 浏览器。可以独立使用，也能与简应用协作。常用功能包括网页翻译、广告拦截、书签分类、离线阅读、视频试看和下载。
 
-An Android browser built on GeckoView for web browsing, page translation and search, bookmarks, downloads, and M3U8 playback. It works independently and can hand supported downloads off to Jian App.
+A standalone Android browser built on GeckoView with page translation, ad blocking, bookmark folders, offline reading, video previews and downloads.
 
-**Android 8.0+ · ARM64 · versionCode 55**
+**Android 8.0+ · ARM64 · versionCode 67**
 
 自 2.24 起仅发行 ARM64 手机版本，历史 x86_64 包保留在旧版发行中。Public releases from 2.24 target ARM64 phones only; historical x86_64 packages remain in older releases.
 
-[ARM64 手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.30/jian-browser-2.30-arm64.apk) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.30/SHA256.txt) · [发行说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.30) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
+[ARM64 手机 APK / Phone APK](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.42/jian-browser-2.42-arm64.apk) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/browser-v2.42/SHA256.txt) · [发行说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.42) · [在线更新清单 / Update index](https://raw.githubusercontent.com/yan450863-ui/jian-app/main/updates/browser.json)
+
+## 2.42 使用指南 / Quick start
+
+从 2.30 升级后，网页底栏可以按需显示视频资源。长按网页空白处打开工具箱，长按文字或图片则显示与内容相关的操作。
+
+- **视频**　点菜单里的「嗅探资源」开启识别。长按该按钮查看结果。应用进入后台后自动关闭嗅探。支持的 HLS 视频可选画质、试看和下载。试看缓存上限为 2 GiB，完全退出应用时清理，已下载的文件保留。
+- **网页操作**　选中文字后可主动用谷歌翻译，选中的内容会发送给 Google。选中完整网址可在新标签页或后台打开。长按图片可保存图像。
+- **书签**　保存前可改标题、网址和文件夹。支持 HTML 书签导入导出，书签、历史和标签页使用统一搜索栏。
+- **浏览设置**　可申请设为默认浏览器。点按广告拦截或网页翻译切换状态，长按进入设置。
+
+同签名版本可覆盖安装。建议升级前备份重要书签。不同网站提供的画质和媒体格式各异，直播、加密流和独立音轨的下载受限。
+
+## Jian Browser 2.42
+
+Enable media detection from the menu and hold the same button to inspect results. Detection switches off when the app enters the background. Preview supported HLS streams, choose a resolution and save videos. Exiting the app clears the 2 GiB preview cache and keeps downloaded files.
+
+Hold empty page space for tools, select a URL to open it in another tab, or choose Google Translate to send selected text to Google. Edit bookmark titles, URLs and folders before saving. Settings now includes a default browser request.
 
 ## 看图了解常用场景 / Common tasks at a glance
+
+以下截图来自早期版本，菜单位置以当前版本为准。Screenshots show earlier versions.
 
 <table>
   <tr>
@@ -49,15 +68,15 @@ An Android browser built on GeckoView for web browsing, page translation and sea
 
 ## 功能 / Features
 
-[2.30 优化与浏览空间 / Improvements and browsing spaces](../../应用版本/简浏览器_2.29/RELEASE_NOTES_BROWSER_2.29.md)。在「网页工具 → 浏览空间」切换通用、专用 AI、个人、工作或临时空间。各空间分开存放 Cookie 和本地网站数据。离开临时空间时会关闭标签并开始清理数据。网站仍可看到网络地址和设备信息。
+在「网页工具 → 浏览空间」切换通用、专用 AI、个人、工作或临时空间。各空间分开存放 Cookie 和本地网站数据。离开临时空间时会关闭标签并开始清理数据。网站仍可看到网络地址和设备信息。
 
 搭配[糖点 3.1.14](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.14)，可在指令中指定专用 AI 空间或通用空间，也可以等糖点显示选择卡。点浏览器里的「查看糖点任务」即可预览或接管网页。
 
 Open **Page tools → Browsing spaces** to switch between General, Dedicated AI, Personal, Work and Temporary. Each keeps its own cookies and site storage. Leaving Temporary closes its tabs and starts clearing site data. Websites can still see your IP address and device information. With SugarDot 3.1.14, specify General or Dedicated AI in the request or choose when prompted. Use the task bar to preview or take over the page.
 
-[2.28 日常操作与平板快捷键 / Tablet and keyboard shortcuts](../../应用版本/简浏览器_2.28/RELEASE_NOTES_BROWSER_2.28.md)。网页菜单首行提供新建、刷新或停止、查找和分享。长按标签计数可新建标签。宽窗口提供横向标签栏和书签侧栏。
 
-The first menu row offers a new tab, reload or stop, find and share. Hold the tab counter to open a tab. Wide windows add a tab strip and a bookmarks panel.
+
+
 
 - **更新：** 每天自动检查一次 GitHub，有适用新版才提醒；关于页可手动检查或打开发行页。下载后校验，由用户确认安装。**Updates:** a daily foreground check prompts for compatible releases. Check manually or open GitHub from About; downloads are verified before user-confirmed installation.
 - **网页浏览：** GeckoView 内核、搜索引擎切换、快捷方式、书签、历史、下载、阅读模式与离线阅读。**Browse:** GeckoView, selectable search engines, shortcuts, bookmarks, history, downloads, reader mode, and offline reading.
@@ -69,9 +88,9 @@ The first menu row offers a new tab, reload or stop, find and share. Hold the ta
 
 ## 安装与升级 / Install and update
 
-2.30 沿用 SugarDot 2.7.0 发行证书，可覆盖同签名的 2.19 至 2.29。普通浏览时每天自动检查 GitHub，发现新版弹窗提示；也可进入「设置 → 关于 → 检查更新」或「GitHub 更新」。不同证书的历史包不能原位升级；切换前请备份可导出的数据。安装包和校验值见上方链接。
+2.42 沿用 SugarDot 2.7.0 发行证书，可覆盖同签名的 2.19 至 2.41。普通浏览时每天自动检查 GitHub，发现新版弹窗提示；也可进入「设置 → 关于 → 检查更新」或「GitHub 更新」。不同证书的历史包不能原位升级；切换前请备份可导出的数据。安装包和校验值见上方链接。
 
-Version 2.30 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19–2.29 builds in place. A daily foreground check prompts for new releases. Use **Settings → About → Check for updates** or **GitHub updates** at any time. Differently signed builds cannot be upgraded in place. Back up exportable data before switching; download links and checksums are above.
+Version 2.42 uses the SugarDot 2.7.0 release certificate and can upgrade same-signed 2.19–2.41 builds in place. A daily foreground check prompts for new releases. Use **Settings → About → Check for updates** or **GitHub updates** at any time. Differently signed builds cannot be upgraded in place. Back up exportable data before switching; download links and checksums are above.
 
 ### 配套应用 / Companion apps
 
@@ -80,7 +99,7 @@ Version 2.30 uses the SugarDot 2.7.0 release certificate and can upgrade same-si
 
 ## 构建 / Build
 
-需要 JDK 17、Android SDK 37.2 和 SDK Build-Tools 37.0.0。本工程附带 Gradle 9.6.0 Wrapper，依赖从已配置的公开仓库下载。
+需要 JDK 17、Android SDK 37.2 和 SDK Build-Tools 37.0.0。本工程附带 Gradle 9.6.0 Wrapper，依赖从已配置的公开仓库下载。 请克隆完整仓库，保留 apps 下的共享下载、播放和 FFmpeg 依赖。Clone the whole repository to include shared media sources and FFmpeg dependencies.
 
 Use JDK 17, Android SDK 37.2, and SDK Build-Tools 37.0.0. The included Gradle 9.6.0 wrapper resolves dependencies from the configured public repositories.
 
