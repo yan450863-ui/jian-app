@@ -26,7 +26,7 @@ Captured in Jian App 1.7.6 on an Android 15 emulator with a fictional itinerary.
 | --- | --- |
 | 简应用 1.8.0 / Jian App 1.8.0 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.8.0/jian-app-1.8.0.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.8.0) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.8.0/SHA256.txt) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
-| 简浏览器 2.44 / Jian Browser 2.44 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.44/jian-browser-2.44-arm64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-browser/releases/tag/browser-v2.44) · [SHA-256](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.44/SHA256-2.44.txt) |
+| 简浏览器 2.45 / Jian Browser 2.45 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.45/jian-browser-2.45-arm64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-browser/releases/tag/browser-v2.45) · [SHA-256](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.45/SHA256-2.45.txt) |
 
 ### 单独下载模块 / Individual modules
 
