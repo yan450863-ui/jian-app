@@ -59,7 +59,7 @@ final class ModuleBatchSession {
                 token.checkCancellation();
                 refreshRecommendations(found, tree);
                 result = found;
-                message = "已检查 " + found.files + " 个 ZIP，识别 " + found.entries.size() + " 项";
+                message = "已检查 " + found.files + " 个文件，识别 " + found.entries.size() + " 项";
                 if (found.entries.isEmpty()) message += "；未找到可用模块";
                 stage = Stage.READY;
             } catch (Exception e) {
@@ -79,6 +79,14 @@ final class ModuleBatchSession {
         List<ModuleBatchPolicy.Candidate> candidates = new ArrayList<>();
         Map<String, String> installed = new HashMap<>();
         for (ModuleFolderScanner.Entry entry : found.entries) {
+            if (entry.local != null) {
+                // Local code always needs an explicit selection, including after “全选推荐”.
+                entry.recommended = false;
+                if (select) entry.selected = false;
+                if (entry.succeeded) entry.installedVersion = entry.version;
+                candidates.add(new ModuleBatchPolicy.Candidate(entry.id, entry.version, entry.installedVersion, false));
+                continue;
+            }
             if (!installed.containsKey(entry.id)) installed.put(entry.id,
                     ModuleDataStore.metadata(context, entry.id).optString("version", ""));
             entry.installedVersion = installed.get(entry.id);
@@ -125,21 +133,29 @@ final class ModuleBatchSession {
                 entry.outcome = "正在校验与安装…";
                 publish();
                 try {
-                    ModuleBatchLimits.inspect(entry.pack.archive, () -> {
+                    ModuleBatchLimits.inspect(entry.archive(), () -> {
                         if (stopRequested || disposed) throw new IOException("已取消，尚未安装");
                     });
-                    ModuleDataStore.Pack checked = ModuleDataStore.header(context, entry.pack.archive);
-                    if (!entry.id.equals(checked.id) || !entry.version.equals(checked.version))
-                        throw new IOException("缓存数据包发生变化，请重新扫描");
-                    if (context.getFilesDir().getUsableSpace() < checked.bytes + ModuleBatchLimits.RESERVE)
-                        throw new IOException("存储空间不足，需要 " + ((checked.bytes + ModuleBatchLimits.RESERVE + 1048575) / 1048576) + " MB 可用空间");
-                    if (stopRequested || disposed) throw new IOException("已取消，尚未安装");
-                    // Store acquires the lifecycle gate before its monitor, then compares the approved
-                    // installed version and commits under the same mutation protection.
-                    ModuleDataStore.installIfCurrent(context, checked, approvedVersions.get(entry.id));
+                    if (entry.local != null) {
+                        if (context.getFilesDir().getUsableSpace() < entry.local.length() + ModuleBatchLimits.RESERVE)
+                            throw new IOException("存储空间不足，请清理后重试");
+                        try (java.io.InputStream input = new java.io.FileInputStream(entry.local);
+                             MiniPackage staged = MiniPackage.stage(context, input, entry.digest)) {
+                            if (stopRequested || disposed) throw new IOException("已取消，尚未安装");
+                            new MiniStore(context).importShare(staged, entry.reviewed);
+                        }
+                    } else {
+                        ModuleDataStore.Pack checked = ModuleDataStore.header(context, entry.pack.archive);
+                        if (!entry.id.equals(checked.id) || !entry.version.equals(checked.version))
+                            throw new IOException("缓存数据包发生变化，请重新扫描");
+                        if (context.getFilesDir().getUsableSpace() < checked.bytes + ModuleBatchLimits.RESERVE)
+                            throw new IOException("存储空间不足，需要 " + ((checked.bytes + ModuleBatchLimits.RESERVE + 1048575) / 1048576) + " MB 可用空间");
+                        if (stopRequested || disposed) throw new IOException("已取消，尚未安装");
+                        ModuleDataStore.installIfCurrent(context, checked, approvedVersions.get(entry.id));
+                    }
                     entry.succeeded = true; entry.selected = false;
                     entry.outcome = "安装成功"; succeeded++;
-                    ModuleDataStore.erase(entry.pack.archive);
+                    ModuleDataStore.erase(entry.archive());
                 } catch (Exception e) {
                     entry.outcome = ModuleFolderScanner.readable(e);
                     if (stopRequested || disposed) { entry.skipped = true; skipped++; }

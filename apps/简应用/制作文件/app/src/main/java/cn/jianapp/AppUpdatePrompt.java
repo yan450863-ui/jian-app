@@ -17,9 +17,10 @@ import java.util.concurrent.TimeUnit;
 final class AppUpdatePrompt {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final long CHECK_INTERVAL = TimeUnit.HOURS.toMillis(6);
+    private static final long FAILURE_RETRY = TimeUnit.MINUTES.toMillis(15);
     private static final long REMIND_INTERVAL = TimeUnit.DAYS.toMillis(1);
     private static boolean checking, showing;
-    private static long lastAttempt = -1;
+    private static long nextAttempt;
     private static AppUpdateFeed cached;
 
     private AppUpdatePrompt() { }
@@ -28,20 +29,23 @@ final class AppUpdatePrompt {
         if (activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) return;
         if (cached != null) show(activity, cached);
         long now = SystemClock.elapsedRealtime();
-        if (checking || lastAttempt >= 0 && now - lastAttempt < CHECK_INTERVAL) return;
-        lastAttempt = now;
+        if (checking || now < nextAttempt) return;
+        nextAttempt = now + CHECK_INTERVAL;
         checking = true;
         Context context = activity.getApplicationContext();
         WeakReference<Activity> page = new WeakReference<>(activity);
         WORKER.execute(() -> {
             AppUpdateFeed result = null;
+            boolean unavailable = false;
             try {
                 AppUpdateFeed latest = AppUpdater.check();
                 if (latest.code > AppUpdater.installedCode(context)) result = latest;
-            } catch (Exception unavailable) { /* Offline startup stays quiet. Manual check remains available. */ }
+            } catch (Exception failure) { unavailable = true; /* Manual check remains available. */ }
             AppUpdateFeed latest = result;
+            boolean retrySoon = unavailable;
             new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
                 checking = false;
+                if (retrySoon) nextAttempt = SystemClock.elapsedRealtime() + FAILURE_RETRY;
                 cached = latest;
                 Activity current = page.get();
                 if (current != null && latest != null) show(current, latest);
@@ -72,8 +76,15 @@ final class AppUpdatePrompt {
     }
 
     static void openGitHub(Activity activity, AppUpdateFeed latest) {
-        String address = latest == null ? AppUpdateFeed.RELEASES_URL
-                : "https://github.com/yan450863-ui/jian-app/releases/tag/app-v" + latest.version;
+        openPage(activity, latest == null ? AppUpdateFeed.RELEASES_URL
+                : "https://github.com/yan450863-ui/jian-app/releases/tag/" + latest.tag);
+    }
+
+    static void openWebsite(Activity activity) {
+        openPage(activity, AppUpdateFeed.WEBSITE);
+    }
+
+    private static void openPage(Activity activity, String address) {
         try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address))); }
         catch (ActivityNotFoundException | SecurityException unavailable) {
             android.widget.Toast.makeText(activity, "没有可用浏览器", android.widget.Toast.LENGTH_SHORT).show();

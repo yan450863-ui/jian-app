@@ -678,6 +678,9 @@ public final class TextEditorActivity extends Activity {
     private boolean saveDraftNow(boolean userVisible) {
         handler.removeCallbacks(autoSave);
         if (!ready || draftId == null || dead) return false;
+        // onBackPressed, onPause and state saving may all run for the same revision.
+        // Rewriting an untouched draft also creates false conflicts in a second editor.
+        if (draftPersisted && !sessionDirty && sessionRevision > 0) return true;
         String content = editor.getText().toString();
         if (content.length() > MAX_CHARS) {
             reportDraftFailure("草稿超过 20 万字符上限。", true);

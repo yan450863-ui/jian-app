@@ -26,6 +26,8 @@ import cn.jianapp.common.R;
 public final class HomeActivity extends Activity {
     private List<String> sessionOrder;
     private long orderSession = -1;
+    private List<String> displayedIds;
+    private int displayedPrimarySlots;
     private ScrollView scroll;
     private int position;
 
@@ -41,12 +43,29 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (orderSession != HomeUsage.session()) {
+        boolean newSession = orderSession != HomeUsage.session();
+        if (newSession) {
             sessionOrder = HomeUsage.recent(this);
             if (orderSession >= 0) position = 0;
             orderSession = HomeUsage.session();
         }
-        build();
+        List<Tool> tools = mainTools();
+        int primarySlots = tools.size();
+        tools.addAll(extraTools(tools.stream().anyMatch(tool -> tool.id.equals("bili"))));
+        tools.sort(java.util.Comparator.comparingInt(tool -> {
+            int rank = sessionOrder.indexOf(tool.id);
+            return rank < 0 ? Integer.MAX_VALUE : rank;
+        }));
+        List<String> ids = new ArrayList<>(tools.size());
+        for (Tool tool : tools) ids.add(tool.id);
+        // A trip to a tool should not detach every card or lose keyboard/TalkBack focus.
+        if (primarySlots == displayedPrimarySlots && ids.equals(displayedIds)) {
+            if (newSession) scroll.scrollTo(0, 0);
+            return;
+        }
+        build(tools, primarySlots);
+        displayedIds = ids;
+        displayedPrimarySlots = primarySlots;
     }
 
     @Override protected void onPause() {
@@ -68,7 +87,7 @@ public final class HomeActivity extends Activity {
         super.onSaveInstanceState(state);
     }
 
-    private void build() {
+    private void build(List<Tool> tools, int primarySlots) {
         ToolUi.window(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -99,13 +118,6 @@ public final class HomeActivity extends Activity {
         pageScroll.addView(content, new ScrollView.LayoutParams(-1, -2));
 
         addBrand(content);
-        List<Tool> tools = mainTools();
-        int primarySlots = tools.size();
-        tools.addAll(extraTools());
-        tools.sort(java.util.Comparator.comparingInt(tool -> {
-            int rank = sessionOrder.indexOf(tool.id);
-            return rank < 0 ? Integer.MAX_VALUE : rank;
-        }));
         List<Tool> core = tools.subList(0, primarySlots);
         for (int i = 0; i < core.size(); i++) ToolUi.add(this, content, tile(core.get(i), false), i == 0 ? 12 : 7);
         List<Tool> extra = tools.subList(primarySlots, tools.size());
@@ -249,10 +261,10 @@ public final class HomeActivity extends Activity {
         return tools;
     }
 
-    private List<Tool> extraTools() {
+    private List<Tool> extraTools(boolean hasBili) {
         List<Tool> tools = new ArrayList<>();
         addInstalled(tools, "cloudshare", R.drawable.ic_ui_link, "网盘解析", JianV3.DOWNLOAD_FILL, JianV3.DOWNLOAD_INK);
-        if (ModuleDataStore.installed(this, "video") || ModuleDataStore.installed(this, "bili")) {
+        if (hasBili || ModuleDataStore.installed(this, "video")) {
             tools.add(new Tool("converter", R.drawable.ic_m3_video_file, "视频转换", JianV3.VIDEO_FILL, JianV3.VIDEO_INK,
                     () -> startActivity(new Intent(this, VideoConvertActivity.class))));
         }

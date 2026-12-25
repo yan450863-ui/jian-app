@@ -30,6 +30,7 @@ import java.util.*;
 public final class ModuleManagerActivity extends Activity implements ModuleBatchSession.Listener {
     private static final int PICK = 501, PICK_FOLDER = 502;
     private ModuleBatchSession session;
+    private PersonalModuleRows personal;
     private LinearLayout list, batch;
     private TextView state, importButton, folderButton, cancelButton, restartButton;
     private TextView installButton, recommendedButton, clearSelectionButton, retryButton, clearButton;
@@ -47,6 +48,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         Object retained = getLastNonConfigurationInstance();
         session = retained instanceof ModuleBatchSession ? (ModuleBatchSession) retained : new ModuleBatchSession(this);
         session.attach(this);
+        personal = new PersonalModuleRows(this, savedState, this::render);
         materialContext = new ContextThemeWrapper(this, R.style.Theme_JianHostMaterial);
         rowButtonContext = new ContextThemeWrapper(materialContext,
                 R.style.ThemeOverlay_JianHostMaterial_GroupRow);
@@ -54,11 +56,9 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
                 R.style.ThemeOverlay_JianHostMaterial_GroupCard);
         LinearLayout page = ToolUi.page(this, "模块管理器");
         folderButton = importAction("选择文件夹", R.drawable.ic_m3_folder, true, this::pickFolder);
-        importButton = importAction("导入 ZIP", R.drawable.ic_m3_archive, false, this::pick);
+        importButton = importAction("安装模块", R.drawable.ic_m3_archive, false, this::pick);
         ToolUi.add(this, page, folderButton, 0);
         ToolUi.add(this, page, importButton, 8);
-        ToolUi.add(this, page, ToolUi.button(this, "模块运行台", () ->
-                startActivity(new Intent(this, PersonalModulesActivity.class))), 8);
         ToolUi.add(this, page, ToolUi.subtitle(this, ModuleFolderScanner.SCOPE), 8);
         state = ToolUi.status(this, session.message);
         ToolUi.add(this, page, state, 12);
@@ -76,7 +76,6 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         ToolUi.add(this, page, batch, 0);
         ToolUi.section(this, page, "功能列表", null);
         list = addGroup(page, 8);
-        changed();
     }
 
     private LinearLayout addGroup(LinearLayout parent, int topGap) {
@@ -153,9 +152,15 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         parent.addView(divider, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    @Override protected void onResume() { super.onResume(); changed(); render(); }
+    @Override protected void onResume() { super.onResume(); refresh(true); }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        personal.saveState(state);
+        super.onSaveInstanceState(state);
+    }
     @Override public Object onRetainNonConfigurationInstance() { session.detach(); return session; }
-    @Override public void changed() {
+    @Override public void changed() { refresh(false); }
+
+    private void refresh(boolean returning) {
         if (isDestroyed()) return;
         boolean busy = session.busy();
         folderButton.setEnabled(!busy); importButton.setEnabled(!busy);
@@ -169,10 +174,11 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         restartButton.setVisibility(session.needsRestart() && !busy ? View.VISIBLE : View.GONE);
         if (busy) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!busy && (returning || oldBusy || shownRevision != session.revision)) personal.reload();
         if (shownResult != session.result || shownRevision != session.revision) {
             shownResult = session.result; shownRevision = session.revision;
             buildBatch(); render();
-        } else if (oldBusy != busy) render();
+        } else if (returning || oldBusy != busy) render();
         oldBusy = busy;
         refreshChoices();
     }
@@ -213,7 +219,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream", MiniPackage.MIME});
         try { startActivityForResult(intent, PICK); }
         catch (Exception e) { ToolUi.error(this, "系统未提供文件选择窗口。"); }
     }
@@ -222,6 +228,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
 
     @Override protected void onActivityResult(int request, int resultCode, Intent data) {
         super.onActivityResult(request, resultCode, data);
+        personal.result(request, resultCode, data);
         if (resultCode == RESULT_OK && data != null && data.getData() != null && !session.busy()) {
             if (request == PICK_FOLDER) session.scan(data.getData(), true);
             else if (request == PICK) inspect(data.getData());
@@ -318,6 +325,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
                     + "\n" + (repeatVersion ? "" : current + " · ") + statusText;
             int statusEnd = label.length();
             if (entry.pack != null) label += " · " + size(entry.pack.bytes);
+            if (entry.local != null) label += "\n个人模块 · " + (entry.storage ? "本地存储 · " : "") + "离线运行";
             SpannableString styledLabel = new SpannableString(label);
             styledLabel.setSpan(new ForegroundColorSpan(candidateStatusColor(entry, statusText)),
                     statusEnd - statusText.length(), statusEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -347,6 +355,10 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
     private String status(ModuleFolderScanner.Entry entry) {
         if (entry.succeeded) return "安装成功";
         if (entry.failed) return "安装失败";
+        if (entry.local != null) {
+            if (!entry.problem.isEmpty()) return "已安装";
+            return entry.local.isFile() ? "请手动选择" : "缓存已失效，请重新扫描";
+        }
         if (entry.pack == null) return entry.incompatible ? "不兼容" : "损坏或无法读取";
         if (!entry.pack.archive.isFile()) return "缓存已失效，请重新扫描";
         if (!entry.installedVersion.isEmpty()) {
@@ -367,6 +379,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
 
     private int candidateStatusColor(ModuleFolderScanner.Entry entry, String statusText) {
         if (entry.succeeded) return ToolUi.SUCCESS;
+        if (entry.local != null && !entry.failed) return ToolUi.TEXT_SECONDARY;
         if (entry.failed || (entry.pack == null && !entry.incompatible)) return ToolUi.ERROR;
         if (entry.incompatible || entry.skipped) return ToolUi.WARNING;
         if (statusText.contains("确认") || statusText.contains("缓存已失效")) return ToolUi.WARNING;
@@ -397,6 +410,13 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
                 if (text.length() > warningStart) text.setSpan(new ForegroundColorSpan(ToolUi.WARNING),
                         warningStart, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
+            if (entry.local != null) {
+                text.append("\n个人模块 · 离线运行").append(entry.storage ? " · 本地存储" : "");
+                text.append("\n无法验证作者，请只安装信任的程序。");
+                if (entry.reviewed != null) text.append("\n将替换“").append(entry.reviewed.info.name)
+                        .append("”，新程序可读取其本地数据。");
+                text.append("\n文件摘要 ").append(entry.digest, 0, 16).append("…");
+            }
             text.append("\n来源：").append(entry.source).append("\n\n");
         }
         refreshChoices();
@@ -411,6 +431,11 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
     private void render() {
         if (list == null) return;
         list.removeAllViews();
+        if (!personal.warning().isEmpty()) {
+            ToolUi.add(this, list, ToolUi.status(this, personal.warning()), 8);
+            ToolUi.add(this, list, ToolUi.button(this, "重新读取", personal::reload), 8);
+        }
+        for (PersonalModuleRows.Row item : personal.rows()) addPersonal(item);
         for (String id : ModuleRegistry.IDS) {
             ModuleRegistry.Module module = ModuleRegistry.find(this, id);
             if (list.getChildCount() > 0) addDivider(list);
@@ -465,6 +490,50 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         }
     }
 
+    private void addPersonal(PersonalModuleRows.Row item) {
+        if (list.getChildCount() > 0) addDivider(list);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(ToolUi.dp(this, 64));
+        row.setPaddingRelative(ToolUi.dp(this, 16), ToolUi.dp(this, 4), ToolUi.dp(this, 8), ToolUi.dp(this, 4));
+        row.addView(AppIcons.image(this, "modules", ExpressiveUi.Tone.LAVENDER.foreground, 24),
+                new LinearLayout.LayoutParams(ToolUi.dp(this, 24), ToolUi.dp(this, 24)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView title = ToolUi.text(this, item.name(), 16);
+        title.setTypeface(null, Typeface.BOLD);
+        ToolUi.add(this, words, title, 0);
+        ToolUi.add(this, words, ToolUi.subtitle(this, item.source() + " · v" + item.version()), 4);
+        if (!item.problem().isEmpty()) ToolUi.add(this, words, ToolUi.subtitle(this, item.problem()), 4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.setMarginStart(ToolUi.dp(this, 12));
+        row.addView(words, lp);
+        MaterialButton open = materialButton(rowButtonContext, "打开", () -> { if (!session.busy()) personal.open(item); });
+        styleTonalButton(open, ExpressiveUi.Tone.BLUE, false);
+        open.setContentDescription("打开“" + item.name() + "”");
+        open.setPaddingRelative(ToolUi.dp(this, 8), open.getPaddingTop(), ToolUi.dp(this, 8), open.getPaddingBottom());
+        open.setEnabled(!session.busy() && item.problem().isEmpty());
+        row.addView(open, new LinearLayout.LayoutParams(-2, -2));
+        ImageButton more = AppIcons.button(this, "more", "管理“" + item.name() + "”", () -> {});
+        more.setEnabled(!session.busy());
+        more.setOnClickListener(view -> {
+            if (session.busy()) return;
+            PopupMenu menu = new PopupMenu(this, view);
+            if (!item.legacy() && "本地文件".equals(item.source()))
+                menu.getMenu().add("更新模块").setOnMenuItemClickListener(option -> { pick(); return true; });
+            if (!item.legacy() && item.problem().isEmpty()) {
+                menu.getMenu().add("分享模块包").setOnMenuItemClickListener(option -> { personal.send(item, false); return true; });
+                menu.getMenu().add("保存模块包").setOnMenuItemClickListener(option -> { personal.send(item, true); return true; });
+            }
+            if (item.restoreVersion() != 0) menu.getMenu().add(PersonalModuleRows.restoreTitle(item))
+                    .setOnMenuItemClickListener(option -> { personal.confirm(item, true); return true; });
+            menu.getMenu().add("移除模块").setOnMenuItemClickListener(option -> { personal.confirm(item, false); return true; });
+            menu.show();
+        });
+        row.addView(more, new LinearLayout.LayoutParams(ToolUi.dp(this, 48), ToolUi.dp(this, 48)));
+        list.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private String size(long bytes) {
         if (bytes < 1024) return "小于 1 KB";
         if (bytes < 1048576) return String.format(Locale.CHINA, "%.0f KB", bytes / 1024.0);
@@ -492,6 +561,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
     }
     @Override protected void onDestroy() {
         session.detach();
+        personal.close();
         if (pendingDialog != null) pendingDialog.dismiss();
         if (!isChangingConfigurations()) session.dispose();
         super.onDestroy();

@@ -122,6 +122,15 @@ public final class Downloads {
         List<DownloadTask> copy=new ArrayList<>();for(DownloadTask t:tasks.values())copy.add(t.copy());
         Collections.reverse(copy);return copy;
     }
+    /** Reuse a newest-first display snapshot on idle ticks. Running rows still sample speed. */
+    public synchronized List<DownloadTask> pollDisplay(List<DownloadTask> previous) {
+        int index = tasks.size();
+        if (previous.size() != index) return list();
+        for (DownloadTask task : tasks.values()) {
+            if (task.active() || !task.matchesSnapshot(previous.get(--index))) return list();
+        }
+        return previous;
+    }
     public synchronized DownloadTask get(String id){DownloadTask t=tasks.get(id);return t==null?null:t.copy();}
     public synchronized DownloadTask findExternal(String id) {
         for(DownloadTask t:tasks.values())if(id.equals(t.externalId))return t.copy();return null;

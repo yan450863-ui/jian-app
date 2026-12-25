@@ -35,7 +35,7 @@ public final class AppUpdateActivity extends Activity {
             PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
             version = info.versionName;
         } catch (PackageManager.NameNotFoundException ignored) { }
-        ToolUi.add(this, page, ToolUi.subtitle(this, "当前版本 " + version + " · GitHub"), 0);
+        ToolUi.add(this, page, ToolUi.subtitle(this, "当前版本 " + version + " · 官网与 GitHub"), 0);
         state = ToolUi.status(this, "");
         state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         state.setVisibility(View.GONE);
@@ -51,8 +51,12 @@ public final class AppUpdateActivity extends Activity {
         ToolUi.add(this, page, download, 12);
         ToolUi.add(this, page, full, 8);
         ToolUi.add(this, page, install, 12);
+        TextView website = ToolUi.button(this, "简应用官网", () -> AppUpdatePrompt.openWebsite(this));
         TextView github = ToolUi.button(this, "GitHub 更新地址", () -> AppUpdatePrompt.openGitHub(this, available));
-        ToolUi.add(this, page, github, 12);
+        if (getResources().getConfiguration().screenWidthDp < 400 || getResources().getConfiguration().fontScale > 1.1f) {
+            ToolUi.add(this, page, website, 12);
+            ToolUi.add(this, page, github, 8);
+        } else ToolUi.row(this, page, website, github);
         if (saved != null) {
             pendingPermission = saved.getBoolean("permission");
             String path = saved.getString("apk");
@@ -132,8 +136,7 @@ public final class AppUpdateActivity extends Activity {
                     notes.setVisibility(latest.notes.isEmpty() ? View.GONE : View.VISIBLE);
                 });
             } catch (IOException | RuntimeException error) {
-                done(() -> message(error instanceof IOException && error.getMessage() != null
-                        && error.getMessage().startsWith("GitHub") ? error.getMessage() : "无法检查更新，请稍后重试。", true));
+                done(() -> message("暂时无法检查更新，请稍后重试或前往官网、GitHub 查看。", true));
             }
         });
     }

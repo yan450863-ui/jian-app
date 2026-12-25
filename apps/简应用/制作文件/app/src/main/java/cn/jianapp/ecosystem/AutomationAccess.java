@@ -65,7 +65,7 @@ final class AutomationAccess {
     }
 
     long expiresAt(AutomationCaller caller, String scope) {
-        if (!allows(caller, scope)) return 0;
+        if (cn.jianapp.contract.Protocol.DOWNLOAD_PUBLIC_ATTACHMENT.equals(scope) && !sameSignature(caller)) return 0;
         long now = System.currentTimeMillis();
         for (AutomationGrant grant : list()) if (grant.permits(caller.packageName, caller.uid, caller.fingerprint, scope, now)) return grant.expiresAt;
         return 0;

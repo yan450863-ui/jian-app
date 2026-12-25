@@ -34,8 +34,17 @@ final class AutomationCaller {
         return caller;
     }
 
-    @SuppressWarnings("deprecation")
     static AutomationCaller installed(Context context, String name) throws Exception {
+        return installed(context, name, true);
+    }
+
+    // Status probes need the installation identity only. Avoid loading another APK's resources.
+    static AutomationCaller forStatus(Context context, String name) throws Exception {
+        return installed(context, name, false);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static AutomationCaller installed(Context context, String name, boolean readLabel) throws Exception {
         PackageManager pm = context.getPackageManager();
         PackageInfo info = pm.getPackageInfo(name, Build.VERSION.SDK_INT >= 28
                 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES);
@@ -49,7 +58,7 @@ final class AutomationCaller {
         // Bind to this installation as well, so uninstall/reinstall cannot inherit old task ownership.
         String identity = String.join(":", certs) + ":" + info.firstInstallTime;
         String fingerprint = hex(MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8)));
-        String label = pm.getApplicationLabel(info.applicationInfo).toString();
+        String label = readLabel ? pm.getApplicationLabel(info.applicationInfo).toString() : name;
         label = label.replaceAll("[\\p{Cc}\\p{Cf}]", "");
         if (label.length() > 80) label = label.substring(0, 80);
         return new AutomationCaller(name, label, fingerprint, info.applicationInfo.uid);

@@ -27,7 +27,7 @@ public final class PublicAttachmentNetwork {
         }
     }
 
-    static List<InetAddress> checkedAnswers(List<InetAddress> answers) throws UnknownHostException {
+    public static List<InetAddress> checkedAnswers(List<InetAddress> answers) throws UnknownHostException {
         if (answers.isEmpty() || answers.stream().anyMatch(answer -> !isPublic(answer))) {
             throw new UnknownHostException("Attachment address is not public");
         }

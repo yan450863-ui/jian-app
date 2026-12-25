@@ -19,7 +19,7 @@ import java.util.jar.JarFile;
 public final class ModuleFolderScanner {
     static final int MAX_CANDIDATES = 128;
     static final long MAX_VALIDATED = 4L * 1024 * 1024 * 1024;
-    static final String SCOPE = "扫描所选文件夹及下一层子文件夹；最多 32 个文件夹、1024 项、64 个外层 ZIP。";
+    static final String SCOPE = "支持 ZIP 和 .jianapp，文件夹扫描包含下一层子文件夹。";
 
     public interface Progress { void update(String text); }
 
@@ -67,6 +67,10 @@ public final class ModuleFolderScanner {
     static final class Entry {
         final String source, id, version, title, problem;
         final ModuleDataStore.Pack pack;
+        final File local;
+        final String digest;
+        final MiniStore.Record reviewed;
+        final boolean storage;
         final boolean incompatible;
         String installedVersion = "";
         boolean recommended, selected;
@@ -77,8 +81,20 @@ public final class ModuleFolderScanner {
             this.source = source; this.id = id; this.version = version;
             this.title = id.isEmpty() ? "未识别模块" : ModuleRegistry.title(id);
             this.pack = pack; this.incompatible = incompatible; this.problem = problem;
+            local = null; digest = ""; reviewed = null; storage = false;
         }
-        boolean selectable() { return pack != null && pack.archive.isFile() && !succeeded; }
+        Entry(String source, File local, MiniPackage program, MiniStore.Record current) {
+            this.source = source; this.local = local; this.digest = program.hash; this.reviewed = current;
+            this.id = program.info.id; this.version = Integer.toString(program.info.version);
+            this.title = program.info.name; this.storage = program.info.capabilities.contains("storage");
+            pack = null; incompatible = false;
+            installedVersion = current == null ? "" : Integer.toString(current.version);
+            problem = current != null && digest.equals(current.hash) ? "已安装相同版本" : "";
+        }
+        File archive() { return local != null ? local : pack == null ? null : pack.archive; }
+        boolean selectable() {
+            return archive() != null && archive().isFile() && problem.isEmpty() && !succeeded;
+        }
     }
 
     static final class Result {
@@ -147,7 +163,8 @@ public final class ModuleFolderScanner {
                     else note("更深层的文件夹未扫描。");
                 } else if ((rawName != null && rawName.length() >= 4
                         && rawName.regionMatches(true, rawName.length() - 4, ".zip", 0, 4))
-                        || "application/zip".equals(mime) || "application/x-zip-compressed".equals(mime)) {
+                        || (rawName != null && rawName.toLowerCase(Locale.ROOT).endsWith(".jianapp"))
+                        || MiniPackage.MIME.equals(mime) || "application/zip".equals(mime) || "application/x-zip-compressed".equals(mime)) {
                     scanFile(DocumentsContract.buildDocumentUriUsingTree(tree, id), path + name,
                             cursor.isNull(3) ? -1 : cursor.getLong(3));
                 }
@@ -189,10 +206,10 @@ public final class ModuleFolderScanner {
             }
             ModuleBatchLimits.inspect(local, cancellation);
             try (JarFile archive = new JarFile(local, false)) {
-                if (archive.getEntry("module.json") != null) {
+                if (archive.getEntry("module.json") != null || archive.getEntry("manifest.json") != null) {
                     Entry item = inspectModule(local, source);
                     result.entries.add(item);
-                    keep = item.pack != null;
+                    keep = item.selectable();
                 } else {
                     inspectCollection(archive, source);
                 }
@@ -218,7 +235,8 @@ public final class ModuleFolderScanner {
             JarEntry entry = all.nextElement();
             if (++count > 64) throw new IOException("合集目录超过 64 项");
             if (entry.isDirectory()) continue;
-            if (entry.getName().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            String suffix = entry.getName().toLowerCase(Locale.ROOT);
+            if (suffix.endsWith(".zip") || suffix.endsWith(".jianapp")) {
                 nestedBytes += entry.getSize();
                 if (nested.size() >= 16 || nestedBytes > ModuleBatchLimits.MAX_ARCHIVE)
                     throw new IOException("合集最多 16 个模块，内部 ZIP 总计不超过 512 MB");
@@ -241,7 +259,7 @@ public final class ModuleFolderScanner {
                 }
                 Entry item = inspectModule(child, childSource);
                 result.entries.add(item);
-                keep = item.pack != null;
+                keep = item.selectable();
             } catch (LimitReached | Cancelled e) {
                 throw e;
             } catch (Exception e) {
@@ -260,6 +278,18 @@ public final class ModuleFolderScanner {
             ModuleBatchLimits.inspect(archive, cancellation);
             try (JarFile zip = new JarFile(archive, true)) {
                 JarEntry header = zip.getJarEntry("module.json");
+                // Never downgrade an official package with a failed signature to a personal module.
+                if (header == null && zip.getJarEntry("manifest.json") != null) {
+                    if (Build.VERSION.SDK_INT < 28) throw new IOException("个人模块需要 Android 9 或更高版本");
+                    if (archive.length() > MiniPackage.MAX) throw new IOException("个人模块不能超过 16 MiB");
+                    ensureSpace(archive.length());
+                    try (InputStream input = new FileInputStream(archive);
+                         MiniPackage program = MiniPackage.stage(context, input, null)) {
+                        cancellation.check();
+                        MiniStore.Record current = new MiniStore(context).checkShare(program);
+                        return new Entry(source, archive, program, current);
+                    }
+                }
                 if (header == null) throw new IOException("未找到模块信息；不支持多层嵌套合集");
                 byte[] bytes = ModuleDataStore.read(zip.getInputStream(header), 32768);
                 ModuleDataStore.trusted(header, ModuleDataStore.certificates(context));

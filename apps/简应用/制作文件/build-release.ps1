@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [switch]$Offline,
-    [string]$OutputRoot
+    [string]$OutputRoot,
+    [ValidateLength(0, 2000)][string]$ReleaseNotes = ''
 )
 
 Set-StrictMode -Version Latest
@@ -60,4 +61,17 @@ $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerI
     sha256 = $hash
     signerSha256 = $cert[0]
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputRoot 'build.json') -Encoding utf8
+$feedPath = Join-Path $OutputRoot 'app.json'
+$feedBody = [ordered]@{
+    schema = 1
+    versionName = $element.versionName
+    versionCode = $element.versionCode
+    tag = "app-v$($element.versionName)"
+    notes = $ReleaseNotes
+    apk = [ordered]@{ size = (Get-Item -LiteralPath $destination).Length; sha256 = $hash }
+    patches = @()
+} | ConvertTo-Json -Depth 4
+[IO.File]::WriteAllText($feedPath, $feedBody, [Text.UTF8Encoding]::new($false))
+& (Join-Path $project 'verify-app-release.ps1') -Apk $destination -Feed $feedPath `
+    -Checksum (Join-Path $OutputRoot 'SHA256.txt') -BuildTools (Join-Path $sdk 'build-tools\35.0.0') | Out-Host
 Write-Output $destination

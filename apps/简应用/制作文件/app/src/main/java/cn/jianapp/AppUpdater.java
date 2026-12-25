@@ -36,23 +36,24 @@ final class AppUpdater {
 
     static AppUpdateFeed check() throws IOException {
         try {
-            return checkFeed(AppUpdateFeed.WEB_URL, "https://jian.sugardot.top/download/app/");
+            return checkFeed(AppUpdateFeed.WEB_URL);
         } catch (IOException first) {
             if (Thread.currentThread().isInterrupted()) throw first;
             try {
-                return checkFeed(AppUpdateFeed.URL, AppUpdateFeed.RELEASE);
+                return checkFeed(AppUpdateFeed.URL);
             } catch (IOException second) {
-                try { return checkFeed(AppUpdateFeed.API_URL, AppUpdateFeed.RELEASE); }
+                if (Thread.currentThread().isInterrupted()) throw second;
+                try { return checkFeed(AppUpdateFeed.API_URL); }
                 catch (IOException third) { third.addSuppressed(first); third.addSuppressed(second); throw third; }
             }
         }
     }
 
-    private static AppUpdateFeed checkFeed(String address, String assetPrefix) throws IOException {
+    private static AppUpdateFeed checkFeed(String address) throws IOException {
         HttpURLConnection connection = open(address, true);
         try (InputStream in = body(connection); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             copy(in, out, MAX_FEED, null);
-            return AppUpdateFeed.parse(new String(out.toByteArray(), StandardCharsets.UTF_8), assetPrefix);
+            return AppUpdateFeed.parse(new String(out.toByteArray(), StandardCharsets.UTF_8), AppUpdateFeed.WEB_URL.equals(address));
         } finally {
             connection.disconnect();
         }
@@ -110,7 +111,18 @@ final class AppUpdater {
     }
 
     private static void download(AppUpdateFeed.Asset asset, File target) throws IOException {
-        HttpURLConnection connection = open(asset.url);
+        try {
+            downloadFrom(asset.url, asset, target);
+        } catch (IOException first) {
+            // Never change the version, size or digest approved on the update screen.
+            ApkDelta.checkInterrupted();
+            try { downloadFrom(asset.fallback, asset, target); }
+            catch (IOException second) { second.addSuppressed(first); throw second; }
+        }
+    }
+
+    private static void downloadFrom(String url, AppUpdateFeed.Asset asset, File target) throws IOException {
+        HttpURLConnection connection = open(url);
         MessageDigest digest = digest();
         try (InputStream in = body(connection); FileOutputStream out = new FileOutputStream(target)) {
             long advertised = connection.getContentLengthLong();
@@ -207,7 +219,7 @@ final class AppUpdater {
                     || !(host.equals("jian.sugardot.top") || host.equals("github.com") || host.equals("raw.githubusercontent.com")
                     || host.equals("release-assets.githubusercontent.com") || host.equals("objects.githubusercontent.com")
                     || contentsApi)) {
-                throw new IOException("更新地址不属于 GitHub 发布渠道。");
+                throw new IOException("更新地址不属于官方发布渠道。");
             }
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
             connection.setInstanceFollowRedirects(false);
@@ -222,13 +234,13 @@ final class AppUpdater {
                 int status = connection.getResponseCode();
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                     String location = connection.getHeaderField("Location");
-                    if (location == null) throw new IOException("GitHub 下载跳转无效。");
+                    if (location == null) throw new IOException("下载跳转无效。");
                     url = new URL(url, location);
                     connection.disconnect();
                 } else if (status == 200) {
                     return connection;
                 } else {
-                    throw new IOException(status == 404 ? "GitHub 更新文件尚未发布。" : "GitHub 暂时无法提供更新（" + status + "）。");
+                    throw new IOException(status == 404 ? "更新文件尚未发布。" : "暂时无法提供更新（" + status + "）。");
                 }
             } catch (IOException failure) {
                 connection.disconnect();
@@ -236,7 +248,7 @@ final class AppUpdater {
                 throw failure;
             }
         }
-        throw new IOException("GitHub 下载跳转次数过多。");
+        throw new IOException("下载跳转次数过多。");
     }
 
     private static InputStream body(HttpURLConnection connection) throws IOException { return connection.getInputStream(); }

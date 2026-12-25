@@ -16,12 +16,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import android.os.ParcelFileDescriptor;
-import java.io.FileInputStream;
-import java.io.File;
 import java.nio.charset.StandardCharsets;
 
-/** Local web modules. The only executable content is confined to the private WebView runner; no ZIP or APK import. */
+/** Verified SugarDot boundary for legacy web modules and schema-3 packages. */
 public final class PersonalModuleProvider extends ContentProvider {
     private static final String SUGARDOT = "io.github.jackwener.dsh.linux.standalone";
     private static final String PERMISSION = "cn.jianapp.permission.USE_CAPABILITIES";
@@ -34,6 +31,11 @@ public final class PersonalModuleProvider extends ContentProvider {
         if (context == null) throw new SecurityException("No context");
         PackageManager pm = context.getPackageManager();
         int uid = Binder.getCallingUid();
+        if (MiniGateway.REPORT.equals(method) || MiniGateway.RESOLVE.equals(method)
+                || MiniGateway.LEGACY_READ.equals(method) || MiniGateway.LEGACY_DONE.equals(method)) {
+            if (uid != Process.myUid()) throw new SecurityException("Host process required");
+            return MiniGateway.internal(context, method, arg, extras);
+        }
         try {
             if (!SUGARDOT.equals(getCallingPackage()) || pm.getPackageUid(SUGARDOT, 0) != uid
                     || pm.checkSignatures(uid, Process.myUid()) != PackageManager.SIGNATURE_MATCH
@@ -42,14 +44,20 @@ public final class PersonalModuleProvider extends ContentProvider {
         } catch (PackageManager.NameNotFoundException e) {
             throw new SecurityException("Trusted SugarDot required", e);
         }
+        // ZIP intake and CRC validation can take seconds. Keep it outside the v2
+        // store lock so an incoming schema-3 package cannot stall existing v2 calls.
+        if (method != null && (method.endsWith("3") || method.equals("capabilities"))) {
+            long identity = Binder.clearCallingIdentity();
+            try { return MiniGateway.call(context, method, arg, extras); }
+            finally { Binder.restoreCallingIdentity(identity); }
+        }
         if (!MultiAppLinks.enabled(context)) return result("link_disabled");
         if (android.os.Build.VERSION.SDK_INT < 28) return result("android_unsupported");
+
         PersonalModuleStore store = new PersonalModuleStore(context);
         try {
             synchronized (PersonalModuleStore.LOCK) {
                 if (!MultiAppLinks.enabled(context)) return result("link_disabled");
-                if (method != null && (method.endsWith("3") || method.equals("capabilities")))
-                    return MiniGateway.call(context, method, arg, extras);
                 switch (method) {
                     case "status":
                         return arg == null && extras == null ? result("ok") : result("invalid_request");
@@ -85,6 +93,7 @@ public final class PersonalModuleProvider extends ContentProvider {
                             return reply;
                         }
                         if (requested.version != expected + 1) return result("invalid_version");
+                        if (new MiniStore(context).get(requested.id) != null) return result("source_conflict");
                         try { return saved(store.save(requested, expected) ? "ok" : "already_saved", requested); }
                         catch (PersonalModuleStore.Conflict conflict) { return result("version_conflict"); }
                     }

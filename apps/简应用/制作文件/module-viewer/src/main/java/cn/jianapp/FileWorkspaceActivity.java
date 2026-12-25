@@ -13,6 +13,9 @@ import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.OperationCanceledException;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
@@ -50,9 +53,9 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Document hub for SAF previews, document creation and local drafts. */
+/** Document hub for recent files, previews, document creation and local drafts. */
 public final class FileWorkspaceActivity extends Activity {
-    private static final int PICK = 831;
+    private static final int PICK = 831, PICK_FOLDER = 834, DISCOVERY_PAGE = 20, MAX_DISPLAYED = 120;
 
     private enum Format {
         MARKDOWN("Markdown", "md", R.drawable.viewer_m3_edit_document, JianV3.VIDEO_INK),
@@ -91,17 +94,20 @@ public final class FileWorkspaceActivity extends Activity {
     }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService discoveryWorker = Executors.newSingleThreadExecutor();
     private final EnumMap<Category, MaterialButton> categoryButtons = new EnumMap<>(Category.class);
     private final SharedPreferences.OnSharedPreferenceChangeListener historyListener = (prefs, key) -> refreshRecents();
     private final DateFormat dateFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
-    private LinearLayout root, newActions, categoryRows, recentRows, drafts, draftSection;
+    private LinearLayout root, newActions, categoryRows, fileRows, drafts, draftSection;
     private EditText search;
-    private MaterialButton searchAction;
+    private MaterialButton searchAction, discoveryAction, historyAction;
     private ScrollView scroll;
     private Category category = Category.ALL;
     private List<ViewerRecents.Entry> recents = Collections.emptyList();
-    private boolean loading = true;
-    private int historyGeneration, draftGeneration, categoryColumns;
+    private ViewerLocalDocuments.Result discovered;
+    private CancellationSignal discoverySignal;
+    private boolean loading = true, discoveryFailed, showHistory;
+    private int historyGeneration, draftGeneration, categoryColumns, discoveryLimit = DISCOVERY_PAGE;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -122,38 +128,43 @@ public final class FileWorkspaceActivity extends Activity {
         scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        newActions = vertical();
-        View cube = JianV3.cube(this, JianV3.DOCUMENT_INK, true);
-        cube.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        int cubeHeight = getResources().getConfiguration().screenHeightDp < 500 ? 88 : 110;
-        LinearLayout.LayoutParams mark = new LinearLayout.LayoutParams(dp(144), dp(cubeHeight));
-        mark.gravity = Gravity.CENTER_HORIZONTAL;
-        newActions.addView(cube, mark);
-        LinearLayout actions = horizontal();
+        newActions = horizontal();
         MaterialButton open = mainAction("打开文档", R.drawable.viewer_m3_folder_open, true, this::pick);
         MaterialButton create = mainAction("新建文档", R.drawable.viewer_m3_note_add, false, this::showCreateSheet);
-        if (getResources().getConfiguration().screenWidthDp < 320) {
-            actions.setOrientation(LinearLayout.VERTICAL);
-            ToolUi.add(this, actions, open, 0);
-            ToolUi.add(this, actions, create, 8);
+        var configuration = getResources().getConfiguration();
+        if (configuration.screenWidthDp < 320 || configuration.fontScale >= 1.6f) {
+            newActions.setOrientation(LinearLayout.VERTICAL);
+            ToolUi.add(this, newActions, open, 0);
+            ToolUi.add(this, newActions, create, 6);
         } else {
-            actions.addView(open, equalWidth(0));
-            actions.addView(create, equalWidth(8));
+            newActions.addView(open, equalWidth(0));
+            newActions.addView(create, equalWidth(8));
         }
-        ToolUi.add(this, newActions, actions, 8);
         ToolUi.add(this, page, newActions, 0);
 
         if (saved != null) {
             int index = saved.getInt("category", Category.ALL.ordinal());
             if (index >= 0 && index < Category.values().length) category = Category.values()[index];
+            showHistory = saved.getBoolean("showHistory");
         }
+        LinearLayout listSwitch = horizontal();
+        discoveryAction = listAction("近期文件", false);
+        historyAction = listAction("最近打开", true);
+        listSwitch.addView(discoveryAction, equalWidth(0));
+        listSwitch.addView(historyAction, equalWidth(6));
+        ToolUi.add(this, page, listSwitch, 14);
+        updateListSwitch();
         categoryRows = vertical();
-        ToolUi.add(this, page, categoryRows, 16);
+        ToolUi.add(this, page, categoryRows, 8);
         categoryRows.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (right - left != oldRight - oldLeft) view.post(() -> addCategories(view.getWidth()));
         });
         addCategories(dp(Math.max(48, getResources().getConfiguration().screenWidthDp - 32)));
-        recentRows = section(page, "最近打开", R.drawable.viewer_m3_history, 16);
+        MaterialCardView listCard = MaterialUi.groupCard(this);
+        listCard.setCardBackgroundColor(ToolUi.SURFACE);
+        fileRows = vertical();
+        listCard.addView(fileRows, new MaterialCardView.LayoutParams(-1, -2));
+        ToolUi.add(this, page, listCard, 10);
         draftSection = vertical();
         drafts = section(draftSection, "本机草稿", cn.jianapp.common.R.drawable.ic_m3_description, 0);
         ToolUi.add(this, page, draftSection, 16);
@@ -162,7 +173,7 @@ public final class FileWorkspaceActivity extends Activity {
             setSearchVisible(true, false);
             search.setText(saved.getString("query", ""));
         }
-        renderRecents();
+        renderFiles();
     }
 
     private void buildHeader() {
@@ -170,13 +181,16 @@ public final class FileWorkspaceActivity extends Activity {
         header.setPadding(dp(8), 0, dp(8), 0);
         header.setMinimumHeight(dp(56));
         header.addView(MaterialUi.iconAction(this, R.drawable.viewer_m3_arrow_back, "返回", this::onBackPressed), iconSize());
+        View cube = JianV3.cube(this, JianV3.DOCUMENT_INK, true);
+        cube.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(cube, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView title = ToolUi.text(this, "文档助手", 20);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         header.addView(title, equalWidth(4));
-        searchAction = MaterialUi.iconAction(this, AppIcons.resource("search"), "搜索最近打开", () ->
+        searchAction = MaterialUi.iconAction(this, AppIcons.resource("search"), "搜索文件名", () ->
                 setSearchVisible(search.getVisibility() != View.VISIBLE, true));
         header.addView(searchAction, iconSize());
         MaterialButton more = MaterialUi.iconAction(this, AppIcons.resource("more"), "更多选项", () -> { });
@@ -184,13 +198,16 @@ public final class FileWorkspaceActivity extends Activity {
         header.addView(more, iconSize());
         ToolUi.add(this, root, header, 0);
 
-        search = ToolUi.input(this, "搜索最近打开");
+        search = ToolUi.input(this, "搜索文件名");
         search.setSingleLine(true);
         search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(160)});
         search.setVisibility(View.GONE);
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { renderRecents(); }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                discoveryLimit = DISCOVERY_PAGE;
+                renderFiles();
+            }
             @Override public void afterTextChanged(Editable s) { }
         });
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, -2);
@@ -200,13 +217,14 @@ public final class FileWorkspaceActivity extends Activity {
 
     private void addCategories(int width) {
         var configuration = getResources().getConfiguration();
-        int columns = Math.max(1, Math.min(7, width / dp(configuration.fontScale >= 1.3f ? 68 : 48)));
-        if (columns > 4 && columns < 7) columns = 4;
+        Category[] categories = showHistory ? Category.values() : new Category[]{Category.ALL, Category.PDF,
+                Category.WORD, Category.TABLE, Category.SLIDES, Category.TEXT};
+        int columns = Math.max(1, Math.min(categories.length, width / dp(configuration.fontScale >= 1.3f ? 68 : 48)));
+        if (columns > 4 && columns < categories.length) columns = 4;
         if (columns == categoryColumns || isDestroyed()) return;
         categoryColumns = columns;
         categoryRows.removeAllViews();
         categoryButtons.clear();
-        Category[] categories = Category.values();
         for (int offset = 0; offset < categories.length; offset += columns) {
             LinearLayout row = horizontal();
             for (int column = 0; column < columns; column++) {
@@ -256,14 +274,46 @@ public final class FileWorkspaceActivity extends Activity {
     }
 
     private void select(Category item) {
+        if (category != item) discoveryLimit = DISCOVERY_PAGE;
         category = item;
         categoryButtons.forEach((kind, button) -> button.setSelected(kind == item));
-        renderRecents();
+        renderFiles();
+    }
+
+    private MaterialButton listAction(String label, boolean history) {
+        MaterialButton action = ViewerButtons.action(this, label, false, () -> {
+            if (history == showHistory) return;
+            showHistory = history;
+            updateListSwitch();
+            scroll.scrollTo(0, 0);
+        });
+        action.setAllCaps(false);
+        action.setSingleLine(false);
+        action.setInsetTop(0);
+        action.setInsetBottom(0);
+        action.setBackgroundTintList(new ColorStateList(new int[][]{{android.R.attr.state_selected}, {}},
+                new int[]{JianV3.DOCUMENT_FILL, ToolUi.SURFACE}));
+        action.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_selected}, {}},
+                new int[]{JianV3.DOCUMENT_INK, ToolUi.TEXT_SECONDARY}));
+        action.setStrokeWidth(dp(1));
+        action.setStrokeColor(new ColorStateList(new int[][]{{android.R.attr.state_focused}, {}},
+                new int[]{ToolUi.BRAND_STRONG, ToolUi.OUTLINE_SUBTLE}));
+        return action;
+    }
+
+    private void updateListSwitch() {
+        discoveryAction.setSelected(!showHistory);
+        historyAction.setSelected(showHistory);
+        if (!showHistory && category == Category.IMAGE) category = Category.ALL;
+        if (categoryRows != null) {
+            categoryColumns = 0;
+            addCategories(categoryRows.getWidth());
+        }
     }
 
     private void setSearchVisible(boolean visible, boolean showKeyboard) {
         search.setVisibility(visible ? View.VISIBLE : View.GONE);
-        String action = visible ? "关闭最近记录搜索" : "搜索最近打开";
+        String action = visible ? "关闭文件搜索" : "搜索文件名";
         searchAction.setContentDescription(action);
         searchAction.setTooltipText(action);
         newActions.setVisibility(visible ? View.GONE : View.VISIBLE);
@@ -278,7 +328,7 @@ public final class FileWorkspaceActivity extends Activity {
             if (manager != null) search.post(() -> manager.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT));
         }
         scroll.smoothScrollTo(0, 0);
-        renderRecents();
+        renderFiles();
     }
 
     private LinearLayout section(LinearLayout parent, String label, int icon, int gap) {
@@ -300,46 +350,112 @@ public final class FileWorkspaceActivity extends Activity {
         return content;
     }
 
-    private void renderRecents() {
-        if (recentRows == null) return;
-        recentRows.removeAllViews();
+    private void renderFiles() {
+        if (fileRows == null) return;
+        fileRows.removeAllViews();
         String query = search.getVisibility() == View.VISIBLE
                 ? search.getText().toString().trim().toLowerCase(Locale.ROOT) : "";
-        for (ViewerRecents.Entry entry : recents) {
-            Category kind = kindOf(entry);
-            if ((category == Category.ALL || category == kind)
-                    && (query.isEmpty() || entry.name().toLowerCase(Locale.ROOT).contains(query))) {
-                if (recentRows.getChildCount() != 0) addDivider(recentRows);
-                ToolUi.add(this, recentRows, recentRow(entry, kind), 0);
+        boolean filtered = !query.isEmpty() || category != Category.ALL;
+        if (showHistory) {
+            for (ViewerRecents.Entry entry : recents) {
+                Category kind = kindOf(entry.name(), entry.mime());
+                if (matches(entry.name(), kind, query))
+                    addFileRow(fileRow(entry.name(), kind, details(entry.size(), entry.opened(), ""),
+                            () -> openRecent(entry), anchor -> showRecentMenu(anchor, entry)));
             }
+            if (fileRows.getChildCount() == 0) message(fileRows, loading ? "正在读取最近记录…"
+                    : filtered ? "没有匹配的打开记录。" : "打开过且仍可访问的文档会显示在这里。");
+            return;
         }
-        if (recentRows.getChildCount() == 0) {
-            String empty = query.isEmpty() && category == Category.ALL ? "暂无最近打开的文档" : "没有匹配的文档";
-            message(recentRows, loading ? "正在读取最近记录…" : empty);
+        if (discovered == null) {
+            message(fileRows, discoveryFailed ? "暂时无法读取近期文件。" : "正在查找近期文件…");
+            if (discoveryFailed) addListAction("重新查找", this::refreshDiscovery);
+            return;
+        }
+        boolean noSource = !discovered.publicAccess() && !discovered.folderReadable();
+        if (noSource) {
+            if (discovered.hasFolder()) message(fileRows, "所选文件夹暂不可读，请重新选择。");
+            message(fileRows, Build.VERSION.SDK_INT >= 30
+                    ? "开启系统的「所有文件访问」后，可自动查找手机的下载和文档目录。也可以只授权一个文件夹。"
+                    : "选择一个文件夹，进入这里时会自动查找近期文档。");
+            if (Build.VERSION.SDK_INT >= 30) addListAction("授权查找下载和文档", this::openPublicAccessSettings);
+            addListAction("选择查找文件夹", this::pickDiscoveryFolder);
+            return;
+        }
+        int shown = 0;
+        for (ViewerLocalDocuments.Entry entry : discovered.files()) {
+            Category kind = kindOf(entry.name(), entry.mime());
+            if (!matches(entry.name(), kind, query)) continue;
+            if (shown >= discoveryLimit) {
+                if (discoveryLimit < MAX_DISPLAYED) {
+                    addListAction("显示更多文件", () -> {
+                        discoveryLimit += DISCOVERY_PAGE;
+                        renderFiles();
+                    });
+                } else message(fileRows, "已显示前 120 份文件，可按文件名缩小范围。");
+                break;
+            }
+            addFileRow(fileRow(entry.name(), kind, details(entry.size(), entry.modified(), entry.folder()),
+                    () -> openDocument(entry.uri(), entry.mime()), null));
+            shown++;
+        }
+        if (shown == 0) message(fileRows, filtered ? "没有匹配的文档。" : "可访问的文件夹里暂无可预览的文档。");
+        if (discovered.hasFolder() && !discovered.folderReadable()) {
+            message(fileRows, "所选文件夹暂不可读。");
+            addListAction("重新选择文件夹", this::pickDiscoveryFolder);
+        } else if (discovered.incomplete()) {
+            message(fileRows, "部分目录未完整读取。可单独选择一个文件夹查看。");
         }
     }
 
-    private View recentRow(ViewerRecents.Entry entry, Category kind) {
+    private boolean matches(String name, Category kind, String query) {
+        return (category == Category.ALL || category == kind) && name.toLowerCase(Locale.ROOT).contains(query);
+    }
+
+    private String details(long size, long time, String folder) {
+        String detail = time > 0 ? dateFormat.format(new Date(time)) : "";
+        if (size >= 0) detail = Formatter.formatShortFileSize(this, size) + (detail.isEmpty() ? "" : " · " + detail);
+        return folder.isEmpty() ? detail : folder + (detail.isEmpty() ? "" : " · " + detail);
+    }
+
+    private void addListAction(String label, Runnable action) {
+        MaterialButton button = ViewerButtons.action(this, label, false, action);
+        button.setAllCaps(false);
+        button.setSingleLine(false);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.setMargins(dp(12), 0, dp(12), dp(8));
+        fileRows.addView(button, params);
+    }
+
+    private void addFileRow(View row) {
+        if (fileRows.getChildCount() != 0) addDivider(fileRows);
+        ToolUi.add(this, fileRows, row, 0);
+    }
+
+    private View fileRow(String name, Category kind, String detail, Runnable open, View.OnClickListener menu) {
         LinearLayout row = horizontal();
-        row.setPadding(dp(12), 0, dp(4), 0);
+        row.setPadding(dp(12), 0, dp(menu == null ? 12 : 4), 0);
         LinearLayout info = horizontal();
         info.setMinimumHeight(dp(56));
         info.setPadding(0, dp(6), dp(4), dp(6));
-        boolean plainText = kind == Category.TEXT && entry.name().toLowerCase(Locale.ROOT).endsWith(".txt");
+        boolean plainText = kind == Category.TEXT && name.toLowerCase(Locale.ROOT).endsWith(".txt");
         ImageView icon = image(plainText ? cn.jianapp.common.R.drawable.ic_m3_description : kind.icon,
                 plainText ? ToolUi.ICON_DEFAULT : kind.ink);
         icon.setBackground(ToolUi.shape(this, plainText ? ToolUi.SURFACE_GROUP : kind.fill, 12, 0));
         icon.setPadding(dp(8), dp(8), dp(8), dp(8));
         info.addView(icon, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout labels = vertical();
-        TextView title = ToolUi.text(this, entry.name(), 15);
+        TextView title = ToolUi.text(this, name, 15);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setMaxLines(1);
         title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        String detail = dateFormat.format(new Date(entry.opened()));
-        if (entry.size() >= 0) detail = Formatter.formatShortFileSize(this, entry.size()) + " · " + detail;
         ToolUi.add(this, labels, title, 0);
-        ToolUi.add(this, labels, ToolUi.subtitle(this, detail), 2);
+        if (!detail.isEmpty()) {
+            TextView subtitle = ToolUi.subtitle(this, detail);
+            subtitle.setMaxLines(2);
+            subtitle.setEllipsize(TextUtils.TruncateAt.END);
+            ToolUi.add(this, labels, subtitle, 2);
+        }
         labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         info.addView(labels, equalWidth(10));
         StateListDrawable surface = new StateListDrawable();
@@ -348,9 +464,9 @@ public final class FileWorkspaceActivity extends Activity {
         surface.addState(new int[]{}, ToolUi.shape(this, Color.TRANSPARENT, 8, 0));
         Drawable mask = ToolUi.shape(this, Color.WHITE, 8, 0);
         info.setBackground(new RippleDrawable(ColorStateList.valueOf(ToolUi.PRESSED), surface, mask));
-        info.setContentDescription(entry.name() + "，" + detail);
+        info.setContentDescription(detail.isEmpty() ? name : name + "，" + detail);
         info.setFocusable(true);
-        info.setOnClickListener(view -> openRecent(entry));
+        info.setOnClickListener(view -> open.run());
         info.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo node) {
                 super.onInitializeAccessibilityNodeInfo(view, node);
@@ -358,15 +474,17 @@ public final class FileWorkspaceActivity extends Activity {
             }
         });
         row.addView(info, equalWidth(0));
-        MaterialButton more = MaterialUi.iconAction(this, AppIcons.resource("more"), entry.name() + "，更多操作", () -> { });
-        more.setOnClickListener(view -> showRecentMenu(view, entry));
-        row.addView(more, iconSize());
+        if (menu != null) {
+            MaterialButton more = MaterialUi.iconAction(this, AppIcons.resource("more"), name + "，更多操作", () -> { });
+            more.setOnClickListener(menu);
+            row.addView(more, iconSize());
+        }
         return row;
     }
 
-    private static Category kindOf(ViewerRecents.Entry entry) {
-        String name = entry.name().toLowerCase(Locale.ROOT);
-        String mime = entry.mime() == null ? "" : entry.mime().toLowerCase(Locale.ROOT);
+    private static Category kindOf(String filename, String type) {
+        String name = filename.toLowerCase(Locale.ROOT);
+        String mime = type == null ? "" : type.toLowerCase(Locale.ROOT);
         ViewerFormat format = ViewerFormat.detect(name, mime);
         if (format == ViewerFormat.PDF) return Category.PDF;
         if (format == ViewerFormat.IMAGE) return Category.IMAGE;
@@ -380,9 +498,15 @@ public final class FileWorkspaceActivity extends Activity {
 
     private void showWorkspaceMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, "继续 Markdown 工作区");
-        menu.getMenu().add(0, 2, 1, "格式支持");
-        menu.getMenu().add(0, 3, 2, "清理已失效的授权记录");
+        menu.getMenu().add(0, 4, 0, "选择查找文件夹");
+        if (Build.VERSION.SDK_INT >= 30 && !ViewerLocalDocuments.hasPublicAccess(this))
+            menu.getMenu().add(0, 7, 1, "授权查找下载和文档");
+        menu.getMenu().add(0, 5, 2, "重新查找近期文件");
+        if (ViewerLocalDocuments.selectedFolder(this) != null)
+            menu.getMenu().add(0, 6, 3, "停止查找所选文件夹");
+        menu.getMenu().add(0, 1, 4, "继续 Markdown 工作区");
+        menu.getMenu().add(0, 2, 5, "格式支持");
+        menu.getMenu().add(0, 3, 6, "清理失效的打开记录");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1 -> resumeMarkdown();
@@ -394,6 +518,13 @@ public final class FileWorkspaceActivity extends Activity {
                                 : "已移除 " + removed + " 条记录，文件未改变。", Toast.LENGTH_SHORT).show();
                     });
                 });
+                case 4 -> pickDiscoveryFolder();
+                case 5 -> resetDiscoveryView();
+                case 6 -> {
+                    ViewerLocalDocuments.forgetFolder(this);
+                    resetDiscoveryView();
+                }
+                case 7 -> openPublicAccessSettings();
                 default -> { return false; }
             }
             return true;
@@ -419,7 +550,16 @@ public final class FileWorkspaceActivity extends Activity {
                     .setNegativeButton("取消", null).setPositiveButton("选择文档", (dialog, which) -> pick()).show();
             return;
         }
-        ViewerEntry.open(this, entry.uri(), entry.mime());
+        openDocument(entry.uri(), entry.mime());
+    }
+
+    private void openDocument(Uri uri, String mime) {
+        try { ViewerEntry.open(this, uri, mime); }
+        catch (SecurityException | ActivityNotFoundException failure) {
+            ToolUi.error(this, "无法打开此文档，请重新选择文件或检查读取权限。");
+            refreshRecents();
+            refreshDiscovery();
+        }
     }
 
     private void showCreateSheet() {
@@ -485,9 +625,38 @@ public final class FileWorkspaceActivity extends Activity {
         }
     }
 
+    private void openPublicAccessSettings() {
+        if (Build.VERSION.SDK_INT < 30) return;
+        if (ViewerLocalDocuments.hasPublicAccess(this)) { resetDiscoveryView(); return; }
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.fromParts("package", getPackageName(), null)));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+            catch (ActivityNotFoundException | SecurityException noSettings) {
+                ToolUi.error(this, "请在系统设置的特殊应用权限中开启「所有文件访问」，或在这里选择一个文件夹。");
+            }
+        }
+    }
+
+    private void pickDiscoveryFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(intent, PICK_FOLDER); }
+        catch (ActivityNotFoundException | SecurityException failure) {
+            ToolUi.error(this, "未找到系统文件夹选择器，仍可用“打开文档”选取单个文件。");
+        }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK || result != RESULT_OK || data == null) return;
+        if (result != RESULT_OK || data == null) return;
+        if (request == PICK_FOLDER) {
+            if (ViewerLocalDocuments.selectFolder(this, data)) resetDiscoveryView();
+            else ToolUi.error(this, "无法保留此文件夹的读取权限。请选择另一个文件夹，或打开单个文档。");
+            return;
+        }
+        if (request != PICK) return;
         Uri uri = data.getData();
         if (uri == null || !"content".equals(uri.getScheme())) return;
         Intent preview = ViewerEntry.intent(this, uri, data.getType());
@@ -511,6 +680,11 @@ public final class FileWorkspaceActivity extends Activity {
         ViewerRecents.preferences(this).registerOnSharedPreferenceChangeListener(historyListener);
     }
 
+    @Override protected void onPause() {
+        cancelDiscovery();
+        super.onPause();
+    }
+
     @Override protected void onStop() {
         ViewerRecents.preferences(this).unregisterOnSharedPreferenceChangeListener(historyListener);
         super.onStop();
@@ -519,6 +693,7 @@ public final class FileWorkspaceActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refreshRecents();
+        if (discoverySignal == null) refreshDiscovery();
         int token = ++draftGeneration;
         worker.execute(() -> {
             try {
@@ -552,9 +727,49 @@ public final class FileWorkspaceActivity extends Activity {
                 if (isDestroyed() || token != historyGeneration) return;
                 recents = current;
                 loading = false;
-                renderRecents();
+                if (showHistory) renderFiles();
             });
         });
+    }
+
+    private void resetDiscoveryView() {
+        showHistory = false;
+        discovered = null;
+        discoveryFailed = false;
+        discoveryLimit = DISCOVERY_PAGE;
+        updateListSwitch();
+        scroll.scrollTo(0, 0);
+        refreshDiscovery();
+    }
+
+    private void refreshDiscovery() {
+        cancelDiscovery();
+        if (isDestroyed() || isFinishing()) return;
+        CancellationSignal signal = new CancellationSignal();
+        discoverySignal = signal;
+        discoveryWorker.execute(() -> {
+            ViewerLocalDocuments.Result current;
+            try { current = ViewerLocalDocuments.scan(getApplicationContext(), signal); }
+            catch (OperationCanceledException cancelled) { return; }
+            catch (RuntimeException unavailable) { current = null; }
+            ViewerLocalDocuments.Result result = current;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing() || discoverySignal != signal) return;
+                discoverySignal = null;
+                boolean changed = discoveryFailed != (result == null) || !java.util.Objects.equals(discovered, result);
+                discovered = result;
+                discoveryFailed = result == null;
+                if (!showHistory && changed) renderFiles();
+            });
+        });
+    }
+
+    private void cancelDiscovery() {
+        if (discoverySignal != null) {
+            CancellationSignal active = discoverySignal;
+            discoverySignal = null;
+            active.cancel();
+        }
     }
 
     @Override public void onBackPressed() {
@@ -564,6 +779,7 @@ public final class FileWorkspaceActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putInt("category", category.ordinal());
+        state.putBoolean("showHistory", showHistory);
         state.putBoolean("searchVisible", search.getVisibility() == View.VISIBLE);
         state.putString("query", search.getText().toString());
         super.onSaveInstanceState(state);
@@ -572,13 +788,15 @@ public final class FileWorkspaceActivity extends Activity {
     @Override protected void onDestroy() {
         historyGeneration++;
         draftGeneration++;
+        cancelDiscovery();
+        discoveryWorker.shutdownNow();
         worker.shutdown();
         super.onDestroy();
     }
 
     private MaterialButton mainAction(String label, int icon, boolean primary, Runnable click) {
         MaterialButton action = ViewerButtons.action(this, label, primary, icon, click);
-        action.setMinHeight(dp(60));
+        action.setMinHeight(dp(52));
         action.setSingleLine(false);
         action.setInsetTop(0);
         action.setInsetBottom(0);

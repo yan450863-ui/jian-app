@@ -26,14 +26,14 @@ public final class MultiAppProvider extends ContentProvider {
         try {
             result.putString("versionName", getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName);
             String name = getCallingPackage();
-            if (name != null) {
-                AutomationCaller caller = AutomationCaller.installed(getContext(), name);
+            if (name != null && uid != android.os.Process.myUid()) {
+                AutomationCaller caller = AutomationCaller.forStatus(getContext(), name);
                 if (caller.uid != uid) throw new SecurityException();
                 AutomationAccess access = new AutomationAccess(getContext());
                 long expiry = access.expiresAt(caller, Protocol.DOWNLOAD_PUBLIC_ATTACHMENT);
                 result.putBoolean("publicAttachmentAuthorized", expiry > 0);
                 result.putLong("publicAttachmentExpiresAt", expiry);
-                result.putBoolean("publicAttachmentConfirmationRequired", !access.fullAccess(caller, Protocol.DOWNLOAD_PUBLIC_ATTACHMENT));
+                result.putBoolean("publicAttachmentConfirmationRequired", expiry == 0 || !access.fullAccess(caller, Protocol.DOWNLOAD_PUBLIC_ATTACHMENT));
             }
             result.putString("code", "OK");
         } catch (SecurityException denied) { throw denied; }

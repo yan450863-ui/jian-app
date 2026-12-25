@@ -90,7 +90,7 @@ public final class DownloaderActivity extends Activity {
     private static final Command[] TASK_MUTATIONS = {Command.PAUSE, Command.RESUME, Command.RETRY, Command.CANCEL, Command.REMOVE};
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable tick = this::refreshAndSchedule;
+    private final Runnable tick = () -> refreshAndSchedule(true);
     private final Map<String, TaskRow> rows = new LinkedHashMap<>();
     private final Map<Filter, MaterialButton> chips = new EnumMap<>(Filter.class);
     private final LinkedHashSet<String> selected = new LinkedHashSet<>();
@@ -344,14 +344,21 @@ public final class DownloaderActivity extends Activity {
     }
 
     private void refreshAndSchedule() {
+        refreshAndSchedule(false);
+    }
+
+    private void refreshAndSchedule(boolean periodic) {
         if (applyingBatch || isFinishing() || isDestroyed()) return;
+        List<DownloadTask> previous = snapshots;
+        String previousError = storageError;
         try {
-            snapshots = downloads().list();
-            storageError = downloads().storageError();
+            Downloads owner = downloads();
+            snapshots = periodic ? owner.pollDisplay(previous) : owner.list();
+            storageError = owner.storageError();
         } catch (RuntimeException unavailable) {
             storageError = "暂时无法读取任务";
         }
-        render();
+        if (!periodic || previous != snapshots || !TextUtils.equals(previousError, storageError)) render();
         main.removeCallbacks(tick);
         if (resumed) {
             boolean active = false;
@@ -572,7 +579,7 @@ public final class DownloaderActivity extends Activity {
 
         void bind(DownloadTask task, long now, boolean line) {
             snapshot = task;
-            converted = task.hls && task.state == DownloadTask.State.COMPLETED && downloads().hasConverted(id);
+            converted = task.hls && task.state == DownloadTask.State.COMPLETED && task.converted;
             show(hairline, line);
             String taskName = name(task);
             setText(title, taskName);

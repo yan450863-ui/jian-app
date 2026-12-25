@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "versionCode": 45,
-  "versionName": "1.8.0",
-  "tag": "app-v1.8.0",
-  "notes": "新增 schema 3 小应用平台候选，支持安全校验、预览、安装、版本冲突检查、独立运行进程和 GitHub 自动更新。沿用 SugarDot 2.7 固定签名。",
+  "versionCode": 48,
+  "versionName": "1.9.1",
+  "tag": "app-v1.9.1",
+  "notes": "文档助手现在会自动发现下载和文档目录中的本地文件，支持格式筛选、搜索、分页和最近打开记录。Android 11 及以上可授权查找公开文档，沿用 SugarDot 2.7 固定签名。",
   "apk": {
-    "size": 14302905,
-    "sha256": "97ce77a126e30038d68e65de5af7e5b92c83f8027187978d15b0880ef9f96116"
+    "size": 14338843,
+    "sha256": "f83d774b63e10e39d4d1c9ca512ca73d46e0afe23fade563ec56264e5de2e500"
   },
   "patches": []
 }

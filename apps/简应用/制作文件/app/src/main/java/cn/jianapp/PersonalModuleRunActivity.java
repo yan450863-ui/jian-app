@@ -64,7 +64,7 @@ public final class PersonalModuleRunActivity extends Activity {
             return insets;
         });
         setContentView(body);
-        ToolUi.header(this, body, "模块运行台");
+        ToolUi.header(this, body, "个人模块");
         if (Build.VERSION.SDK_INT < 28) { showError("网页模块需要 Android 9 或更高版本"); return; }
         Uri link = getIntent().getData();
         if (link != null && "linked".equals(link.getHost()) && !linkedEnabled()) {

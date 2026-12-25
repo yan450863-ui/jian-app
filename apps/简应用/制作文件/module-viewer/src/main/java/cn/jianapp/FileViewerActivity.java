@@ -32,6 +32,8 @@ public final class FileViewerActivity extends Activity {
     private Uri source;
     private String mime;
     private boolean persistPickerRead;
+    private String pendingOfficeName, pendingOfficeMime;
+    private long pendingOfficeSize = -1;
     private int generation;
     private boolean dead, busy, suspended, fallbackPending;
     private TextView title, metadata, status, text, previous, next, restart, choose, edit, section, external, convert;
@@ -48,7 +50,15 @@ public final class FileViewerActivity extends Activity {
         persistPickerRead = saved == null ? getIntent().getBooleanExtra(ViewerEntry.EXTRA_PERSIST_PICKER_READ, false)
                 : saved.getBoolean("persistPickerRead");
         fallbackPending = saved != null && saved.getBoolean("fallbackPending");
-        if (source != null) open(source, mime);
+        if (saved != null) {
+            pendingOfficeName = saved.getString("pendingOfficeName");
+            pendingOfficeMime = saved.getString("pendingOfficeMime");
+            pendingOfficeSize = saved.getLong("pendingOfficeSize", -1);
+        }
+        if (pendingOfficeName != null) {
+            title.setText(pendingOfficeName);
+            setStatus("已交给办公文档组件预览。", ViewerButtons.Tone.NEUTRAL);
+        } else if (source != null) open(source, mime);
         else setStatus("请选择要查看的文件。", ViewerButtons.Tone.NEUTRAL);
     }
 
@@ -129,9 +139,22 @@ public final class FileViewerActivity extends Activity {
             open(data.getData(), data.getType());
         }
         if (request == EXTENSION) {
+            if (result == RESULT_OK && pendingOfficeName != null)
+                recordPreview(pendingOfficeName, pendingOfficeMime, pendingOfficeSize);
+            pendingOfficeName = null;
+            pendingOfficeMime = null;
+            pendingOfficeSize = -1;
             setStatus(result == RESULT_OK ? "已返回办公文档预览。" : "办公预览已关闭；如未能打开，请检查格式支持与文件权限。", ViewerButtons.Tone.NEUTRAL);
             controls(false);
         }
+    }
+
+    private void recordPreview(String name, String type, long size) {
+        if (source == null || getIntent().hasExtra(ViewerEntry.EXTRA_TASK_ID)) return;
+        ViewerRecents.Entry recent = new ViewerRecents.Entry(source, name, type, size, System.currentTimeMillis());
+        boolean canPersist = persistPickerRead;
+        persistPickerRead = false;
+        worker.execute(() -> ViewerRecents.record(getApplicationContext(), recent, canPersist));
     }
 
     private void open(Uri uri, String type) {
@@ -179,13 +202,7 @@ public final class FileViewerActivity extends Activity {
                 convert.setVisibility(format == ViewerFormat.OFFICE && ViewerFallback.isDocx(state.name)
                         ? View.VISIBLE : View.GONE);
                 scroll.scrollTo(0, 0); controls(false);
-                if (forward == null && targetSection < 0 && !getIntent().hasExtra(ViewerEntry.EXTRA_TASK_ID)) {
-                    ViewerRecents.Entry recent = new ViewerRecents.Entry(source, state.name, state.mime,
-                            current.displaySize(), System.currentTimeMillis());
-                    boolean canPersist = persistPickerRead;
-                    persistPickerRead = false;
-                    worker.execute(() -> ViewerRecents.record(getApplicationContext(), recent, canPersist));
-                }
+                if (forward == null && targetSection < 0) recordPreview(state.name, state.mime, current.displaySize());
                 setResult(RESULT_OK);
             });
         } catch (ViewerSession.ExtensionRequired extension) {
@@ -197,8 +214,12 @@ public final class FileViewerActivity extends Activity {
                     if (target == null) throw new IllegalStateException();
                     target.removeExtra(ViewerEntry.EXTRA_TASK_ID);
                     controls(false);
+                    title.setText(extension.name);
                     setStatus("已交给办公文档组件预览。", ViewerButtons.Tone.NEUTRAL);
                     startActivityForResult(target, EXTENSION);
+                    pendingOfficeName = extension.name;
+                    pendingOfficeMime = extension.mime;
+                    pendingOfficeSize = current.displaySize();
                 } catch (RuntimeException error) {
                     setStatus("办公文档组件暂不可用，请检查组件是否已接入。原文件保持不变。", ViewerButtons.Tone.ERROR); controls(false);
                 }
@@ -280,6 +301,9 @@ public final class FileViewerActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("persistPickerRead", persistPickerRead);
+        state.putString("pendingOfficeName", pendingOfficeName);
+        state.putString("pendingOfficeMime", pendingOfficeMime);
+        state.putLong("pendingOfficeSize", pendingOfficeSize);
         super.onSaveInstanceState(state); state.putParcelable("source", source); state.putString("mime", mime); state.putBoolean("fallbackPending", fallbackPending);
     }
 

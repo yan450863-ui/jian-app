@@ -56,6 +56,15 @@ final class PersonalModuleStore {
         synchronized (LOCK) { Entry e = load(id); return e != null && e.previous != null; }
     }
 
+    record Summary(String id, String name, int version, boolean canRollback) { }
+
+    Summary summary(String id) throws IOException {
+        synchronized (LOCK) {
+            Entry entry = load(id);
+            return entry == null ? null : new Summary(id, entry.current.name, entry.current.version, entry.previous != null);
+        }
+    }
+
     boolean save(PersonalModule module, int expected) throws IOException {
         synchronized (LOCK) {
             if (expected < 0 || expected >= 999999 || module.version != expected + 1) throw new Conflict();

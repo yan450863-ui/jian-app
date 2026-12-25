@@ -17,7 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** An index of successfully previewed files with an exact, persisted SAF read grant. */
+/** Successfully previewed files that the host can reopen without another picker prompt. */
 final class ViewerRecents {
     private static final String KEY = "documents";
     private static final int MAX_RECORDS = 30;
@@ -34,7 +34,8 @@ final class ViewerRecents {
     }
 
     static boolean hasGrant(Context context, Uri uri) {
-        return grants(context.getContentResolver().getPersistedUriPermissions()).contains(uri);
+        var persisted = context.getContentResolver().getPersistedUriPermissions();
+        return readable(context, uri, persisted, grants(persisted));
     }
 
     static synchronized void record(Context context, Entry entry, boolean fromPersistablePicker) {
@@ -43,7 +44,7 @@ final class ViewerRecents {
                 || uri.getUserInfo() != null || uri.toString().length() > 4096) return;
         ContentResolver resolver = context.getContentResolver();
         List<UriPermission> persisted = resolver.getPersistedUriPermissions();
-        if (!grants(persisted).contains(uri)) {
+        if (!readable(context, uri, persisted, grants(persisted))) {
             if (!fromPersistablePicker || persisted.size() >= GRANT_SOFT_LIMIT) return;
             try { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
             catch (SecurityException | IllegalArgumentException failure) { return; }
@@ -51,10 +52,12 @@ final class ViewerRecents {
         }
         SharedPreferences preferences = preferences(context);
         List<Entry> entries = read(preferences);
+        String key = ViewerLocalDocuments.documentKey(context, uri);
         for (Entry existing : entries) {
-            if (existing.uri().equals(uri) && existing.opened() > entry.opened()) return;
+            if (ViewerLocalDocuments.documentKey(context, existing.uri()).equals(key)
+                    && existing.opened() > entry.opened()) return;
         }
-        entries.removeIf(old -> old.uri().equals(uri));
+        entries.removeIf(old -> ViewerLocalDocuments.documentKey(context, old.uri()).equals(key));
         entries.add(entry);
         entries.sort(Comparator.comparingLong(Entry::opened).reversed());
         write(preferences, entries);
@@ -62,8 +65,7 @@ final class ViewerRecents {
 
     static synchronized List<Entry> list(Context context) {
         List<Entry> entries = read(preferences(context));
-        Set<Uri> readable = grants(context.getContentResolver().getPersistedUriPermissions());
-        entries.removeIf(entry -> !readable.contains(entry.uri()));
+        retainReadable(context, entries);
         return entries;
     }
 
@@ -77,10 +79,21 @@ final class ViewerRecents {
         SharedPreferences preferences = preferences(context);
         List<Entry> entries = read(preferences);
         int original = entries.size();
-        Set<Uri> readable = grants(context.getContentResolver().getPersistedUriPermissions());
-        entries.removeIf(entry -> !readable.contains(entry.uri()));
+        retainReadable(context, entries);
         if (entries.size() != original) write(preferences, entries);
         return original - entries.size();
+    }
+
+    private static void retainReadable(Context context, List<Entry> entries) {
+        var persisted = context.getContentResolver().getPersistedUriPermissions();
+        Set<Uri> exact = grants(persisted);
+        entries.removeIf(entry -> !readable(context, entry.uri(), persisted, exact));
+    }
+
+    private static boolean readable(Context context, Uri uri, List<UriPermission> persisted, Set<Uri> exact) {
+        if (ViewerLocalDocuments.isLocalUri(context, uri))
+            return ViewerLocalDocuments.readableLocalFile(context, uri) != null;
+        return exact.contains(uri) || ViewerLocalDocuments.hasTreeRead(uri, persisted);
     }
 
     private static Set<Uri> grants(List<UriPermission> permissions) {

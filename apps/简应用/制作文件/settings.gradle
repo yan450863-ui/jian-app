@@ -4,11 +4,17 @@ rootProject.name='JianApp'
 include ':app', ':common'
 include ':engine-video'
 include ':module-player'
-include ':android-contract', ':android-ui', ':module-downloader', ':module-viewer'
+include ':android-contract', ':android-ui', ':module-downloader', ':module-viewer', ':browser'
 include ':module-converter'
 include ':module-archive'
 include ':module-apk'
 include ':module-pdf'
 include ':module-documents', ':module-video', ':module-bili'
+include ':automation-example'
+project(':automation-example').projectDir = file('../../../tests/automation-client')
+include ':security-trusted', ':security-untrusted'
+project(':security-trusted').projectDir = file('../../../tests/security-clients/trusted')
+project(':security-untrusted').projectDir = file('../../../tests/security-clients/untrusted')
 project(':android-contract').projectDir = file('../../../shared/android-contract')
 project(':android-ui').projectDir = file('../../../shared/android-ui')
+project(':browser').projectDir = file('../../简浏览器')
