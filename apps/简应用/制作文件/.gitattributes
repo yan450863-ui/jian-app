@@ -1,0 +1,6 @@
+# Preserve the exact bytes packaged by Android on Windows and Unix.
+app/src/core-assets/** -text
+module-pdf/src/main/assets/** -text
+module-viewer/src/main/assets/** -text
+common/src/main/assets/** -text
+module-archive/src/main/assets/** -text
