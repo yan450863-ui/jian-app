@@ -11,6 +11,6 @@ This repository contains source for the two Android apps. Release keys, local SD
 
 简应用可选模块是单独签名的资源包。准备自用版本时，请先阅读 [第三方许可与源码 / Third-party sources](THIRD_PARTY.md) 及宿主工程中的 `tools/build-data-packs.py`。需要从官方包导入模块的用户，请使用 Release 提供的已签名版本。
 
-简应用 1.9.2 Release 还包含文档助手的本地文件发现入口。设备验证覆盖启动、进入文档助手、自动显示下载目录文档、打开文档和返回流程，未覆盖完整设备矩阵。
+简应用 1.9.2 已完成 Release 构建和 APK 签名核验。1.9.1 的设备验证覆盖启动、查找和打开文档。1.9.2 新增的模块更新弹窗与安装流程尚未完成设备验证。
 
 Jian App's optional modules are separately signed resource packages. For your own builds, see [third-party sources](THIRD_PARTY.md) and `tools/build-data-packs.py` in the host project. To use the official module packages, install the signed app from the Release.
