@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "modules": [
+    {
+      "sha256": "5168739d51ee5feefe470b68948d74548384bd1a048c1df8f290635b1507a02c",
+      "size": 4369548,
+      "title": "文档编辑",
+      "versionCode": 7,
+      "minHost": 21,
+      "version": "0.5.0",
+      "id": "documents",
+      "url": "https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.2/jian-app-documents-0.5.0.zip"
+    }
+  ]
+}

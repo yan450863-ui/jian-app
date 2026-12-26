@@ -47,7 +47,10 @@ public final class OfficePreview {
         public final String label;
         /** Plain text only: never pass it to HTML, a script or a formula evaluator. */
         public final String text;
-        private Section(String label, String text) { this.label = label; this.text = text; }
+        public final boolean continuation, hasText;
+        private Section(String label, String text, boolean continuation, boolean hasText) {
+            this.label = label; this.text = text; this.continuation = continuation; this.hasText = hasText;
+        }
     }
 
     public static final class Document {
@@ -105,7 +108,7 @@ public final class OfficePreview {
                 case PPTX: readPptx(pkg, pkg.mainPart(format), output); break;
                 default: readOdf(pkg, format, output); break;
             }
-            if (output.sections.isEmpty()) output.add("内容页 1", "（没有可显示的正文文字；文档可能仅含图片或其他对象。）");
+            if (output.sections.isEmpty()) output.placeholder("内容页 1", "（没有可显示的正文文字；文档可能仅含图片或其他对象。）");
             return new Document(format, output.sections);
         } catch (PreviewException e) { throw e; }
         catch (IOException | RuntimeException e) { throw new PreviewException("CORRUPT_OFFICE_DOCUMENT", "文档损坏、已加密或使用了不支持的容器结构。", e); }
@@ -126,16 +129,20 @@ public final class OfficePreview {
             if (chars > MAX_TEXT_CHARS) throw limit("提取文字超过 300 万字符，已停止预览。");
         }
         void cell() throws PreviewException { if (++cells > MAX_CELLS) throw limit("单元格超过 10 万个，已停止预览。"); }
+        void placeholder(String label, String message) throws PreviewException {
+            if (sections.size() >= MAX_SECTIONS) throw limit("内容分段超过 512 个，已停止预览。");
+            sections.add(new Section(safeLabel(label), message, false, false));
+        }
         void add(String label, String text) throws PreviewException {
             String value = text.trim();
-            if (value.isEmpty()) value = "（无可显示文字）";
+            if (value.isEmpty()) { placeholder(label, "（无可显示文字）"); return; }
             int pages = (value.length() + PAGE_CHARS - 1) / PAGE_CHARS;
             int offset = 0, page = 0;
             while (offset < value.length()) {
                 if (sections.size() >= MAX_SECTIONS) throw limit("内容页/工作表/幻灯片分段超过 512 个，已停止预览。");
                 int end = Math.min(offset + PAGE_CHARS, value.length());
                 if (end < value.length() && Character.isHighSurrogate(value.charAt(end - 1))) end--;
-                sections.add(new Section(safeLabel(label + (pages > 1 ? " · 内容段 " + (++page) : "")), value.substring(offset, end)));
+                sections.add(new Section(safeLabel(label + (pages > 1 ? " · 内容段 " + (++page) : "")), value.substring(offset, end), offset != 0, true));
                 offset = end;
             }
         }
@@ -521,7 +528,7 @@ public final class OfficePreview {
         });
         for (int index = 0; index < parts.size(); index++) {
             if (parts.get(index) == null) {
-                output.add("工作表 " + (index + 1) + "：" + names.get(index), "（此项为图表、对话框或宏工作表，不支持文字内容预览。）");
+                output.placeholder("工作表 " + (index + 1) + "：" + names.get(index), "（此项为图表、对话框或宏工作表，不支持文字内容预览。）");
                 continue;
             }
             TextBuffer text = new TextBuffer(output);

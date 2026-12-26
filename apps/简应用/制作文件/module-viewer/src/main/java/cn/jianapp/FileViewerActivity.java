@@ -36,7 +36,7 @@ public final class FileViewerActivity extends Activity {
     private long pendingOfficeSize = -1;
     private int generation;
     private boolean dead, busy, suspended, fallbackPending;
-    private TextView title, metadata, status, text, previous, next, restart, choose, edit, section, external, convert;
+    private TextView title, metadata, status, text, previous, next, restart, choose, edit, copy, section, external, convert;
     private String failedName = "文件", failedMime;
     private ImageView image;
     private ScrollView scroll;
@@ -88,9 +88,9 @@ public final class FileViewerActivity extends Activity {
         ToolUi.row(this, info, choose, restart);
         edit = ViewerButtons.action(this, "编辑副本", false, R.drawable.viewer_m3_edit_document, this::editText);
         edit.setVisibility(View.GONE);
-        LinearLayout.LayoutParams editLayout = new LinearLayout.LayoutParams(-2, -2);
-        editLayout.topMargin = ToolUi.dp(this, 8);
-        info.addView(edit, editLayout);
+        copy = ViewerButtons.action(this, "复制文字", false, this::copyText);
+        copy.setVisibility(View.GONE);
+        ToolUi.row(this, info, copy, edit);
         root.addView(info, new LinearLayout.LayoutParams(-1, -2));
 
         scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setClipToPadding(false);
@@ -188,7 +188,6 @@ public final class FileViewerActivity extends Activity {
                 if (dead || token != generation) { state.dispose(); return; }
                 clearDisplay(); displayed = state;
                 title.setText(state.name);
-                metadata.setText("只读 · " + state.metadata);
                 setStatus(state.note, ViewerButtons.Tone.NEUTRAL);
                 text.setText(state.text); text.setVisibility(state.text == null ? View.GONE : View.VISIBLE);
                 image.setVisibility(state.bitmap == null ? View.GONE : View.VISIBLE); image.setImageBitmap(state.bitmap);
@@ -196,8 +195,14 @@ public final class FileViewerActivity extends Activity {
                 restart.setVisibility(state.restart ? View.VISIBLE : View.GONE);
                 ViewerFormat format = ViewerFormat.detect(state.name, state.mime);
                 boolean markdown = format == ViewerFormat.MARKDOWN;
-                edit.setText(markdown ? "编辑 Markdown" : "编辑副本");
-                edit.setVisibility(state.restart ? View.VISIBLE : View.GONE);
+                boolean page = !TextUtils.isEmpty(state.pageText);
+                boolean office = state.office != null && PreviewTextActions.available(state.office);
+                boolean canEdit = state.restart || page || office;
+                edit.setText(markdown ? "编辑 Markdown" : page ? "编辑本页" : "编辑副本");
+                copy.setText(office ? "复制文字" : "复制本页");
+                edit.setVisibility(canEdit ? View.VISIBLE : View.GONE);
+                copy.setVisibility(canEdit ? View.VISIBLE : View.GONE);
+                metadata.setText((canEdit ? "原件只读 · " : "只读 · ") + state.metadata);
                 section.setVisibility(state.sections == null ? View.GONE : View.VISIBLE);
                 convert.setVisibility(format == ViewerFormat.OFFICE && ViewerFallback.isDocx(state.name)
                         ? View.VISIBLE : View.GONE);
@@ -257,9 +262,23 @@ public final class FileViewerActivity extends Activity {
                 }).setNegativeButton("取消", null).show();
     }
 
+    private void copyText() {
+        if (displayed == null || busy) return;
+        if (displayed.office != null) {
+            PreviewTextActions.office(this, this, worker, displayed.office, displayed.sectionIndex, displayed.name, false);
+        } else {
+            String value = displayed.pageText != null ? displayed.pageText : displayed.text;
+            if (!TextUtils.isEmpty(value)) PreviewTextActions.copy(this, value);
+        }
+    }
+
     private void editText() {
         if (displayed == null || source == null || busy) return;
-        if (ViewerFormat.detect(displayed.name, displayed.mime) == ViewerFormat.MARKDOWN) ViewerDocuments.markdown(this, source, displayed.name);
+        if (displayed.office != null) {
+            PreviewTextActions.office(this, this, worker, displayed.office, displayed.sectionIndex, displayed.name, true);
+        } else if (!TextUtils.isEmpty(displayed.pageText)) {
+            PreviewTextActions.edit(this, this, worker, displayed.name, "第" + (displayed.sectionIndex + 1) + "页", displayed.pageText);
+        } else if (ViewerFormat.detect(displayed.name, displayed.mime) == ViewerFormat.MARKDOWN) ViewerDocuments.markdown(this, source, displayed.name);
         else startActivity(TextEditorActivity.edit(this, source, displayed.mime, displayed.name));
     }
 
@@ -282,6 +301,7 @@ public final class FileViewerActivity extends Activity {
     private void controls(boolean loading) {
         busy = loading;
         edit.setEnabled(!loading && displayed != null);
+        copy.setEnabled(!loading && displayed != null);
         section.setEnabled(!loading && displayed != null);
         convert.setEnabled(!loading && !fallbackPending);
         external.setEnabled(!loading && !fallbackPending);
@@ -293,7 +313,7 @@ public final class FileViewerActivity extends Activity {
 
     private void clearDisplay() {
         image.setImageDrawable(null); text.setText("");
-        edit.setVisibility(View.GONE);
+        edit.setVisibility(View.GONE); copy.setVisibility(View.GONE);
         section.setVisibility(View.GONE);
         external.setVisibility(View.GONE); convert.setVisibility(View.GONE);
         if (displayed != null) { displayed.dispose(); displayed = null; }

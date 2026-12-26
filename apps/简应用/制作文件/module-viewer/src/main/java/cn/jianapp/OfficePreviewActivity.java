@@ -1,8 +1,6 @@
 package cn.jianapp;
 
 import android.app.Activity;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
@@ -20,7 +18,6 @@ import android.view.WindowInsets;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 import cn.jianapp.viewer.office.OfficePreview;
 import cn.jianui.JianUi;
 import com.google.android.material.button.MaterialButton;
@@ -41,7 +38,7 @@ public final class OfficePreviewActivity extends Activity {
     private OfficePreview.Document preview;
     private Context material;
     private TextView title, status, content;
-    private MaterialButton selector, previous, next, copy;
+    private MaterialButton selector, previous, next, copy, edit;
     private ScrollView scroll;
     private int position;
 
@@ -79,8 +76,6 @@ public final class OfficePreviewActivity extends Activity {
         heading.setEllipsize(TextUtils.TruncateAt.END);
         if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
         toolbar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        copy = iconAction("copy", "复制当前部分", this::copySection);
-        toolbar.addView(copy, actionSize());
         toolbar.addView(iconAction("help", "使用帮助", () -> HelpActivity.open(this)), actionSize());
         root.addView(toolbar);
 
@@ -100,6 +95,10 @@ public final class OfficePreviewActivity extends Activity {
         status = ToolUi.subtitle(this, "仅提取文字，不还原原始排版。读取时可以返回取消。");
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         ToolUi.add(this, page, status, 4);
+        copy = new MaterialButton(material, null, com.google.android.material.R.attr.materialButtonTonalStyle);
+        copy.setText("复制文字"); copy.setOnClickListener(v -> act(false));
+        edit = new MaterialButton(material); edit.setText("编辑副本"); edit.setOnClickListener(v -> act(true));
+        ToolUi.row(this, page, copy, edit);
         content = ToolUi.text(this, "", 15);
         content.setTextColor(JianUi.TEXT_PRIMARY);
         content.setLineSpacing(dp(4), 1);
@@ -216,19 +215,14 @@ public final class OfficePreviewActivity extends Activity {
             position = which; display(); dialog.dismiss();
         }).setNegativeButton("取消", null).show();
     }
-    private void copySection() {
-        if (preview == null) return;
-        String text = preview.sections.get(position).text;
-        ClipboardManager clipboard = getSystemService(ClipboardManager.class);
-        if (text.isEmpty() || clipboard == null) return;
-        clipboard.setPrimaryClip(ClipData.newPlainText("办公文档", text));
-        // Android 13+ shows confirmation for the system clipboard itself.
-        if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "已复制当前部分", Toast.LENGTH_SHORT).show();
+    private void act(boolean editing) {
+        if (preview != null) PreviewTextActions.office(this, material, worker, preview, position, title.getText().toString(), editing);
     }
     private void controls() {
         selector.setEnabled(preview != null); previous.setEnabled(preview != null && position > 0);
         next.setEnabled(preview != null && position + 1 < preview.sections.size());
-        copy.setEnabled(preview != null && !preview.sections.get(position).text.isEmpty());
+        boolean available = preview != null && PreviewTextActions.available(preview);
+        copy.setEnabled(available); edit.setEnabled(available);
     }
     private void failed(String code, String message) {
         title.setText("无法预览办公文档"); status.setText(message); controls();

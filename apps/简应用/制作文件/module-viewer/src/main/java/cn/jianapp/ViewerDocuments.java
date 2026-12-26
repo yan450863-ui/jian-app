@@ -27,8 +27,7 @@ final class ViewerDocuments {
         Intent intent = new Intent().setClassName(activity, "cn.jianapp.MarkdownActivity");
         if (source == null) {
             try {
-                intent = (Intent) Class.forName("cn.jianapp.MarkdownActivity").getMethod("newDocumentIntent", Context.class, String.class, String.class)
-                        .invoke(null, activity, "新建文档.md", "# 新文档\n\n在这里开始写作。\n");
+                intent = newMarkdown(activity, "新建文档.md", "# 新文档\n\n在这里开始写作。\n");
             } catch (ReflectiveOperationException | RuntimeException incompatible) { fallback.run(); return; }
         }
         else {
@@ -41,6 +40,11 @@ final class ViewerDocuments {
             new AlertDialog.Builder(activity).setTitle("排版编辑暂不可用").setMessage("可使用源码编辑继续，原文件与草稿均保留。")
                     .setPositiveButton("源码编辑", (d, w) -> fallback.run()).setNegativeButton("取消", null).show();
         }
+    }
+    static Intent newMarkdown(Context context, String name, String text) throws ReflectiveOperationException {
+        return (Intent) Class.forName("cn.jianapp.MarkdownActivity")
+                .getMethod("newDocumentIntent", Context.class, String.class, String.class)
+                .invoke(null, context, name, text);
     }
     static boolean supported(Context context) {
         if (ModuleRegistry.find(context, "documents") == null) return false;

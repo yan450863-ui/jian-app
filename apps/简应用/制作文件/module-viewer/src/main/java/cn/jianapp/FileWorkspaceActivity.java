@@ -671,7 +671,7 @@ public final class FileWorkspaceActivity extends Activity {
 
     private void formats() {
         new MaterialAlertDialogBuilder(this).setTitle("格式支持")
-                .setMessage("可阅读\nTXT、日志、CSV/TSV、JSON、XML、YAML、常见代码；UTF-8 或带 BOM 的 UTF-16。大文本流式分页。\n\n可新建与编辑\nTXT、CSV、JSON、XML、MD；文本编辑最多 1 MiB / 20 万字符，保存为 UTF-8。CSV 为文本编辑，不提供电子表格计算；JSON/XML 不执行内容。\n\nMarkdown\n源码阅读始终可用；文档数据包可用时支持原有排版编辑及工作区。\n\n图片 / PDF\n系统支持的图片格式、静态帧、EXIF 方向；PDF 按页显示。最大 128 MiB，图片缩采样。\n\n压缩包\nZIP/JAR/APK 与标准 USTAR TAR/TAR.GZ 目录，不解压；最多 2000 条，展开声明 512 MiB，压缩比 100:1。\n\n安全源码\nHTML/SVG 只显示源码，不运行脚本，不加载外部资源。\n\n办公文档\n" + ViewerExtensions.officeDescription() + "\n\n暂不提供\nOffice 新建/完整排版编辑、RAR/7z、加密 PDF、非 UTF 编码自动转换。")
+                .setMessage("可阅读\nTXT、日志、CSV/TSV、JSON、XML、YAML、常见代码；UTF-8 或带 BOM 的 UTF-16。大文本流式分页。\n\n可新建与编辑\nTXT、CSV、JSON、XML、MD；文本编辑最多 1 MiB / 20 万字符，保存为 UTF-8。CSV 为文本编辑，不提供电子表格计算；JSON/XML 不执行内容。\n\nMarkdown\n源码阅读始终可用；文档数据包可用时支持原有排版编辑及工作区。\n\n图片 / PDF\n系统支持的图片格式、静态帧、EXIF 方向；PDF 按页显示。Android 15 及以上可复制有文字层的当前页，或另存文字副本。最大 128 MiB，图片缩采样。\n\n压缩包\nZIP/JAR/APK 与标准 USTAR TAR/TAR.GZ 目录，不解压；最多 2000 条，展开声明 512 MiB，压缩比 100:1。\n\n安全源码\nHTML/SVG 只显示源码，不运行脚本，不加载外部资源。\n\n办公文档\n" + ViewerExtensions.officeDescription() + "\n复制或编辑提取的文字，每次最多 20 万字符。另存 TXT 或 Markdown 副本，原文件保持不变。\n\n暂不提供\nOffice 新建/完整排版编辑、RAR/7z、加密 PDF、非 UTF 编码自动转换。")
                 .setPositiveButton("知道了", null).show();
     }
 

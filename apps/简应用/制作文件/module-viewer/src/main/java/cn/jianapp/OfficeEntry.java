@@ -25,6 +25,6 @@ public final class OfficeEntry implements ViewerExtensions.Handler {
     }
 
     @Override public String description() {
-        return "DOCX / XLSX / PPTX / ODT / ODS / ODP：分内容页、工作表或幻灯片的只读文字预览，不还原原始排版。DOC / XLS / PPT / RTF 请转为 PDF 或使用其他应用。";
+        return "DOCX / XLSX / PPTX / ODT / ODS / ODP：可复制当前部分或全部文字，另存为 TXT 或 Markdown 副本，原排版不保留。DOC / XLS / PPT / RTF 请转为 PDF 或使用其他应用。";
     }
 }

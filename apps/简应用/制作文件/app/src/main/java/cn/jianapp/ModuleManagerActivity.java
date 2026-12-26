@@ -26,6 +26,8 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.divider.MaterialDivider;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class ModuleManagerActivity extends Activity implements ModuleBatchSession.Listener {
     private static final int PICK = 501, PICK_FOLDER = 502;
@@ -34,6 +36,12 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
     private LinearLayout list, batch;
     private TextView state, importButton, folderButton, cancelButton, restartButton;
     private TextView installButton, recommendedButton, clearSelectionButton, retryButton, clearButton;
+    private TextView updateCheckButton;
+    private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
+    private boolean checkingUpdates, updatePromptShowing;
+    private final android.os.Handler updateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static final long MODULE_UPDATE_INTERVAL = 6L * 60 * 60 * 1000;
+    private static long nextModuleCheck;
     private Context materialContext, rowButtonContext, groupContext;
     private LinearProgressIndicator progress;
     private final Map<ModuleFolderScanner.Entry, CheckBox> choices = new LinkedHashMap<>();
@@ -59,6 +67,8 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         importButton = importAction("安装模块", R.drawable.ic_m3_archive, false, this::pick);
         ToolUi.add(this, page, folderButton, 0);
         ToolUi.add(this, page, importButton, 8);
+        updateCheckButton = ToolUi.button(this, "检查模块更新", () -> checkModuleUpdates(true));
+        ToolUi.add(this, page, updateCheckButton, 8);
         ToolUi.add(this, page, ToolUi.subtitle(this, ModuleFolderScanner.SCOPE), 8);
         state = ToolUi.status(this, session.message);
         ToolUi.add(this, page, state, 12);
@@ -152,7 +162,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         parent.addView(divider, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    @Override protected void onResume() { super.onResume(); refresh(true); }
+    @Override protected void onResume() { super.onResume(); refresh(true); checkModuleUpdates(false); }
     @Override protected void onSaveInstanceState(Bundle state) {
         personal.saveState(state);
         super.onSaveInstanceState(state);
@@ -490,6 +500,21 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         }
     }
 
+    private void checkModuleUpdates(boolean manual) {
+        if (isFinishing() || isDestroyed() || checkingUpdates) return; long now = android.os.SystemClock.elapsedRealtime(); if (!manual && now < nextModuleCheck) return;
+        nextModuleCheck = now + MODULE_UPDATE_INTERVAL; checkingUpdates = true; updateCheckButton.setEnabled(false); updateCheckButton.setText("正在检查模块更新…");
+        updateWorker.execute(() -> { List<ModuleUpdater.Available> found = java.util.Collections.emptyList(); String error = ""; try { found = ModuleUpdater.check(getApplicationContext()); } catch (Exception failure) { error = failure.getMessage() == null ? "检查模块更新失败" : failure.getMessage(); } List<ModuleUpdater.Available> result = found; String problem = error;
+            updateHandler.post(() -> { checkingUpdates = false; if (isFinishing() || isDestroyed()) return; updateCheckButton.setEnabled(!session.busy()); updateCheckButton.setText("检查模块更新"); if (!problem.isEmpty()) { if (manual) Toast.makeText(this, problem, Toast.LENGTH_LONG).show(); return; } if (result.isEmpty()) { if (manual) Toast.makeText(this, "已是最新版本", Toast.LENGTH_SHORT).show(); return; } showModuleUpdates(result); }); });
+    }
+    private void showModuleUpdates(List<ModuleUpdater.Available> updates) {
+        if (updatePromptShowing || isFinishing() || isDestroyed() || !hasWindowFocus()) return; updatePromptShowing = true; StringBuilder message = new StringBuilder(); for (ModuleUpdater.Available item : updates) message.append(item.release.title).append("  v").append(item.installed).append(" → v").append(item.release.version).append('\n');
+        if (updates.size() > 1) { String[] choices = new String[updates.size()]; for (int i = 0; i < choices.length; i++) { ModuleUpdater.Available item = updates.get(i); choices[i] = item.release.title + "  " + item.installed + " → " + item.release.version; } new AlertDialog.Builder(this).setTitle("选择要更新的模块").setItems(choices, (d, i) -> downloadModuleUpdate(updates.get(i))).setNegativeButton("稍后", null).setOnDismissListener(d -> updatePromptShowing = false).show(); return; } AlertDialog dialog = new AlertDialog.Builder(this).setTitle(updates.size() == 1 ? "发现模块更新" : "发现 " + updates.size() + " 个模块更新").setMessage(message.toString().trim()).setNegativeButton("稍后", null).setPositiveButton("更新", (d, w) -> downloadModuleUpdate(updates.get(0))).create(); dialog.setOnDismissListener(d -> updatePromptShowing = false); dialog.show();
+    }
+    private void downloadModuleUpdate(ModuleUpdater.Available item) {
+        if (session.busy()) return; updateCheckButton.setEnabled(false); updateCheckButton.setText("正在下载并验证…");
+        updateWorker.execute(() -> { ModuleUpdater.Downloaded downloaded = null; String error = ""; try { downloaded = ModuleUpdater.download(getApplicationContext(), item); } catch (Exception failure) { error = failure.getMessage() == null ? "下载或签名验证失败" : failure.getMessage(); } ModuleUpdater.Downloaded ready = downloaded; String problem = error; updateHandler.post(() -> { if (isFinishing() || isDestroyed()) { if (ready != null) ready.close(); return; } updateCheckButton.setEnabled(true); updateCheckButton.setText("检查模块更新"); if (ready == null) { ToolUi.error(this, problem); return; }
+            new AlertDialog.Builder(this).setTitle("安装 " + item.release.title + " v" + item.release.version + "？").setMessage("已核对下载摘要和官方模块签名。安装后可能需要重启简应用。").setNegativeButton("取消", (d, w) -> ready.close()).setPositiveButton("安装更新", (d, w) -> updateWorker.execute(() -> { String result; try { ModuleDataStore.installIfCurrent(getApplicationContext(), ready.pack, item.installed); result = "模块更新完成，请重启简应用使其生效。"; } catch (Exception failure) { result = failure.getMessage() == null ? "安装失败" : failure.getMessage(); } finally { ready.close(); } String done = result; updateHandler.post(() -> { if (!isFinishing() && !isDestroyed()) { refresh(true); Toast.makeText(this, done, Toast.LENGTH_LONG).show(); } }); })).setOnCancelListener(d -> ready.close()).show(); }); });
+    }
     private void addPersonal(PersonalModuleRows.Row item) {
         if (list.getChildCount() > 0) addDivider(list);
         LinearLayout row = new LinearLayout(this);
@@ -564,6 +589,12 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         personal.close();
         if (pendingDialog != null) pendingDialog.dismiss();
         if (!isChangingConfigurations()) session.dispose();
+        updateWorker.shutdownNow();
+        updateHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 }
+
+
+
+

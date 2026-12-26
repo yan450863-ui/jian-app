@@ -114,6 +114,23 @@ function command(kind:string,arg=''){
  }catch{window.Jian?.info('请先点选正文或文字，再使用此操作');}
 }
 function lock(value:boolean){locked=value;host.inert=value;source.disabled=value;if(value){rememberSelection();editor?.blur();source.blur();}}
+function copySelection(){
+ if(locked||loading)return;
+ try{
+  if(sourceMode){const value=source.value.slice(source.selectionStart,source.selectionEnd);if(!value)window.Jian?.info('请先选中要复制的文字');else window.Jian?.copy(token,value);return;}
+  rememberSelection();const selection=document.getSelection();const value=selection?.toString()??'';
+  if(!value)window.Jian?.info('请先选中要复制的文字');else window.Jian?.copy(token,value);
+ }catch{window.Jian?.info('复制失败，请重新选择文字');}
+}
+function pasteSelection(){
+ if(!editor||locked||loading)return;
+ try{
+  const value=window.Jian?.clipboard(token);if(!value)return;
+  if(value.length>200000||text().length+value.length>200000){window.Jian?.info('粘贴后会超过 20 万字符上限');return;}
+  if(sourceMode){const start=source.selectionStart,end=source.selectionEnd;sourceEdit({text:source.value.slice(0,start)+value+source.value.slice(end),start:start+value.length,end:start+value.length});source.focus();return;}
+  restoreSelection();editor.paste(value);rememberSelection();changed();
+ }catch{window.Jian?.info('无法粘贴到当前位置，请先点选正文文字');}
+}
 function snapshot(request:number){const state=viewState();saveSession();const value=text();if(window.Jian?.capture)window.Jian.capture(token,request,value,JSON.stringify(state));else window.Jian?.snapshot(token,request,value);}
 function jump(line:number){if(sourceMode){const at=source.value.split('\n').slice(0,line).join('\n').length+(line>0?1:0);source.setSelectionRange(at,at);sourceSelection={start:at,end:at};const rowHeight=parseFloat(getComputedStyle(source).lineHeight)||28;source.scrollTop=Math.max(0,line*rowHeight-32);}else editor?.setCursorByOffset({anchor:{line,ch:0},focus:{line,ch:0}});}
 function jumpHeading(slug:string,ordinal=-1,title=''){
@@ -135,5 +152,5 @@ source.addEventListener('input',()=>{pushSourceUndo();sourcePrevious={text:sourc
 source.addEventListener('select',rememberSelection);source.addEventListener('keyup',rememberSelection);
 document.addEventListener('selectionchange',()=>{if(!loading){rememberSelection();scheduleState();}});
 document.addEventListener('click',event=>{if((event.target as Element)?.closest?.('a'))event.preventDefault();},true);
-window.jian={boot,command,lock,outline,jump,jumpHeading,rememberSelection,getMarkdown:text,snapshot,viewState,search:runSearch,reportState,forgetSession:(id:string)=>sessions.delete(id)};
+window.jian={boot,command,lock,outline,jump,jumpHeading,rememberSelection,copySelection,pasteSelection,getMarkdown:text,snapshot,viewState,search:runSearch,reportState,forgetSession:(id:string)=>sessions.delete(id)};
 window.Jian?.ready();

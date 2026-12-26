@@ -1,12 +1,12 @@
 {
+  "versionCode": 49,
+  "patches": [],
+  "versionName": "1.9.2",
+  "notes": "Office 可复制文字或创建 Markdown、TXT 副本。Android 15 及以上支持提取 PDF 当前页文字。模块管理器可检查已安装的官方模块更新。",
   "schema": 1,
-  "versionCode": 48,
-  "versionName": "1.9.1",
-  "tag": "app-v1.9.1",
-  "notes": "文档助手现在会自动发现下载和文档目录中的本地文件，支持格式筛选、搜索、分页和最近打开记录。Android 11 及以上可授权查找公开文档，沿用 SugarDot 2.7 固定签名。",
+  "tag": "app-v1.9.2",
   "apk": {
-    "size": 14338843,
-    "sha256": "f83d774b63e10e39d4d1c9ca512ca73d46e0afe23fade563ec56264e5de2e500"
-  },
-  "patches": []
+    "sha256": "95d318d753aee3bb8cfc43a811f04fc4e9a73ae2d4e7751df358c700b76a18c3",
+    "size": 14350591
+  }
 }

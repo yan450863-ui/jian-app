@@ -129,6 +129,7 @@ final class ViewerSession implements Closeable {
         OfficePreview.Section section = office.sections.get(position);
         State result = state(section.text, null, section.label + " · " + (position + 1) + " / " + office.sections.size() + "\n" + office.notice,
                 position > 0, position + 1 < office.sections.size());
+        result.office = office;
         result.sections = new String[office.sections.size()];
         for (int i = 0; i < result.sections.length; i++) result.sections[i] = office.sections.get(i).label;
         result.sectionIndex = position;
@@ -198,9 +199,37 @@ final class ViewerSession implements Closeable {
                 bitmap.eraseColor(Color.WHITE);
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                 checkCancelled();
-                return state(null, bitmap, "第 " + (position + 1) + " / " + pdf.getPageCount() + " 页 · 系统 PDF 渲染", position > 0, position + 1 < pdf.getPageCount());
+                String note = "第 " + (position + 1) + " / " + pdf.getPageCount() + " 页";
+                String pageText = null;
+                if (android.os.Build.VERSION.SDK_INT >= 35) {
+                    try {
+                        pageText = extractPageText(page);
+                        if (pageText == null) note += " · 本页文字超过 20 万字符";
+                        else if (pageText.isEmpty()) note += " · 本页没有可提取文字";
+                        else note += " · 可提取本页文字，顺序可能与排版不同";
+                    } catch (RuntimeException unsupported) { note += " · 无法提取本页文字"; }
+                } else note += " · 提取文字需要 Android 15 或更高版本";
+                checkCancelled();
+                State result = state(null, bitmap, note, position > 0, position + 1 < pdf.getPageCount());
+                result.sectionIndex = position;
+                result.pageText = pageText;
+                return result;
             } catch (IOException | RuntimeException | OutOfMemoryError e) { bitmap.recycle(); throw e; }
         }
+    }
+
+    @android.annotation.TargetApi(35)
+    private String extractPageText(PdfRenderer.Page page) throws IOException {
+        StringBuilder out = new StringBuilder();
+        for (android.graphics.pdf.content.PdfPageTextContent item : page.getTextContents()) {
+            checkCancelled();
+            String value = item.getText();
+            if (value.isEmpty()) continue;
+            if (out.length() > 0) out.append('\n');
+            if (value.length() > TextDraftStore.MAX_CONTENT_CHARS - out.length()) return null;
+            out.append(value);
+        }
+        return out.toString().trim();
     }
 
     private State archiveState() {
@@ -314,6 +343,8 @@ final class ViewerSession implements Closeable {
         final String name, mime, metadata, text, note;
         final Bitmap bitmap;
         final boolean previous, next, restart;
+        OfficePreview.Document office;
+        String pageText;
         String[] sections;
         int sectionIndex;
         State(String name, String mime, String metadata, String text, Bitmap bitmap, String note, boolean previous, boolean next, boolean restart) {

@@ -344,7 +344,13 @@ public final class MarkdownActivity extends Activity {
   @JavascriptInterface public void ready(){runOnUiThread(()->{if(session.owns(MarkdownActivity.this)&&!isDestroyed()){webLoaded=true;boot();}});}
   @JavascriptInterface public void loaded(String t){runOnUiThread(()->{if(session.owns(MarkdownActivity.this)&&!isDestroyed()&&token.equals(t)){ready=true;if(busy)js("window.jian.lock&&window.jian.lock(true)");refresh();setStatus();if(outlineOpen)requestOutline();onSessionUpdated();drainIncoming();}});}
   @JavascriptInterface public void failed(String message){runOnUiThread(()->{if(session.owns(MarkdownActivity.this)&&!isDestroyed())showStatus(message,StatusTone.ERROR);});}
-  @JavascriptInterface public String clipboard(String t){return "";}
+  @JavascriptInterface public String clipboard(String t){
+  if(!session.owns(MarkdownActivity.this)||isDestroyed())return "";
+  ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard==null||!clipboard.hasPrimaryClip())return "";
+  android.content.ClipData data=clipboard.getPrimaryClip();if(data==null||data.getItemCount()==0)return "";
+  CharSequence value=data.getItemAt(0).coerceToText(MarkdownActivity.this);if(value==null||value.length()>TextFiles.MAX_CHARS)return "";return value.toString();
+ }
+  @JavascriptInterface public void copy(String t,String text){runOnUiThread(()->{if(!session.owns(MarkdownActivity.this)||isDestroyed()||text==null||text.isEmpty()||text.length()>TextFiles.MAX_CHARS)return;ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Markdown 选区",text));if(android.os.Build.VERSION.SDK_INT<33)Toast.makeText(MarkdownActivity.this,"已复制选中文字",Toast.LENGTH_SHORT).show();}});}
   @JavascriptInterface public void info(String message){runOnUiThread(()->{if(session.owns(MarkdownActivity.this)&&!isDestroyed())Toast.makeText(MarkdownActivity.this,message,Toast.LENGTH_SHORT).show();});}
   @JavascriptInterface public void changed(String t,String text,int value){runOnUiThread(()->{if(text.length()>TextFiles.MAX_CHARS||session.acceptEditorChange(current.id,t,text,value)==null)return;if(!session.owns(MarkdownActivity.this)||isDestroyed())return;revision=value;if(!markdown.equals(text)){markdown=text;dirty=true;syncCurrent();refresh();setStatus();handler.removeCallbacks(persist);handler.postDelayed(persist,600);if(sourceMode&&outlineOpen){handler.removeCallbacks(refreshSourceOutline);handler.postDelayed(refreshSourceOutline,500);}}});}
   @JavascriptInterface public void snapshot(String t,int id,String text){runOnUiThread(()->{if(text.length()>TextFiles.MAX_CHARS){if(session.owns(MarkdownActivity.this)&&!isDestroyed()){abortSave();ToolUi.error(MarkdownActivity.this,"文档超过 20 万字符，请先缩短内容。");}return;}if(session.acceptEditorText(current.id,t,text)==null)return;if(!session.owns(MarkdownActivity.this)||isDestroyed())return;Consumer<String> callback=snapshots.remove(id);if(callback==null)return;if(!markdown.equals(text)){markdown=text;dirty=true;syncCurrent();refresh();}persistWorkspace();callback.accept(text);});}
@@ -419,13 +425,15 @@ public final class MarkdownActivity extends Activity {
  private void command(String kind,String arg){if(ready&&!busy)js("window.jian.command("+JSONObject.quote(kind)+","+JSONObject.quote(arg)+")");}
  private void chooseHeading(){js("window.jian.rememberSelection&&window.jian.rememberSelection()");new AlertDialog.Builder(this).setTitle("段落样式").setSingleChoiceItems(new String[]{"正文","标题 1","标题 2","标题 3","标题 4","标题 5","标题 6"},headingLevel,(d,n)->{command("paragraph",n==0?"paragraph":"heading "+n);closeToolPanel();d.dismiss();}).setNegativeButton("取消",null).show();}
  private void toggleSource(){if(!ready||busy)return;sourceMode=!sourceMode;command("source","");renderRibbon();setStatus();if(outlineOpen)requestOutline();}
- private void copyAll(){snapshot(s->{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Markdown",s));Toast.makeText(this,"已复制",Toast.LENGTH_SHORT).show();});}
+ private void copyAll(){snapshot(s->{ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Markdown",s));Toast.makeText(this,"已复制全文",Toast.LENGTH_SHORT).show();}});}
+ private void copySelection(){js("window.jian.copySelection&&window.jian.copySelection()");}
+ private void pasteSelection(){if(!ready||busy)return;ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard==null||!clipboard.hasPrimaryClip()){Toast.makeText(this,"剪贴板为空",Toast.LENGTH_SHORT).show();return;}js("window.jian.pasteSelection&&window.jian.pasteSelection()");}
  private void menu(){
   if(busy)return;
   js("window.jian.rememberSelection&&window.jian.rememberSelection()");
   PopupMenu popup=new PopupMenu(this,moreAction,Gravity.END);
   menuAction(popup,"打开文档",this::pick);menuAction(popup,"另存为",()->beginSave(true,false,false));
-  if(!sourceMode){menuAction(popup,"查找文字",this::find);menuAction(popup,"复制全文",this::copyAll);menuAction(popup,"编辑 Markdown 原文",this::toggleSource);}
+  if(!sourceMode){menuAction(popup,"复制所选文字",this::copySelection);menuAction(popup,"粘贴文字",this::pasteSelection);menuAction(popup,"查找文字",this::find);menuAction(popup,"复制全文",this::copyAll);menuAction(popup,"编辑 Markdown 原文",this::toggleSource);}
   if(EcosystemModelClient.isAvailable(this))menuAction(popup,"将选中文字发送给 SugarDot",this::sendSelectedTextToDot);
   menuAction(popup,"导出 PDF",this::print);menuAction(popup,"使用帮助",()->HelpActivity.open(this));
   popup.show();
@@ -767,5 +775,6 @@ public final class MarkdownActivity extends Activity {
   super.onDestroy();
  }
 }
+
 
 
