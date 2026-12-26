@@ -1,12 +1,12 @@
 {
-  "versionCode": 49,
-  "patches": [],
-  "versionName": "1.9.2",
-  "notes": "Office 可复制文字或创建 Markdown、TXT 副本。Android 15 及以上支持提取 PDF 当前页文字。模块管理器可检查已安装的官方模块更新。",
   "schema": 1,
-  "tag": "app-v1.9.2",
+  "versionName": "1.9.3",
+  "versionCode": 50,
+  "tag": "app-v1.9.3",
+  "notes": "个人模块支持订阅作者更新，首次安装可核对作者地址和公钥指纹。打开首页或模块管理器时检查新版本，下载和安装分别确认。",
   "apk": {
-    "sha256": "95d318d753aee3bb8cfc43a811f04fc4e9a73ae2d4e7751df358c700b76a18c3",
-    "size": 14350591
-  }
+    "size": 14356215,
+    "sha256": "e83e4a7be09cb7fbf70c8a53243b1f16c1ca2bf1c2b71bd6abcff7bbccc2cda6"
+  },
+  "patches": []
 }

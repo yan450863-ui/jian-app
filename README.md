@@ -4,7 +4,7 @@
 
 Jian App is an Android toolbox for downloading files, organizing them in two stacked panes, reading documents, and unpacking archives. Add tools as you need them by importing ZIP modules.
 
-[下载安装包 / Get the APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.2/jian-app-1.9.2.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.2) · [选装模块 / Browse modules](#单独下载模块--individual-modules) · [SugarDot](https://github.com/yan450863-ui/SugarDot) · [简浏览器 / Jian Browser](https://github.com/yan450863-ui/jian-browser)
+[下载安装包 / Get the APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.3/jian-app-1.9.3.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.3) · [选装模块 / Browse modules](#单独下载模块--individual-modules) · [SugarDot](https://github.com/yan450863-ui/SugarDot) · [简浏览器 / Jian Browser](https://github.com/yan450863-ui/jian-browser)
 
 ## 简浏览器 / Jian Browser
 
@@ -17,8 +17,8 @@ Jian App is an Android toolbox for downloading files, organizing them in two sta
 | 下载资料 · Download | 整理文件 · Organize | 编辑路线 · Edit |
 | --- | --- | --- |
 | [![下载器中已完成的路线、清单和站点表](docs/images/jian-app/downloads.png)](docs/images/jian-app/downloads.png) | [![上窗打开周末出行，下窗打开路线收藏](docs/images/jian-app/files.png)](docs/images/jian-app/files.png) | [![Markdown 编辑器中的沿河散步路线和出门清单](docs/images/jian-app/editor.png)](docs/images/jian-app/editor.png) |
-| 把链接粘贴到下载器，在「已完成」里找到路线、随身清单和站点表。 | 上窗打开「周末出行」，下窗打开「路线收藏」，把想再走的路线复制到下窗。 | 导入[文档编辑模块](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-documents-0.4.2.zip)，从文档助手打开路线，点「编辑 Markdown」补充沿途站点。 |
-| Paste each link into the downloader. Find the route, packing list, and table of stops under **Completed**. | Open the trip folder above your collection of saved walks. Copy a favorite route to the lower pane. | Import the [Document Editor](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/module-documents-0.4.2.zip), open the route in Document Assistant, and tap **Edit Markdown** to add a stop. |
+| 把链接粘贴到下载器，在「已完成」里找到路线、随身清单和站点表。 | 上窗打开「周末出行」，下窗打开「路线收藏」，把想再走的路线复制到下窗。 | 导入[文档编辑模块](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.2/jian-app-documents-0.5.0.zip)，从文档助手打开路线，点「编辑 Markdown」补充沿途站点。 |
+| Paste each link into the downloader. Find the route, packing list, and table of stops under **Completed**. | Open the trip folder above your collection of saved walks. Copy a favorite route to the lower pane. | Import the [Document Editor](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.2/jian-app-documents-0.5.0.zip), open the route in Document Assistant, and tap **Edit Markdown** to add a stop. |
 
 截图来自简应用 1.7.6 正式版，使用 Android 15 模拟器和虚构行程。点图可放大。
 
@@ -28,7 +28,7 @@ Captured in Jian App 1.7.6 on an Android 15 emulator with a fictional itinerary.
 
 | 项目 / Item | 下载 / Download |
 | --- | --- |
-| 简应用 1.9.2 / Jian App 1.9.2 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.2/jian-app-1.9.2.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.2) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.2/SHA256.txt) |
+| 简应用 1.9.3 / Jian App 1.9.3 | [完整 APK / Full APK](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.3/jian-app-1.9.3.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.3) · [SHA-256](https://github.com/yan450863-ui/jian-app/releases/download/app-v1.9.3/SHA256.txt) |
 | 全部 7 个模块 / All 7 modules | [模块整包 / Module bundle ZIP](https://github.com/yan450863-ui/jian-app/releases/download/v1.5/jian-modules-1.5.zip) |
 | 简浏览器 2.46 / Jian Browser 2.46 | [ARM64 手机 / Phone APK](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.46/jian-browser-2.46-arm64.apk) · [发布说明 / Release notes](https://github.com/yan450863-ui/jian-browser/releases/tag/browser-v2.46) · [SHA-256](https://github.com/yan450863-ui/jian-browser/releases/download/browser-v2.46/SHA256-2.46.txt) |
 
@@ -46,12 +46,12 @@ Captured in Jian App 1.7.6 on an Android 15 emulator with a fictional itinerary.
 
 ## 安装和更新 / Install and update
 
-1. 1.9.2 使用 SugarDot 2.7.0 的发行证书。已装同证书的简应用可直接覆盖，首页会自动检查应用更新 并提示新版，也可在「设置 → 应用更新」手动检查或打开 GitHub。原公开签名版和使用旧生态证书的联通包均不能直接覆盖，首次迁移前请导出能备份的文件和设置。见 [1.9.2 发布说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.2)。
-2. 打开「模块管理器 → 导入 ZIP」。单模块和模块整包均可直接选择，不用解压。导入整包后按需勾选模块，已经安装的同版模块不必重导。
+1. 1.9.3 使用 SugarDot 2.7.0 的发行证书。已装同证书的简应用可直接覆盖，首页会自动检查应用更新并提示新版，也可在「设置 → 应用更新」手动检查或打开 GitHub。原公开签名版和使用旧生态证书的联通包均不能直接覆盖，首次迁移前请导出能备份的文件和设置。见 [1.9.3 发布说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.3)。
+2. 打开「模块管理器 → 安装模块」。单模块和模块整包均可直接选择，不用解压。导入整包后按需勾选模块，已经安装的同版模块不必重导。
 3. 简浏览器需要时单独安装。网盘登录、提取码和权限由各平台网页处理；只允许官方客户端下载的分享暂不能交接。
 
-1. Jian App 1.9.2 uses the SugarDot 2.7.0 release certificate. Install it over an existing build with that certificate. The home screen checks for updates and prompts for new releases. Use **Settings → App updates** to check manually or open GitHub. Earlier public builds and integration builds signed with the previous ecosystem key cannot be upgraded in place. Export what you can before migrating. See the [1.9.2 release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.2).
-2. Go to **Module Manager (模块管理器) → Import ZIP (导入 ZIP)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
+1. Jian App 1.9.3 uses the SugarDot 2.7.0 release certificate. Install it over an existing build with that certificate. The home screen checks for updates and prompts for new releases. Use **Settings → App updates** to check manually or open GitHub. Earlier public builds and integration builds signed with the previous ecosystem key cannot be upgraded in place. Export what you can before migrating. See the [1.9.3 release notes](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.9.3).
+2. Go to **Module Manager (模块管理器) → Install module (安装模块)**. Select an individual module or the bundle without extracting it. With the bundle, select the modules you need. You can skip modules already installed at the same version.
 3. Install Jian Browser separately if needed. Cloud services handle sign-in, access codes, and permissions on their own pages. Downloads available only through a provider's official app cannot be handed off.
 
 简浏览器 2.42 沿用 SugarDot 2.7.0 的发行证书，可从同签名 2.19 至 2.41 覆盖升级。普通浏览时每天自动检查应用更新，发现新版弹窗提示；也可在「设置 → 关于」手动检查或打开 GitHub 更新页。2.18 历史公开版和旧证书联调包不能原位升级；首次切换前请保留旧安装、备份能导出的数据。[简浏览器 2.18 历史发行](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18)
@@ -69,15 +69,21 @@ Jian Browser 2.42 uses the SugarDot 2.7.0 release certificate and can upgrade sa
 
 The current Jian App release uses the SugarDot 2.7.0 release certificate. The previous separately signed build remains in the [release archive](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3). Direct background downloads and document handoffs require compatible builds, the shared certificate, and the applicable user authorization.
 
-## 简应用 1.9.2 / Jian App 1.9.2
+## 简应用 1.9.3 / Jian App 1.9.3
 
-先升级主应用再导入文档编辑 0.5.0。Office 和带文字层的 PDF（Android 15+）支持提取文字、编辑副本。模块管理器可检查已安装的官方签名模块更新，个人分享插件暂未接入。
+个人模块支持订阅作者更新。通过「模块管理器 → 安装模块」导入带作者签名和更新地址的 `.jianapp`。首次安装请向作者核对公钥指纹。打开标有「可订阅」的模块菜单，选择「订阅作者更新」。订阅后，首页或模块管理器会定期向作者服务器检查新版。下载和安装分别确认，可在「管理作者订阅」取消。
+
+Signed personal modules can offer updates. Verify the author's key fingerprint independently before installing a `.jianapp` file. Choose **Subscribe to author updates** from the module menu to enable periodic checks. Checks contact the author's server. Downloads and installation require separate confirmation. You can unsubscribe at any time.
+
+[作者打包工具和示例 / Author tools and example](apps/简应用/制作文件/tools/author-updates/README.md) · [1.9.3 发布说明 / Release notes](RELEASE_NOTES_APP_1.9.3.md)
+
+已安装的文档编辑 0.5.0 无需重新导入。Office 和带文字层的 PDF（Android 15+）支持提取文字、编辑副本。官方模块可在模块管理器中检查更新。
 
 - **文档助手文件入口**：近期文件会自动发现下载和文档目录中的本地文档，支持 PDF、Word、表格、PPT 和文本筛选，也支持文件名搜索和分页加载。
 - **最近打开**：打开过的文件单独记录，返回文档助手即可再次访问。
 - **Android 存储授权**：Android 11 及以上可进入系统设置授权查找下载和文档，也可只选择一个文件夹。
 
-**Document Assistant file entry:** recent files discover local documents in Downloads and Documents, with PDF, Word, spreadsheet, presentation, and text filters, filename search, and paging. **Recent opens** keeps opened files in a separate list. **Android storage access** can use the system all-files setting or a single selected folder. [版本说明 / Release notes](RELEASE_NOTES_APP_1.9.2.md)
+**Document Assistant file entry:** recent files discover local documents in Downloads and Documents, with PDF, Word, spreadsheet, presentation, and text filters, filename search, and paging. **Recent opens** keeps opened files in a separate list. **Android storage access** can use the system all-files setting or a single selected folder. [文档与模块更新 / Document and module updates](RELEASE_NOTES_APP_1.9.2.md)
 
 ## 简应用 1.8.0 / Jian App 1.8.0
 

@@ -1,2 +1,1 @@
-95d318d753aee3bb8cfc43a811f04fc4e9a73ae2d4e7751df358c700b76a18c3  jian-app-1.9.2.apk
-5168739d51ee5feefe470b68948d74548384bd1a048c1df8f290635b1507a02c  jian-app-documents-0.5.0.zip
+e83e4a7be09cb7fbf70c8a53243b1f16c1ca2bf1c2b71bd6abcff7bbccc2cda6  jian-app-1.9.3.apk
