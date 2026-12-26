@@ -71,6 +71,7 @@ public final class ModuleFolderScanner {
         final String digest;
         final MiniStore.Record reviewed;
         final boolean storage;
+        final AuthorSource author;
         final boolean incompatible;
         String installedVersion = "";
         boolean recommended, selected;
@@ -81,10 +82,11 @@ public final class ModuleFolderScanner {
             this.source = source; this.id = id; this.version = version;
             this.title = id.isEmpty() ? "未识别模块" : ModuleRegistry.title(id);
             this.pack = pack; this.incompatible = incompatible; this.problem = problem;
-            local = null; digest = ""; reviewed = null; storage = false;
+            local = null; digest = ""; reviewed = null; storage = false; author = null;
         }
         Entry(String source, File local, MiniPackage program, MiniStore.Record current) {
             this.source = source; this.local = local; this.digest = program.hash; this.reviewed = current;
+            this.author = AuthorSource.declared(program.info);
             this.id = program.info.id; this.version = Integer.toString(program.info.version);
             this.title = program.info.name; this.storage = program.info.capabilities.contains("storage");
             pack = null; incompatible = false;

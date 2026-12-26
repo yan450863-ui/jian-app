@@ -98,6 +98,7 @@ final class MiniStore {
             if (old == null) return null;
             if (!"share".equals(old.source))
                 throw new MiniPackage.Failure("source_conflict", "此标识已用于 SugarDot 小应用，请从原来源更新。");
+            AuthorSource.requireContinuity(old, staged);
             if (old.hash.equals(staged.hash)) { verify(old); return old; }
             if (staged.info.version <= old.version) throw new Conflict("请导入更高版本，或从小应用详情恢复上一版。");
             if (old.info.dataVersion != staged.info.dataVersion)
@@ -196,6 +197,8 @@ final class MiniStore {
             Entry restored = new Entry(entry.previous, entry.current, entry.legacyStorage, entry.shareSpace);
             all.put(id, restored);
             write(all);
+            if (!Objects.equals(AuthorSource.from(entry.current), AuthorSource.from(restored.current)))
+                AuthorSource.forget(context, id);
             return restored.current;
         }
     }
@@ -212,6 +215,7 @@ final class MiniStore {
                     .putString(entry.current.hash, entry.shareSpace).commit()) throw new IOException("无法保留本地数据标识");
             all.remove(id);
             write(all);
+            AuthorSource.forget(context, id);
             entry.current.file.delete();
             if (entry.previous != null) entry.previous.file.delete();
         }

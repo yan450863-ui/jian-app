@@ -208,7 +208,7 @@ final class AppUpdater {
         return open(address, false);
     }
 
-    private static HttpURLConnection open(String address, boolean feed) throws IOException {
+    static HttpURLConnection open(String address, boolean feed) throws IOException {
         URL url = new URL(address);
         for (int i = 0; i < 6; i++) {
             ApkDelta.checkInterrupted();

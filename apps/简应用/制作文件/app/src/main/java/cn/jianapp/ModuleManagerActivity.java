@@ -38,10 +38,14 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
     private TextView installButton, recommendedButton, clearSelectionButton, retryButton, clearButton;
     private TextView updateCheckButton;
     private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
-    private boolean checkingUpdates, updatePromptShowing;
+    private boolean checkingUpdates, updating;
+    private boolean openUpdates;
+    private long displayedRevision = -1;
+    private AlertDialog updateDialog;
+    private ModuleUpdates.Pending staged;
+    private List<ModuleUpdates.Offer> available = List.of();
     private final android.os.Handler updateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-    private static final long MODULE_UPDATE_INTERVAL = 6L * 60 * 60 * 1000;
-    private static long nextModuleCheck;
+
     private Context materialContext, rowButtonContext, groupContext;
     private LinearProgressIndicator progress;
     private final Map<ModuleFolderScanner.Entry, CheckBox> choices = new LinkedHashMap<>();
@@ -53,6 +57,7 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
 
     @Override public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
+        openUpdates = savedState == null && getIntent().getBooleanExtra("showModuleUpdates", false);
         Object retained = getLastNonConfigurationInstance();
         session = retained instanceof ModuleBatchSession ? (ModuleBatchSession) retained : new ModuleBatchSession(this);
         session.attach(this);
@@ -173,7 +178,8 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
     private void refresh(boolean returning) {
         if (isDestroyed()) return;
         boolean busy = session.busy();
-        folderButton.setEnabled(!busy); importButton.setEnabled(!busy);
+        folderButton.setEnabled(!busy && !updating); importButton.setEnabled(!busy && !updating);
+        updateCheckButton.setEnabled(!busy && !checkingUpdates && !updating);
         state.setVisibility(busy || session.revision != 0 ? View.VISIBLE : View.GONE);
         updateStatus();
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
@@ -422,7 +428,12 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
             }
             if (entry.local != null) {
                 text.append("\n个人模块 · 离线运行").append(entry.storage ? " · 本地存储" : "");
-                text.append("\n无法验证作者，请只安装信任的程序。");
+                if (entry.author == null) text.append("\n没有作者签名，请只安装信任的程序。");
+                else {
+                    text.append("\n签名校验通过 · ").append(entry.author.host())
+                            .append("\n公钥 SHA-256\n").append(entry.author.fingerprint())
+                            .append("\n首次使用请向作者核对指纹。安装后可在模块菜单订阅更新。");
+                }
                 if (entry.reviewed != null) text.append("\n将替换“").append(entry.reviewed.info.name)
                         .append("”，新程序可读取其本地数据。");
                 text.append("\n文件摘要 ").append(entry.digest, 0, 16).append("…");
@@ -441,6 +452,8 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
     private void render() {
         if (list == null) return;
         list.removeAllViews();
+        if (displayedRevision != -1 && displayedRevision != ModuleUpdates.revision() && !updating)
+            checkModuleUpdates(false);
         if (!personal.warning().isEmpty()) {
             ToolUi.add(this, list, ToolUi.status(this, personal.warning()), 8);
             ToolUi.add(this, list, ToolUi.button(this, "重新读取", personal::reload), 8);
@@ -500,20 +513,158 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         }
     }
 
+    private boolean alive() { return !isFinishing() && !isDestroyed(); }
+
+    private void subscription(PersonalModuleRows.Row item) {
+        if (updating || session.busy()) return;
+        AuthorSource author = item.author();
+        boolean enable = !item.subscribed();
+        updateDialog = new AlertDialog.Builder(this)
+                .setTitle(enable ? "订阅“" + item.name() + "”更新？" : "管理“" + item.name() + "”订阅")
+                .setMessage("作者发布地址\n" + author.feed() + "\n\n公钥指纹（SHA-256）\n" + author.fingerprint()
+                        + "\n\n请向作者核对指纹。订阅后，打开首页或模块管理器时会定期访问此地址。作者服务器可见网络请求。下载和安装均需你确认。")
+                .setNegativeButton("返回", null)
+                .setPositiveButton(enable ? "订阅并检查" : "取消订阅", (dialog, which) -> {
+                    busy("正在保存订阅…");
+                    updateWorker.execute(() -> {
+                        try {
+                            author.subscribe(getApplicationContext(), item.id(), item.hash(), enable);
+                            ModuleUpdates.invalidate();
+                            updateHandler.post(() -> {
+                                if (!alive()) return;
+                                idle();
+                                personal.reload();
+                                available = List.of();
+                                if (enable) checkModuleUpdates(true);
+                                else {
+                                    Toast.makeText(this, "已取消订阅", Toast.LENGTH_SHORT).show();
+                                    checkModuleUpdates(false);
+                                }
+                            });
+                        } catch (Exception failure) { error(failure, "无法核对作者签名。"); }
+                    });
+                }).show();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused || session == null || updating || checkingUpdates || session.busy()) return;
+        if (displayedRevision != ModuleUpdates.revision()) checkModuleUpdates(false);
+        else if (openUpdates && !available.isEmpty()) {
+            openUpdates = false;
+            updateCheckButton.performClick();
+        }
+    }
+
     private void checkModuleUpdates(boolean manual) {
-        if (isFinishing() || isDestroyed() || checkingUpdates) return; long now = android.os.SystemClock.elapsedRealtime(); if (!manual && now < nextModuleCheck) return;
-        nextModuleCheck = now + MODULE_UPDATE_INTERVAL; checkingUpdates = true; updateCheckButton.setEnabled(false); updateCheckButton.setText("正在检查模块更新…");
-        updateWorker.execute(() -> { List<ModuleUpdater.Available> found = java.util.Collections.emptyList(); String error = ""; try { found = ModuleUpdater.check(getApplicationContext()); } catch (Exception failure) { error = failure.getMessage() == null ? "检查模块更新失败" : failure.getMessage(); } List<ModuleUpdater.Available> result = found; String problem = error;
-            updateHandler.post(() -> { checkingUpdates = false; if (isFinishing() || isDestroyed()) return; updateCheckButton.setEnabled(!session.busy()); updateCheckButton.setText("检查模块更新"); if (!problem.isEmpty()) { if (manual) Toast.makeText(this, problem, Toast.LENGTH_LONG).show(); return; } if (result.isEmpty()) { if (manual) Toast.makeText(this, "已是最新版本", Toast.LENGTH_SHORT).show(); return; } showModuleUpdates(result); }); });
+        if (!alive() || checkingUpdates || updating || session.busy()) return;
+        checkingUpdates = true;
+        updateCheckButton.setEnabled(false);
+        updateCheckButton.setText("正在检查模块更新…");
+        ModuleUpdates.request(this, manual, report -> {
+            if (!alive()) return;
+            checkingUpdates = false;
+            if (updating) return;
+            displayedRevision = ModuleUpdates.revision();
+            available = report.offers();
+            if (available.isEmpty()) openUpdates = false;
+            updateCheckButton.setEnabled(!session.busy());
+            updateCheckButton.setText(available.isEmpty() ? "检查模块更新" : available.size() + " 个模块可更新 · 查看");
+            updateCheckButton.setOnClickListener(v -> {
+                if (available.isEmpty() || displayedRevision != ModuleUpdates.revision()) checkModuleUpdates(true);
+                else showUpdates(report);
+            });
+            if (session.busy() || !hasWindowFocus()) return;
+            if (!available.isEmpty()) { openUpdates = false; showUpdates(report); }
+            else if (manual) Toast.makeText(this, report.summary(), Toast.LENGTH_LONG).show();
+        });
     }
-    private void showModuleUpdates(List<ModuleUpdater.Available> updates) {
-        if (updatePromptShowing || isFinishing() || isDestroyed() || !hasWindowFocus()) return; updatePromptShowing = true; StringBuilder message = new StringBuilder(); for (ModuleUpdater.Available item : updates) message.append(item.release.title).append("  v").append(item.installed).append(" → v").append(item.release.version).append('\n');
-        if (updates.size() > 1) { String[] choices = new String[updates.size()]; for (int i = 0; i < choices.length; i++) { ModuleUpdater.Available item = updates.get(i); choices[i] = item.release.title + "  " + item.installed + " → " + item.release.version; } new AlertDialog.Builder(this).setTitle("选择要更新的模块").setItems(choices, (d, i) -> downloadModuleUpdate(updates.get(i))).setNegativeButton("稍后", null).setOnDismissListener(d -> updatePromptShowing = false).show(); return; } AlertDialog dialog = new AlertDialog.Builder(this).setTitle(updates.size() == 1 ? "发现模块更新" : "发现 " + updates.size() + " 个模块更新").setMessage(message.toString().trim()).setNegativeButton("稍后", null).setPositiveButton("更新", (d, w) -> downloadModuleUpdate(updates.get(0))).create(); dialog.setOnDismissListener(d -> updatePromptShowing = false); dialog.show();
+
+    private void showUpdates(ModuleUpdates.Report report) {
+        if (!alive() || updating || session.busy() || updateDialog != null && updateDialog.isShowing()) return;
+        List<ModuleUpdates.Offer> offers = report.offers();
+        String[] labels = new String[offers.size()];
+        for (int i = 0; i < offers.size(); i++)
+            labels[i] = offers.get(i).title() + "\n" + offers.get(i).details();
+        if (!report.failed().isEmpty()) Toast.makeText(this, report.summary(), Toast.LENGTH_LONG).show();
+        updateDialog = new AlertDialog.Builder(this).setTitle("选择要下载的更新")
+                .setItems(labels, (d, i) -> download(offers.get(i)))
+                .setNeutralButton("重新检查", (d, w) -> checkModuleUpdates(true))
+                .setNegativeButton("稍后", null).show();
     }
-    private void downloadModuleUpdate(ModuleUpdater.Available item) {
-        if (session.busy()) return; updateCheckButton.setEnabled(false); updateCheckButton.setText("正在下载并验证…");
-        updateWorker.execute(() -> { ModuleUpdater.Downloaded downloaded = null; String error = ""; try { downloaded = ModuleUpdater.download(getApplicationContext(), item); } catch (Exception failure) { error = failure.getMessage() == null ? "下载或签名验证失败" : failure.getMessage(); } ModuleUpdater.Downloaded ready = downloaded; String problem = error; updateHandler.post(() -> { if (isFinishing() || isDestroyed()) { if (ready != null) ready.close(); return; } updateCheckButton.setEnabled(true); updateCheckButton.setText("检查模块更新"); if (ready == null) { ToolUi.error(this, problem); return; }
-            new AlertDialog.Builder(this).setTitle("安装 " + item.release.title + " v" + item.release.version + "？").setMessage("已核对下载摘要和官方模块签名。安装后可能需要重启简应用。").setNegativeButton("取消", (d, w) -> ready.close()).setPositiveButton("安装更新", (d, w) -> updateWorker.execute(() -> { String result; try { ModuleDataStore.installIfCurrent(getApplicationContext(), ready.pack, item.installed); result = "模块更新完成，请重启简应用使其生效。"; } catch (Exception failure) { result = failure.getMessage() == null ? "安装失败" : failure.getMessage(); } finally { ready.close(); } String done = result; updateHandler.post(() -> { if (!isFinishing() && !isDestroyed()) { refresh(true); Toast.makeText(this, done, Toast.LENGTH_LONG).show(); } }); })).setOnCancelListener(d -> ready.close()).show(); }); });
+
+    private void busy(String label) {
+        updating = true;
+        updateCheckButton.setEnabled(false);
+        updateCheckButton.setText(label);
+        importButton.setEnabled(false);
+        folderButton.setEnabled(false);
+    }
+
+    private void idle() {
+        updating = false;
+        boolean enabled = !session.busy();
+        importButton.setEnabled(enabled);
+        folderButton.setEnabled(enabled);
+        updateCheckButton.setEnabled(enabled && !checkingUpdates);
+        updateCheckButton.setText(available.isEmpty() ? "检查模块更新" : available.size() + " 个模块可更新 · 查看");
+    }
+
+    private void error(Exception failure, String fallback) {
+        updateHandler.post(() -> {
+            if (!alive()) return;
+            idle();
+            String message = failure instanceof MiniPackage.Failure || failure instanceof MiniStore.Conflict
+                    ? failure.getMessage() : fallback;
+            ToolUi.error(this, message);
+        });
+    }
+
+    private void discard() {
+        if (staged != null) {
+            var unused = staged;
+            staged = null;
+            updateWorker.execute(unused::close);
+        }
+    }
+
+    private void download(ModuleUpdates.Offer offer) {
+        if (updating || session.busy() || !alive()) return;
+        busy("正在下载并验证…");
+        updateWorker.execute(() -> {
+            try {
+                var ready = offer.download(getApplicationContext());
+                updateHandler.post(() -> {
+                    if (!alive()) { new Thread(ready::close, "module-cleanup").start(); return; }
+                    staged = ready;
+                    if (session.busy() || !hasWindowFocus()) { discard(); idle(); return; }
+                    updateDialog = new AlertDialog.Builder(this)
+                            .setTitle("安装“" + offer.title() + "”更新？")
+                            .setMessage(offer.details() + "\n\n" + ready.message())
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("安装更新", (d, w) -> {
+                                staged = null;
+                                busy("正在安装更新…");
+                                updateWorker.execute(() -> {
+                                    try (ready) {
+                                        ready.install();
+                                        ModuleUpdates.invalidate();
+                                        updateHandler.post(() -> {
+                                            if (!alive()) return;
+                                            available = List.of();
+                                            idle();
+                                            refresh(true);
+                                            Toast.makeText(this, "已更新“" + offer.title() + "”", Toast.LENGTH_SHORT).show();
+                                            checkModuleUpdates(false);
+                                        });
+                                    } catch (Exception failed) { error(failed, "未能安装更新，请检查空间和当前版本。"); }
+                                });
+                            }).setOnDismissListener(d -> {
+                                if (staged != null) { discard(); idle(); }
+                            }).show();
+                });
+            } catch (Exception failure) { error(failure, "下载或验证失败，原版本已保留。请检查更新来源和网络。"); }
+        });
     }
     private void addPersonal(PersonalModuleRows.Row item) {
         if (list.getChildCount() > 0) addDivider(list);
@@ -528,7 +679,8 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         TextView title = ToolUi.text(this, item.name(), 16);
         title.setTypeface(null, Typeface.BOLD);
         ToolUi.add(this, words, title, 0);
-        ToolUi.add(this, words, ToolUi.subtitle(this, item.source() + " · v" + item.version()), 4);
+        ToolUi.add(this, words, ToolUi.subtitle(this, item.source() + " · v" + item.version()
+                + (item.author() == null ? "" : item.subscribed() ? " · 已订阅" : " · 可订阅")), 4);
         if (!item.problem().isEmpty()) ToolUi.add(this, words, ToolUi.subtitle(this, item.problem()), 4);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
         lp.setMarginStart(ToolUi.dp(this, 12));
@@ -544,6 +696,9 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         more.setOnClickListener(view -> {
             if (session.busy()) return;
             PopupMenu menu = new PopupMenu(this, view);
+            if (item.author() != null)
+                menu.getMenu().add(item.subscribed() ? "管理作者订阅" : "订阅作者更新")
+                        .setOnMenuItemClickListener(option -> { subscription(item); return true; });
             if (!item.legacy() && "本地文件".equals(item.source()))
                 menu.getMenu().add("更新模块").setOnMenuItemClickListener(option -> { pick(); return true; });
             if (!item.legacy() && item.problem().isEmpty()) {
@@ -589,8 +744,10 @@ public final class ModuleManagerActivity extends Activity implements ModuleBatch
         personal.close();
         if (pendingDialog != null) pendingDialog.dismiss();
         if (!isChangingConfigurations()) session.dispose();
-        updateWorker.shutdownNow();
-        updateHandler.removeCallbacksAndMessages(null);
+        if (updateDialog != null) updateDialog.dismiss();
+        discard();
+        // Let a confirmed install finish. In-flight downloads clean up in their callback.
+        updateWorker.shutdown();
         super.onDestroy();
     }
 }

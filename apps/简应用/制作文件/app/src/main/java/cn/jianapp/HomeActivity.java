@@ -30,6 +30,7 @@ public final class HomeActivity extends Activity {
     private int displayedPrimarySlots;
     private ScrollView scroll;
     private int position;
+    private android.widget.TextView moduleNotice;
 
     @Override public void onCreate(Bundle state) {
         setTheme(R.style.Theme_JianHostMaterial);
@@ -75,7 +76,15 @@ public final class HomeActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) AppUpdatePrompt.check(this);
+        if (focused) {
+            AppUpdatePrompt.check(this);
+            ModuleUpdates.request(this, false, report -> {
+                if (isDestroyed() || isFinishing() || moduleNotice == null) return;
+                int count = report.offers().size();
+                moduleNotice.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+                if (count != 0) moduleNotice.setText(count + " 个模块可更新  ›");
+            });
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -103,6 +112,12 @@ public final class HomeActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         actions.setPaddingRelative(dp(8), 0, dp(12), 0);
+        moduleNotice = ToolUi.button(this, "模块更新",
+                () -> startActivity(new Intent(this, ModuleManagerActivity.class).putExtra("showModuleUpdates", true)));
+        moduleNotice.setVisibility(View.GONE);
+        moduleNotice.setTextSize(14);
+        moduleNotice.setSingleLine(true);
+        actions.addView(moduleNotice, new LinearLayout.LayoutParams(-2, dp(48)));
         actions.addView(MaterialUi.iconAction(this, R.drawable.ic_m3_widgets, "模块管理器",
                 () -> startActivity(new Intent(this, ModuleManagerActivity.class))), actionSize());
         actions.addView(MaterialUi.iconAction(this, R.drawable.ic_ui_settings, "设置",

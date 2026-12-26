@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 /** Personal rows are part of the host's normal module list. No second picker or launch page. */
 final class PersonalModuleRows {
     record Row(String id, String name, int version, boolean legacy, String hash,
-               int restoreVersion, String problem, String source) { }
+               int restoreVersion, String problem, String source, AuthorSource author, boolean subscribed) { }
 
     private final ModuleManagerActivity activity;
     private final PersonalModuleStore store;
@@ -52,8 +52,10 @@ final class PersonalModuleRows {
                             : !item.info.runnable() ? "需要当前版本暂不支持的功能" : "";
                     boolean canRestore = old != null && old.available() && old.info.runnable()
                             && old.info.dataVersion == item.info.dataVersion;
+                    AuthorSource author = AuthorSource.from(item);
                     snapshot.add(new Row(item.info.id, item.info.name, item.version, false, item.hash,
-                            canRestore ? old.version : 0, problem, "share".equals(item.source) ? "本地文件" : "SugarDot"));
+                            canRestore ? old.version : 0, problem, "share".equals(item.source) ? "本地文件" : "SugarDot",
+                            author, author != null && author.enabled(activity, item.info.id)));
                 }
             } catch (IOException | RuntimeException failure) { issues.add("个人模块目录暂不可用，已保留原有记录。"); }
             try {
@@ -61,7 +63,7 @@ final class PersonalModuleRows {
                     try {
                         PersonalModuleStore.Summary item = store.summary(id);
                         if (item != null) snapshot.add(new Row(id, item.name(), item.version(), true, "",
-                                item.canRollback() ? -1 : 0, "", "网页模块"));
+                                item.canRollback() ? -1 : 0, "", "网页模块", null, false));
                     } catch (IOException | RuntimeException failure) { issues.add("网页模块“" + id + "”暂时无法读取。"); }
                 }
             } catch (IOException | RuntimeException failure) { issues.add("网页模块列表暂不可用。"); }
@@ -126,6 +128,7 @@ final class PersonalModuleRows {
                     if (restore) installed.rollback(row.id, row.version, row.hash);
                     else installed.remove(row.id, row.version, row.hash);
                 }
+                ModuleUpdates.invalidate();
                 message = restore ? "已恢复" : "已移除";
             } catch (MiniPackage.Failure | MiniStore.Conflict failure) { message = failure.getMessage(); }
             catch (IOException | RuntimeException failure) { message = "请检查程序版本后重试"; }

@@ -85,7 +85,7 @@ final class MiniPackage implements AutoCloseable {
             require(runnable(), "unsupported_capability", "此小应用需要当前版本暂不支持的功能");
         }
 
-        private static void validateJson(String json) throws IOException {
+        static void validateJson(String json) throws IOException {
             valid(json.getBytes(StandardCharsets.UTF_8).length <= MANIFEST, "清单太大");
             JsonReader reader = new JsonReader(new StringReader(json));
             reader.setLenient(false);
@@ -226,6 +226,7 @@ final class MiniPackage implements AutoCloseable {
                 info = new Info(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(manifest)).toString());
                 info.requireRunnable();
                 valid(entries.equals(info.files), "资源与清单不一致");
+                AuthorSource.verifyPackage(info, zip);
                 for (String page : info.pages) {
                     long size = zip.getEntry(page).getSize(); valid(size > 0 && size <= 2*1024*1024, "网页为空或超过 2 MiB");
                 }

@@ -153,6 +153,7 @@ final class ModuleBatchSession {
                         if (stopRequested || disposed) throw new IOException("已取消，尚未安装");
                         ModuleDataStore.installIfCurrent(context, checked, approvedVersions.get(entry.id));
                     }
+                    ModuleUpdates.invalidate();
                     entry.succeeded = true; entry.selected = false;
                     entry.outcome = "安装成功"; succeeded++;
                     ModuleDataStore.erase(entry.archive());
@@ -180,6 +181,7 @@ final class ModuleBatchSession {
         worker.execute(() -> {
             try {
                 ModuleDataStore.remove(context, id);
+                ModuleUpdates.invalidate();
                 message = "数据包已删除，个人资料已保留" + (needsRestart() ? "；模块变更需要重启后完全生效" : "");
             } catch (Exception e) { message = ModuleFolderScanner.readable(e); }
             if (result != null) refreshRecommendations(result, false);

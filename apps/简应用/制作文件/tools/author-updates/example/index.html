@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>字数统计</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f8ff;color:#172d4b;font:16px/1.6 system-ui,sans-serif}main{max-width:680px;margin:auto;padding:24px 18px}
+header{display:flex;align-items:center;justify-content:space-between}h1{font-size:24px;margin:0}small{font-weight:600;background:#e4eaff;color:#334e8c;padding:3px 12px;border-radius:18px}
+.stats{display:flex;gap:10px;margin:20px 0 14px}.stats div{flex:1;border-radius:18px;background:#dfe9ff;padding:14px;color:#2f4d83;font-size:13px;min-width:0}.stats div+div{background:#d7f4eb;color:#166150}
+b{display:block;font:600 27px/1.5 system-ui;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}textarea{display:block;width:100%;height:40vh;border:1px solid #c2cede;border-radius:18px;padding:16px;color:inherit;background:white;font:inherit;resize:vertical}
+textarea:focus{outline:2px solid #285ab0}p{color:#4b617d;font-size:14px}
+</style>
+<main><header><h1>字数统计</h1><small>示例 v2</small></header>
+<section class="stats" aria-live="polite"><div>字符（不含空白）<b id="chars">0</b></div><div>非空段落<b id="lines">0</b></div></section>
+<textarea aria-label="要统计的文字" placeholder="在这里输入或粘贴文字"></textarea>
+<p>只在本机统计，退出后不保存文字。</p></main><script src="count.js"></script></html>

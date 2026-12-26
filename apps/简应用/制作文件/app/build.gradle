@@ -13,7 +13,7 @@ android {
    manifestPlaceholders['jianBackgroundDownloads'] = 'true'
   }
  }
- defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 49; versionName '1.9.2'; if (project.hasProperty('documentPreview')) versionNameSuffix '-documents'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
+ defaultConfig { applicationId 'cn.jianapp.offline'; versionCode 50; versionName '1.9.3'; if (project.hasProperty('documentPreview')) versionNameSuffix '-documents'; testInstrumentationRunner (project.findProperty('testRunner')?:'cn.jianapp.DataModuleTestRunner') }
  sourceSets {
   main { java.srcDirs=['src/main/java']; assets.srcDirs=['src/host/assets','src/core-assets']; jniLibs.srcDirs=[];res.srcDirs=[] }
   debug { java.srcDir rootProject.file('../../../shared/android-ui/examples') }
